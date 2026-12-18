@@ -2,6 +2,7 @@ package objgit
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -213,13 +214,19 @@ func treeOf(c *object.Commit) (*object.Tree, error) {
 	return c.Tree()
 }
 
-// parentForDiff returns the commit a log diff compares against: the first
-// parent, or nil for a root commit.
+// firstParent returns the commit a log diff compares against: the first
+// parent, or nil for a root commit. A parent whose object is absent is a
+// shallow clone's boundary, which git grafts to a root and diffs against the
+// empty tree; go-git applies no shallow grafts, so absent means no parent.
 func (r *repo) firstParent(c *object.Commit) (*object.Commit, error) {
 	if len(c.ParentHashes) == 0 {
 		return nil, nil
 	}
-	return r.git.CommitObject(c.ParentHashes[0])
+	parent, err := r.git.CommitObject(c.ParentHashes[0])
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		return nil, nil
+	}
+	return parent, err
 }
 
 // formatPairs writes the diff queue in one of git log's diff formats.

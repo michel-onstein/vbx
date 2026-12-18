@@ -16,6 +16,35 @@ deployment-target assertions and the `--check` smoke test still run every time.
 `test-packaging.py` covers no change/no touch, a source change, the universal
 switch and a missing header.
 
+## 2026-12-18 — objgit treats a shallow clone's boundary as a root (vbx-pdig)
+
+`firstParent` returns nil for a parent whose object is absent, so `log` and
+`show` diff the boundary commit against the empty tree as git does. Test:
+`TestShallowCloneBoundaryIsARoot`, a differential run on a `--depth 2` clone.
+
+## 2026-12-18 — every vbx-cli flag takes `--flag=value` (vbx-k5ng)
+
+`parseArguments` splits the inline value off every `--` argument, as bv's pflag
+does, and every value flag reads it through `value(_:)`. A flag that takes no
+value (commands, `--json`, `--pretty`, `--no-hooks` and the rest, named in
+`isBooleanFlag`) accepts `=true`/`=false` by Go's `ParseBool`; `=false` leaves it
+as if not given. `parity-check.py` compares a string, a numeric and a boolean
+flag in the `=` spelling (`MODIFIER_RUNS`).
+
+## 2026-12-18 — panic envelope returned from the C ABI (vbx-gwsb)
+
+`vbx_open`, `vbx_call` and `vbx_probe` now run through `guarded`
+(`Engine/bridge/cbridge/bridge.go`), so a recovered panic reaches Swift as an
+error envelope with the stack. The triage-history, git-command and preview
+goroutines recover into their result channels. First cbridge tests added.
+
+## 2026-12-18 — objgit's log --follow survives control-character paths (vbx-nhg1)
+
+`followDiff` now lists the parent tree with one recursive walk over
+`Tree.Entries` (`unchangedSides`), replacing `Tree.Files()` and `gitlinks`:
+no path validation, no blob read per file, one pass instead of two. Test:
+`TestFollowSurvivesControlCharacterPaths`.
+
 ## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
 
 The Swift side no longer decodes and re-encodes the engine's `data`:

@@ -601,6 +601,12 @@ MODIFIER_RUNS = (
     ("robot-triage", ["--graph-root", "vbx-3"], TRIAGE_PATHS),
     ("robot-triage", ["--graph-root", "no-such-bead"], TRIAGE_PATHS),
     ("robot-next", ["--graph-root", "vbx-3"], {}),
+    # pflag's `--flag=value` spelling for every flag (vbx-k5ng): a string, a
+    # numeric and a boolean one.
+    ("robot-priority", ["--robot-by-label=engine"],
+     {"bv_path": "recommendations", "vbx_path": "recommendations"}),
+    ("robot-graph", ["--graph-root=vbx-3", "--graph-depth=1"], {}),
+    ("robot-triage", ["--no-hooks=true"], TRIAGE_PATHS),
 )
 
 # What a diff comparison compares: bv's payload and envelope. vbx adds
