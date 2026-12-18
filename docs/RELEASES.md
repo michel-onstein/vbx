@@ -7,6 +7,22 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.10 — 2026-12-18
+
+### Fixes
+
+- Revert "fix(list): Open filter keeps blocked, deferred and review beads, as bv's does (vbx-irnd)"
+- Revert "docs: regenerate FEATURE_PARITY.html for the Open filter row (vbx-irnd)"
+- test: run the scratch-repo bumps without GITHUB_ACTIONS (vbx-kauk)
+- docs: regenerate FEATURE_PARITY.html for the Open filter row (vbx-irnd)
+- fix(list): Open filter keeps blocked, deferred and review beads, as bv's does (vbx-irnd)
+- fix: build view-switcher tooltips from the picker's own surface list (vbx-lo3)
+- fix(release): tell a failed gh label lookup from an unlabelled PR (vbx-kauk)
+- fix(spotlight): one domain per workspace, remove vanished beads, index off the load path (vbx-kbr)
+- perf(graph): take O(N^2) work out of draw and hover (vbx-izj)
+- fix(markdown): read CRLF bead prose as single line breaks (vbx-h1mh)
+- fix(graph): rebuild on the visible ids, drop stale layouts, centre the camera (vbx-rjp)
+
 ## 0.32.9 — 2026-12-18
 
 ### Fixes
