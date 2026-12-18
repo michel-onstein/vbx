@@ -14,6 +14,13 @@ value (commands, `--json`, `--pretty`, `--no-hooks` and the rest, named in
 as if not given. `parity-check.py` compares a string, a numeric and a boolean
 flag in the `=` spelling (`MODIFIER_RUNS`).
 
+## 2026-12-18 — panic envelope returned from the C ABI (vbx-gwsb)
+
+`vbx_open`, `vbx_call` and `vbx_probe` now run through `guarded`
+(`Engine/bridge/cbridge/bridge.go`), so a recovered panic reaches Swift as an
+error envelope with the stack. The triage-history, git-command and preview
+goroutines recover into their result channels. First cbridge tests added.
+
 ## 2026-12-18 — objgit's log --follow survives control-character paths (vbx-nhg1)
 
 `followDiff` now lists the parent tree with one recursive walk over

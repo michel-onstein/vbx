@@ -14,6 +14,19 @@ the `=` runs in `MODIFIER_RUNS` in `scripts/parity-check.py` (vbx-cli against
 bv 0.26.0; `vbx-cli` is an executable, so its argument parsing has no unit
 test target).
 
+## 2026-12-18 — a recovered engine panic returned nil, and three goroutines did not recover (vbx-gwsb)
+
+**Symptom:** none observed; found by audit. `vbx_open` and `vbx_call`
+recovered a panic into a local `err` but returned through an unnamed result, so
+the `engine panic` envelope was built and discarded and Swift saw only "no
+response"; `vbx_probe` had no recover; and the triage history, `gitCmd.Start`
+and preview goroutines had none, so a panic there killed the host app.
+**Fix:** the exported functions run through `guarded`, whose named results let
+the deferred recover set the envelope; each goroutine recovers into the error
+it already reports. **Regression tests:** `TestGuardedReturnsPanicEnvelope`
+(`cbridge/bridge_test.go`) and `TestStartRecoversRunnerPanic`
+(`correlation/vbx_gitcmd_panic_test.go`).
+
 ## 2026-12-18 — objgit's log --follow failed on a control character in any path (vbx-nhg1)
 
 **Symptom:** with the beads file created in a non-root commit and a path such as

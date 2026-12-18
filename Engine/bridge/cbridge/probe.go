@@ -26,9 +26,9 @@ func vbx_probe(path *C.char) *C.char {
 	if path == nil {
 		return envelope(nil, 0, fmt.Errorf("probe requires a path"))
 	}
-	raw, err := json.Marshal(engine.Probe(C.GoString(path)))
-	if err != nil {
-		return envelope(nil, 0, err)
-	}
-	return envelope(json.RawMessage(raw), 0, nil)
+	p := C.GoString(path)
+	return C.CString(guarded(func() (json.RawMessage, int64, error) {
+		raw, err := json.Marshal(engine.Probe(p))
+		return raw, 0, err
+	}))
 }
