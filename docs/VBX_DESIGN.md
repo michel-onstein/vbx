@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | **Document** | Architecture & design specification |
-| **Status** | Implemented — every capability in this document is built and tested, including git correlation, time travel, recipes, sprints, multi-repository workspaces, static-site export and full robot-protocol parity. Agreement with `bv` is checked by `scripts/parity-check.py` rather than asserted. See [FEATURE_PARITY.md](FEATURE_PARITY.md). |
+| **Status** | Built — every capability in this document is built and tested, including git correlation, time travel, recipes, sprints, multi-repository workspaces, static-site export and full robot-protocol parity. Agreement with `bv` is checked by `scripts/parity-check.py` rather than asserted. See [FEATURE_PARITY.md](FEATURE_PARITY.md). |
 | **Date** | 2026-08-19 (status refreshed 2026-08-20) |
 | **Upstream reference** | [`Dicklesworthstone/beads_viewer`](https://github.com/Dicklesworthstone/beads_viewer) (`bv`) |
 | **Target platform** | macOS 14 Sonoma and later, Apple silicon + Intel (universal 2) |

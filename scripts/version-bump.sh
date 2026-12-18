@@ -256,7 +256,8 @@ fi
 if [[ -n "$(git status --porcelain docs/RELEASES.md docs/html)" ]]; then
   git add docs/RELEASES.md
   [[ -d docs/html ]] && git add docs/html
-  git commit -q -m "Record $TAG in the release notes"
+  # A deliberate commit on main: the pre-commit hook refuses any other there.
+  VBX_ALLOW_MAIN_COMMIT=1 git commit -q -m "Record $TAG in the release notes"
   # Re-pointed at the commit that carries the notes, so a checkout of the tag is
   # a checkout of a tree whose RELEASES.md already lists it. Otherwise
   # `--check` fails on the tag it just created.
