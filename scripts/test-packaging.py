@@ -1246,10 +1246,15 @@ def commit_bead(directory: Path, subject: str) -> None:
 
 
 def run_bump(directory: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    # A scratch repository has no PR for `gh` to read, so its lookup fails; under
+    # GITHUB_ACTIONS that now refuses the bump (vbx-kauk). These runs exercise
+    # the local default, so the variable is dropped — the CI refusal has its own
+    # test, with a stub `gh`.
+    env = {**os.environ, **GIT_ENV}
+    env.pop("GITHUB_ACTIONS", None)
     return subprocess.run(
         [str(directory / "scripts" / "version-bump.sh"), *args],
-        cwd=directory, capture_output=True, text=True,
-        env={**os.environ, **GIT_ENV})
+        cwd=directory, capture_output=True, text=True, env=env)
 
 
 def test_version_bump() -> None:
