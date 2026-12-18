@@ -7,35 +7,46 @@ import VBXCore
 /// ## Why this is not just an attribute
 ///
 /// ``MarkdownText`` sets `appKit.cursor` and `appKit.toolTip` on each linked
-/// range, and neither survives. Measured by hosting the real view and reading
-/// the backing AppKit string: `.link`, the foreground colour and the underline
-/// all arrive, while `.cursor` and `.toolTip` are absent. With
-/// `.textSelection(.enabled)` SwiftUI hosts the prose in a private
-/// `SelectionTextField`, and that bridge drops both — so the click works, the
-/// styling works, and every hover affordance silently does not.
+/// range, and neither survives: SwiftUI carries `.link`, colour and underline
+/// to the screen and drops both hover affordances — so the click works, the
+/// styling works, and the pointer and tooltip silently do not.
+/// `.pointerStyle(.link)` would be the modern spelling, but it is macOS 15,
+/// and it applies to a whole `Text` rather than to the id inside it.
 ///
-/// This overlay puts them back the only way available at this deployment
-/// target: find the backing field, ask it where the links are, and add real
-/// cursor and tooltip rects. `.pointerStyle(.link)` would be the modern
-/// spelling and is macOS 15.
+/// ## Why the overlay lays the text out itself
 ///
-/// Like ``HiddenColumnMarkers`` it depends on an implementation detail, so it
-/// **fails soft** — no field found means no cursor rects and prose that still
-/// renders — and it **never intercepts a click**, or it would break the link it
-/// exists to advertise, along with text selection.
+/// Up to macOS 26 this overlay found SwiftUI's private backing `NSTextField`
+/// and asked it where the links were. macOS 27 draws selectable text itself,
+/// behind an `AppKitTextInteractionView` with no field and no public route to
+/// its layout, so that search found nothing and the cursor died quietly — a
+/// fail-soft over a private detail is a silent regression waiting for an OS
+/// release (`vbx-20f`;
+/// BUGS.md, 2026-12-18).
+///
+/// So the overlay is handed the very attributed string its `Text` renders,
+/// with the fonts resolved to AppKit, and lays it out with `NSLayoutManager`
+/// at its own width — which is the `Text`'s width, because it is an overlay on
+/// that `Text`. Nothing is looked up in a view tree it does not own, so no OS
+/// release can take the rects away without the tests noticing.
+///
+/// It **never intercepts a click**, or it would break the link it exists to
+/// advertise, along with text selection.
 struct BeadLinkCursors: NSViewRepresentable {
-    /// Changing prose rebuilds the rects; the value itself is not read.
-    let source: String
+    /// The prose as its `Text` renders it, fonts resolved (see
+    /// ``ProseFont/attributed(_:)``).
+    let text: NSAttributedString
     /// Titles by bead id, for the tooltip.
     let beadTitles: [String: String]
 
     func makeNSView(context: Context) -> BeadLinkCursorView {
         let view = BeadLinkCursorView()
+        view.text = text
         view.beadTitles = beadTitles
         return view
     }
 
     func updateNSView(_ view: BeadLinkCursorView, context: Context) {
+        view.text = text
         view.beadTitles = beadTitles
         view.refresh()
     }
@@ -45,11 +56,12 @@ struct BeadLinkCursors: NSViewRepresentable {
 final class BeadLinkCursorView: NSView {
 
     /// One linked id on screen.
-    struct LinkRect {
+    struct LinkRect: Equatable {
         let rect: NSRect
         let bead: String
     }
 
+    var text = NSAttributedString()
     var beadTitles: [String: String] = [:]
     private(set) var linkRects: [LinkRect] = []
 
@@ -65,8 +77,8 @@ final class BeadLinkCursorView: NSView {
     }
 
     func refresh() {
-        let found = Self.linkRects(near: self, relativeTo: self)
-        guard found.map(\.rect) != linkRects.map(\.rect) else { return }
+        let found = Self.layout(text, width: bounds.width).links
+        guard found != linkRects else { return }
         linkRects = found
         window?.invalidateCursorRects(for: self)
         removeAllToolTips()
@@ -75,7 +87,6 @@ final class BeadLinkCursorView: NSView {
                 addToolTip(link.rect, owner: title as NSString, userData: nil)
             }
         }
-        needsDisplay = true
     }
 
     override func resetCursorRects() {
@@ -85,31 +96,42 @@ final class BeadLinkCursorView: NSView {
         }
     }
 
-    /// Where the linked ids are, in `target`'s coordinates.
+    /// Where the linked ids fall when `text` is wrapped at `width`, and how
+    /// tall the whole text is.
     ///
-    /// The ranges are not re-derived from the prose: the backing field's own
-    /// attributed string still carries `.link` on exactly the id, so enumerating
-    /// that attribute asks the renderer where it actually put things rather than
-    /// guessing alongside it.
-    static func linkRects(near view: NSView, relativeTo target: NSView) -> [LinkRect] {
-        guard let root = ancestor(of: view) else { return [] }
+    /// The height is not used to draw anything: it is what lets a test prove
+    /// this layout and SwiftUI's agree, by comparing it with the height SwiftUI
+    /// gave the `Text`. Laid out through `NSLayoutManager` rather than measured
+    /// with string widths, because prose wraps.
+    static func layout(_ text: NSAttributedString, width: CGFloat) -> (links: [LinkRect], height: CGFloat) {
+        guard text.length > 0, width > 0 else { return ([], 0) }
 
-        var result: [LinkRect] = []
-        for field in textFields(in: root) {
-            let attributed = field.attributedStringValue
-            guard attributed.length > 0 else { continue }
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        // The overlay is exactly as wide as the `Text`, and every line SwiftUI
+        // drew fits inside that. A sliver of slack keeps a line that fills it
+        // to the pixel from wrapping here on a rounding difference; it cannot
+        // pull the next word up, which already failed to fit in the wider
+        // width SwiftUI was offered.
+        let container = NSTextContainer(size: CGSize(width: width + 1, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
 
-            attributed.enumerateAttribute(
-                .link, in: NSRange(location: 0, length: attributed.length)
-            ) { value, range, _ in
-                guard let bead = beadID(from: value) else { return }
-                for rect in rects(for: range, in: attributed, bounds: field.bounds) {
-                    let converted = target.convert(rect, from: field)
-                    result.append(LinkRect(rect: converted, bead: bead))
-                }
+        var links: [LinkRect] = []
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard let bead = beadID(from: value) else { return }
+            let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            manager.enumerateEnclosingRects(
+                forGlyphRange: glyphs,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: container
+            ) { rect, _ in
+                links.append(LinkRect(rect: rect, bead: bead))
             }
         }
-        return result
+        return (links, manager.usedRect(for: container).height)
     }
 
     /// The bead an attribute value names, if it names one.
@@ -120,51 +142,72 @@ final class BeadLinkCursorView: NSView {
         default: return nil
         }
     }
+}
 
-    /// The subtree to search: the overlay's sibling content, not the whole
-    /// window. Walking up a couple of levels finds the hosted text without
-    /// dragging in every other field on screen.
-    private static func ancestor(of view: NSView) -> NSView? {
-        var current = view.superview
-        for _ in 0..<3 {
-            guard let candidate = current else { return nil }
-            if !textFields(in: candidate).isEmpty { return candidate }
-            current = candidate.superview
-        }
-        return current
+/// A font ``MarkdownText`` can name to SwiftUI and to AppKit alike.
+///
+/// The link overlay has to lay the prose out the way SwiftUI does, and a
+/// SwiftUI `Font` cannot be turned into an `NSFont`. So prose fonts are named
+/// by text style and weight, which both frameworks resolve to the same system
+/// font.
+struct ProseFont: Equatable {
+    enum Weight: Equatable { case regular, semibold }
+
+    var style: Font.TextStyle
+    var weight: Weight = .regular
+
+    var swiftUI: Font {
+        let font = Font.system(style)
+        return weight == .semibold ? font.weight(.semibold) : font
     }
 
-    private static func textFields(in view: NSView) -> [NSTextField] {
-        var found: [NSTextField] = []
-        if let field = view as? NSTextField { found.append(field) }
-        for subview in view.subviews { found += textFields(in: subview) }
-        return found
+    var appKit: NSFont {
+        let base = NSFont.preferredFont(forTextStyle: Self.appKitStyle(style))
+        guard weight == .semibold else { return base }
+        return NSFont.systemFont(ofSize: base.pointSize, weight: .semibold)
     }
 
-    /// The on-screen rectangles a character range occupies.
-    ///
-    /// Laid out through `NSLayoutManager` rather than measured with string
-    /// widths: prose wraps, so one range can span lines and produce more than
-    /// one rectangle.
-    private static func rects(
-        for range: NSRange, in attributed: NSAttributedString, bounds: NSRect
-    ) -> [NSRect] {
-        let storage = NSTextStorage(attributedString: attributed)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: bounds.width, height: .infinity))
-        container.lineFragmentPadding = 0
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-
-        let glyphRange = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        var rects: [NSRect] = []
-        manager.enumerateEnclosingRects(
-            forGlyphRange: glyphRange,
-            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-            in: container
-        ) { rect, _ in
-            rects.append(rect)
+    /// `text` with every run's font resolved as SwiftUI would draw it: the
+    /// base font, bold or italic for emphasis, monospaced for inline code.
+    /// Built run by run so offsets are UTF-16, as `NSAttributedString`'s are.
+    func attributed(_ text: AttributedString) -> NSAttributedString {
+        let base = appKit
+        let result = NSMutableAttributedString()
+        for run in text.runs {
+            var font = base
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.code) {
+                font = NSFont.monospacedSystemFont(ofSize: base.pointSize, weight: .regular)
+            }
+            var traits: NSFontDescriptor.SymbolicTraits = []
+            if intent.contains(.stronglyEmphasized) { traits.insert(.bold) }
+            if intent.contains(.emphasized) { traits.insert(.italic) }
+            if !traits.isEmpty {
+                let descriptor = font.fontDescriptor.withSymbolicTraits(
+                    font.fontDescriptor.symbolicTraits.union(traits))
+                font = NSFont(descriptor: descriptor, size: font.pointSize) ?? font
+            }
+            var attributes: [NSAttributedString.Key: Any] = [.font: font]
+            if let link = run.link { attributes[.link] = link }
+            result.append(NSAttributedString(
+                string: String(text[run.range].characters), attributes: attributes))
         }
-        return rects
+        return result
+    }
+
+    private static func appKitStyle(_ style: Font.TextStyle) -> NSFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
     }
 }

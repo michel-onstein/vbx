@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Bead link cursors work again on macOS 27 (vbx-20f)
+
+macOS 27 no longer backs selectable SwiftUI text with an `NSTextField`, so
+`BeadLinkCursors` found no field and linked bead ids lost their pointing-hand
+cursor and their tooltip. The overlay now lays out the string its `Text`
+renders, and needs nothing private. Each linked `Text` carries its own overlay,
+and `MarkdownText.font` is a `Font.TextStyle`, so AppKit can resolve the same
+font as SwiftUI. The cursor tests now assert on the hosted overlay's rects, and
+a new test checks that the overlay's line wrapping agrees with SwiftUI's. See
+BUGS.md, 2026-12-18.
+
 ## 2026-12-18 — The logo and app icon are Loop, in the Q-Jam style
 
 Five logo concepts were drawn in Q-Jam's Orbit style and kept in
