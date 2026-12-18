@@ -13,6 +13,13 @@ literal Team ID check silently did not run. It now resolves the config as
 `package-app.sh`'s `default_config` does (`VBX_SIGNING_CONFIG`, then the checkout,
 then the primary through `--git-common-dir`). Test:
 `test_signing_config_resolves_from_a_linked_worktree`.
+=======
+## 2026-12-18 — History patch rename detection gets a threshold (vbx-1lpv)
+
+`objectStoreExtractor.patch` sets `RenameScore: 50`, so an unrelated delete plus add
+reads as D and A, as git prints it. Using objgit's own `diffTrees`/`detectRenames`
+instead (go-git's detector is JGit's, not git's) remains a possible refinement.
+>>>>>>> origin/batch/3b3c3fb7-5
 
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
