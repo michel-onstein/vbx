@@ -13,6 +13,32 @@ saves, Phase 2, a failed reload). `ContentView` draws it as a dismissible
 `OperationErrorBanner` over the list; a successful `reload()` and opening a
 workspace clear it. `loadError` is now written only by an open that failed.
 
+## 2026-12-18 — Correlation follows bv 0.26 (vbx-tgb)
+
+`historyPlace` now falls back as bv 0.26's `resolveCorrelationBeadsPath` does:
+with no JSONL in the working tree but a `beads.db` or `metadata.json`, the
+history walks `jsonl_export` or `issues.jsonl`, as git recorded it. The
+parity harness gained `history (beads.db only)`, run against bv 0.26.0 over
+every history command. `--as-of` is not ported to the correlator: vbx-cli
+refuses it with the nine history commands (as it does with an export) instead
+of answering for the present. Porting it needs the historical source
+authority and objgit's revision-bearing `log` shapes, proven against git.
+
+---
+
+## 2026-12-18 — Bead link cursors work again on macOS 27 (vbx-20f)
+
+macOS 27 no longer backs selectable SwiftUI text with an `NSTextField`, so
+`BeadLinkCursors` found no field and linked bead ids lost their pointing-hand
+cursor and their tooltip. The overlay now lays out the string its `Text`
+renders, and needs nothing private. Each linked `Text` carries its own overlay,
+and `MarkdownText.font` is a `Font.TextStyle`, so AppKit can resolve the same
+font as SwiftUI. The cursor tests now assert on the hosted overlay's rects, and
+a new test checks that the overlay's line wrapping agrees with SwiftUI's. See
+BUGS.md, 2026-12-18.
+
+---
+
 ## 2026-12-18 — The app pins br to the workspace it shows (vbx-m0d)
 
 `BeadWriter.childEnvironment` pins `BEADS_DB` beside the shown export and

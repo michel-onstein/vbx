@@ -3,8 +3,9 @@ package engine
 // The nine history commands — history, causality, related, impact network,
 // orphans, file beads, file hotspots, file relations and file impact — are
 // bv 0.25.2's own handlers, ported from cmd/bv/robot_registry.go, over bv's
-// own correlator. bv 0.26.0 changed them — a beads.db-only workspace and
-// --as-of now reach the correlator — and porting that is vbx-tgb. The correlator is vbx's copy of bv's pkg/correlation
+// own correlator, with 0.26.0's beads.db-only fallback. bv 0.26.0 also lets
+// --as-of reach the correlator; vbx-cli refuses it for these commands instead
+// of answering for the present (vbx-tgb). The correlator is vbx's copy of bv's pkg/correlation
 // (Engine/bridge/correlation, ADR-027), identical but for how it reaches git:
 // every git command line it runs is answered in-process from the object store
 // (package objgit), because the App Sandbox cannot spawn git (ADR-006).
@@ -20,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -143,11 +145,47 @@ func (s *Session) historyPlace() (historyPlace, error) {
 		return historyPlace{}, fmt.Errorf("session has no source")
 	}
 	beadsDir := filepath.Dir(source)
-	beadsPath, err := loader.FindJSONLPath(beadsDir)
+	beadsPath, err := resolveCorrelationBeadsPath(beadsDir)
 	if err != nil {
-		return historyPlace{}, fmt.Errorf("finding beads file: %w", err)
+		return historyPlace{}, err
 	}
 	return historyPlace{workDir: filepath.Dir(beadsDir), beadsDir: beadsDir, beadsPath: beadsPath}, nil
+}
+
+// resolveCorrelationBeadsPath is bv 0.26's resolveCorrelationBeadsPath: the
+// beads JSONL the correlator follows through git. Where there is no JSONL in
+// the working tree but a beads.db or metadata.json is, the history is still
+// walkable — the JSONL is what git recorded — and the path is metadata.json's
+// `jsonl_export`, or `issues.jsonl`, in the beads directory.
+func resolveCorrelationBeadsPath(beadsDir string) (string, error) {
+	beadsPath, err := loader.FindJSONLPath(beadsDir)
+	if err == nil {
+		return beadsPath, nil
+	}
+	for _, name := range []string{"beads.db", "metadata.json"} {
+		if info, statErr := os.Stat(filepath.Join(beadsDir, name)); statErr == nil && !info.IsDir() {
+			return sqliteStoreJSONLPath(beadsDir), nil
+		}
+	}
+	return "", fmt.Errorf("finding beads file: %w", err)
+}
+
+// sqliteStoreJSONLPath is bv's resolveSQLiteStoreJSONLPath.
+func sqliteStoreJSONLPath(beadsDir string) string {
+	if raw, err := os.ReadFile(filepath.Join(beadsDir, "metadata.json")); err == nil {
+		var meta struct {
+			JSONLExport string `json:"jsonl_export"`
+		}
+		if json.Unmarshal(raw, &meta) == nil {
+			if name := strings.TrimSpace(meta.JSONLExport); name != "" {
+				if filepath.IsAbs(name) {
+					return name
+				}
+				return filepath.Join(beadsDir, name)
+			}
+		}
+	}
+	return filepath.Join(beadsDir, "issues.jsonl")
 }
 
 // historyArtifact returns the extraction for the options, from the

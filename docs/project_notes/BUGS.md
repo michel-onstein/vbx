@@ -17,6 +17,61 @@ the pane, and only an open cleared it.
 successful reload. **Regression test:** `ImmutableClosedBeadsTests`
 `refusedEditKeepsTheList`, and the changed-since-read case in `BeadWriterTests`.
 
+## 2026-12-18 — History failed on a beads.db-only workspace (vbx-tgb)
+
+**Symptom:** `--robot-history` and the other history commands reported "finding
+beads file" on a workspace holding only a `beads.db`, where bv 0.26 walks it;
+`--as-of` on those commands silently answered for the present.
+
+**Cause:** `historyPlace` required a JSONL in the working tree, and
+vbx-cli mapped `--as-of` only to the revision `--robot-snapshot` and
+`--robot-diff` read.
+
+**Fix:** bv 0.26's fallback to `metadata.json`'s `jsonl_export` or
+`issues.jsonl`; `--as-of` is refused for the history commands. Locked in by
+`TestHistoryWalksABeadsDBOnlyWorkspace` and the `history (beads.db only)`
+parity fixture.
+
+---
+
+## 2026-12-18 — Linked bead ids lost their pointer and tooltip on macOS 27
+
+**Symptom:** both cursor tests in "Bead link cursors" failed on macOS 27.2
+with `firstTextField(in: host)` nil. A linked bead id in a description or
+comment no longer had cursor or tooltip rects, so the pointing hand and the
+title tooltip were gone. The link still clicked and still drew underlined.
+(vbx-20f.)
+
+**Cause:** `BeadLinkCursors` found the link rects by searching the hosted view
+tree for SwiftUI's private backing `NSTextField` and reading its attributed
+string. macOS 27 draws selectable text itself, behind an
+`AppKitTextInteractionView` with no field and no public route to its layout.
+The search found nothing. The overlay was designed to fail soft, so it
+produced no rects and said nothing.
+
+**Fix:** the overlay no longer looks in a view tree it does not own. It sits on
+each `Text` that links a bead, rather than once over the whole component. It
+is handed the attributed string that `Text` renders, with fonts resolved
+through `ProseFont`, which names a text style and weight that SwiftUI and
+AppKit both resolve. It lays that string out with `NSLayoutManager` at its own
+width, which is the `Text`'s width. `MarkdownText.font` is a `Font.TextStyle`
+for that reason. `.pointerStyle(.link)` was rejected: it is macOS 15, and it
+covers a whole `Text` rather than the id inside it.
+
+**Prevention:** a fail-soft that depends on a private detail is silent when an
+OS release removes the detail. The tests now find vbx's own overlay, never a
+SwiftUI internal, and fail when it has no rects.
+
+**Regression tests:** `BeadLinkCursorTests`. "A cursor rect covers the linked
+id, in the real hosted view" fails when the hosted overlay is missing or has no
+rects. "The overlay's layout agrees with SwiftUI's" compares the overlay's
+layout height with the height SwiftUI gave the `Text`, on one line and on six
+wrapped lines. A wrap that disagrees would move every rect below it, and this
+test catches it. Further tests cover a wrapped id and an overlay per Markdown
+block.
+
+---
+
 ## 2026-12-18 — The app's br writes landed in the main checkout from a worktree (vbx-m0d)
 
 **Symptom:** opening `<repo>/.claude/worktrees/topic` and changing a priority

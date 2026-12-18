@@ -9,7 +9,9 @@ import SwiftUI
 /// construct.
 struct MarkdownText: View {
     let source: String
-    var font: Font = .callout
+    /// A text style rather than a `Font`, because the link overlay has to
+    /// resolve the same font in AppKit. See ``ProseFont``.
+    var font: Font.TextStyle = .callout
     /// Titles of the beads this workspace holds, keyed by id.
     ///
     /// An id in the prose becomes a link only when it appears here, and the
@@ -27,11 +29,9 @@ struct MarkdownText: View {
             // Plain prose still gets bead links: "work on vbx-8ou first" is
             // the commonest way one bead cites another, and it contains no
             // Markdown at all.
-            plain(source)
-                .font(font)
+            prose(plainAttributed(source), ProseFont(style: font))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-                .overlay { linkAffordances }
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
@@ -40,24 +40,30 @@ struct MarkdownText: View {
             }
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay { linkAffordances }
         }
     }
 
-    /// The pointer and tooltip for linked ids.
+    /// One run of prose, with the pointer and tooltip for any bead it links.
     ///
-    /// An overlay rather than attributes on the text: SwiftUI carries `.link`,
-    /// colour and underline into the backing text field but drops
-    /// `appKit.cursor` and `appKit.toolTip`, so both hover affordances have to
-    /// be added at the AppKit layer. See ``BeadLinkCursors``.
+    /// The overlay sits on each `Text` rather than on the whole component, so
+    /// it is exactly as wide as the text it describes and is handed exactly
+    /// the string that text renders: SwiftUI drops `appKit.cursor` and
+    /// `appKit.toolTip`, so both hover affordances are added at the AppKit
+    /// layer, and the overlay lays the text out itself to find the ids. See
+    /// ``BeadLinkCursors``.
     ///
-    /// Skipped entirely when the component has no workspace to link against,
-    /// which is also what keeps it out of the way in previews and tests.
+    /// Text that links nothing gets no overlay at all, which is also what
+    /// keeps it out of the way in previews and contexts with no workspace.
     @ViewBuilder
-    private var linkAffordances: some View {
-        if !beadTitles.isEmpty {
-            BeadLinkCursors(source: source, beadTitles: beadTitles)
-                .allowsHitTesting(false)
+    private func prose(_ attributed: AttributedString, _ font: ProseFont) -> some View {
+        let text = Text(attributed).font(font.swiftUI)
+        if attributed.runs.contains(where: { $0.link.flatMap(BeadURL.bead(in:)) != nil }) {
+            text.overlay {
+                BeadLinkCursors(text: font.attributed(attributed), beadTitles: beadTitles)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            text
         }
     }
 
@@ -65,14 +71,12 @@ struct MarkdownText: View {
     private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
-            inline(text)
-                .font(headingFont(level))
+            inline(text, headingFont(level))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, level <= 2 ? 3 : 1)
 
         case .paragraph(let text):
-            inline(text)
-                .font(font)
+            inline(text, ProseFont(style: font))
                 .fixedSize(horizontal: false, vertical: true)
 
         case .bulletList(let items):
@@ -113,8 +117,7 @@ struct MarkdownText: View {
             // Rectangle is greedy and would stretch to consume whatever
             // vertical space the container has left, drawing a bar far taller
             // than the quote itself. As an overlay it inherits the text height.
-            inline(text)
-                .font(font)
+            inline(text, ProseFont(style: font))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,8 +136,7 @@ struct MarkdownText: View {
                 Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 4) {
                     GridRow {
                         ForEach(Array(headers.enumerated()), id: \.offset) { column, cell in
-                            inline(cell)
-                                .font(font.weight(.semibold))
+                            inline(cell, ProseFont(style: font, weight: .semibold))
                                 // Column alignment belongs on the first row's
                                 // cells; Grid then applies it down the column.
                                 .gridColumnAlignment(columnAlignment(alignments, column))
@@ -146,7 +148,7 @@ struct MarkdownText: View {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                inline(cell).font(font)
+                                inline(cell, ProseFont(style: font))
                             }
                         }
                     }
@@ -174,11 +176,10 @@ struct MarkdownText: View {
     private func listRow(marker: String, content: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(marker)
-                .font(font)
+                .font(.system(font))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
-            inline(content)
-                .font(font)
+            inline(content, ProseFont(style: font))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -187,8 +188,8 @@ struct MarkdownText: View {
     /// Resolves inline spans — emphasis, code, links — leaving block structure
     /// to the parser above. Falls back to the raw string if the span markup is
     /// malformed, so bad input still renders rather than vanishing.
-    private func inline(_ text: String) -> Text {
-        Text(inlineAttributed(text))
+    private func inline(_ text: String, _ font: ProseFont) -> some View {
+        prose(inlineAttributed(text), font)
     }
 
     /// The attributed form of one inline span: Markdown spans resolved, bead
@@ -204,11 +205,6 @@ struct MarkdownText: View {
         }
         linkBeadReferences(in: &attributed)
         return attributed
-    }
-
-    /// Renders text with no Markdown interpretation, but still linked.
-    private func plain(_ text: String) -> Text {
-        Text(plainAttributed(text))
     }
 
     func plainAttributed(_ text: String) -> AttributedString {
@@ -272,12 +268,12 @@ struct MarkdownText: View {
         }
     }
 
-    private func headingFont(_ level: Int) -> Font {
+    private func headingFont(_ level: Int) -> ProseFont {
         switch level {
-        case 1: .title3.weight(.semibold)
-        case 2: .headline
-        case 3: .subheadline.weight(.semibold)
-        default: .callout.weight(.semibold)
+        case 1: ProseFont(style: .title3, weight: .semibold)
+        case 2: ProseFont(style: .headline)
+        case 3: ProseFont(style: .subheadline, weight: .semibold)
+        default: ProseFont(style: .callout, weight: .semibold)
         }
     }
 }

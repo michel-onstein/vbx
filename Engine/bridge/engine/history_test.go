@@ -611,3 +611,49 @@ func keysOf[V any](m map[string]V) []string {
 	}
 	return out
 }
+
+// bv 0.26 walks the history of a workspace holding only a beads.db: the
+// JSONL is gone from the working tree, but git still records it. Before the
+// fallback was ported the walk failed with "finding beads file" (vbx-tgb).
+func TestHistoryWalksABeadsDBOnlyWorkspace(t *testing.T) {
+	dir := historyRepo(t)
+	if err := os.Remove(filepath.Join(dir, ".beads", "issues.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	makeBeadsDB(t, filepath.Join(dir, ".beads"))
+
+	s, err := Open(OpenConfig{Path: dir, SkipPhase2: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(s.Close)
+
+	raw, err := s.Call("history", nil)
+	if err != nil {
+		t.Fatalf("history on a beads.db-only workspace: %v", err)
+	}
+	var got historyPayloadShape
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Window.Commits == 0 || got.LatestCommitSHA == "" {
+		t.Errorf("expected a walked history, got %d commits at %q", got.Window.Commits, got.LatestCommitSHA)
+	}
+	if gate := s.triageHistoryGate(); gate != "" {
+		t.Errorf("triage history gate = %q, want open", gate)
+	}
+}
+
+// metadata.json's jsonl_export names the file the correlator follows.
+func TestSQLiteStoreJSONLPath(t *testing.T) {
+	dir := t.TempDir()
+	if got, want := sqliteStoreJSONLPath(dir), filepath.Join(dir, "issues.jsonl"); got != want {
+		t.Errorf("default = %q, want %q", got, want)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"jsonl_export":"beads.jsonl"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sqliteStoreJSONLPath(dir), filepath.Join(dir, "beads.jsonl"); got != want {
+		t.Errorf("metadata = %q, want %q", got, want)
+	}
+}

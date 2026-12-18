@@ -162,6 +162,11 @@ FIXTURES = [
     # bv's --check-drift reading vbx's file, as `history` has vbx reading bv's.
     {"name": "history (vbx baseline)", "history": True, "only_named": True,
      "vbx_baseline": True},
+    # The same repository with its working-tree JSONL replaced by a beads.db:
+    # bv 0.26 walks the history git recorded, where 0.25 had no beads file to
+    # follow (vbx-tgb).
+    {"name": "history (beads.db only)", "history": True, "only_named": True,
+     "beads_db_only": True},
     # The dropped fixtures again, each copied out of this repository and
     # reached through a symlink (vbx-9g1): both binaries run with the link as
     # their working directory and $PWD spelled through it, as from a shell
@@ -966,7 +971,7 @@ COMPARISONS = [
 ] + [
     # The history-correlation commands, unscoped with bv's modifiers (vbx-k7j).
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}".strip(),
-     "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history"}}
+     "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history", "history (beads.db only)"}}
     for command, vbx_args, bv_args in HISTORY_RUNS
 ] + [
     # And under every scope: the report is built from the scope's beads.
@@ -2297,8 +2302,14 @@ def main() -> int:
                 # fixture's, which bv then reads.
                 saver = vbx if fixture.get("vbx_baseline") else bv_path
                 workspace = build_history_workspace(
-                    Path(scratch) / ("history-vbx" if fixture.get("vbx_baseline") else "history"),
+                    Path(scratch) / ("history-vbx" if fixture.get("vbx_baseline")
+                                     else "history-db" if fixture.get("beads_db_only")
+                                     else "history"),
                     None if bv_skip else saver)
+                if fixture.get("beads_db_only"):
+                    jsonl = workspace / ".beads" / "issues.jsonl"
+                    build_sqlite_workspace(jsonl, workspace)
+                    jsonl.unlink()
                 d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
                                          fixture["name"], args.verbose,
                                          fixture.get("only_named", False))
