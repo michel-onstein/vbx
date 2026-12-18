@@ -7,6 +7,20 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.8 — 2026-12-18
+
+### Fixes
+
+- docs: a value bv cannot parse exits 1, as a modifier rule does (vbx-c7ga)
+- fix(cli): refuse a non-numeric value for six numeric flags, with bv's exit 1 (vbx-c7ga)
+- perf(history): skip the history re-walk when a .git event did not move HEAD (vbx-s58)
+- perf(engine): skip the engine relink when its inputs are unchanged (vbx-c3x9)
+- docs: resolve BUGS.md merge markers (vbx-pdig)
+- fix(history): treat a shallow clone's boundary commit as a root in objgit diffs (vbx-pdig)
+- fix(cli): accept --flag=value for every vbx-cli flag, as bv does (vbx-k5ng)
+- fix(engine): return the panic envelope from the C ABI and recover engine goroutines (vbx-gwsb)
+- fix(history): keep log --follow working with control-character paths (vbx-nhg1)
+
 ## 0.32.7 — 2026-12-18
 
 ### Fixes
