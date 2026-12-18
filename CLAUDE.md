@@ -359,6 +359,7 @@ them.
 ./scripts/build-icon.sh --check     # committed .icns + README PNG are intact
 python3 scripts/build-notices.py --check  # every dependency is acknowledged
 python3 scripts/test-packaging.py   # signing, redaction, universal, version, cask
+python3 scripts/test-secret-leak.py # the secret-shape scan the dry runs pass through
 python3 scripts/release-notes.py --check  # docs/RELEASES.md matches the tags
 python3 scripts/build-docs.py --check     # docs/html matches docs/*.md
 python3 scripts/beads-check.py            # every bead is stamped with this repo

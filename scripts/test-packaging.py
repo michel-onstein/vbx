@@ -32,6 +32,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+import secret_leak  # noqa: E402  (scripts/check-secret-leak.sh)
 PACKAGE = ROOT / "scripts" / "package-app.sh"
 EXAMPLE = ROOT / "scripts" / "signing.env.example"
 BUILD_APP = ROOT / "scripts" / "build-app.sh"
@@ -167,6 +169,9 @@ def test_dry_runs_do_not_leak() -> None:
               "secret-team.provisionprofile" not in combined)
         check(f"{mode} --dry-run says it changed nothing",
               "dry run" in combined)
+        leaks = secret_leak.describe(secret_leak.find(combined), f"{mode} --dry-run")
+        check(f"{mode} --dry-run prints nothing shaped like a secret",
+              not leaks, "; ".join(leaks))
 
 
 def test_redaction_covers_unrelated_identities() -> None:
