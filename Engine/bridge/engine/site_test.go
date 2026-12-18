@@ -248,3 +248,57 @@ func TestExportSiteGraphCarriesHistoryLikeBV(t *testing.T) {
 		t.Error("graph.html carries history under a pinned clock; bv skips the walk there")
 	}
 }
+
+// vbx-farq: a repository for a named organisation is created under that
+// organisation (as bv's `gh repo create owner/name` does), never under the
+// token's own account; the token's own login still uses /user/repos.
+func TestEnsureRepositoryCreatesUnderTheNamedOwner(t *testing.T) {
+	cases := []struct {
+		owner, wantPath string
+		orgStatus       int
+		wantErr         string
+	}{
+		{"acme", "/orgs/acme/repos", http.StatusCreated, ""},
+		{"Octocat", "/user/repos", http.StatusCreated, ""},
+		{"nobody", "/orgs/nobody/repos", http.StatusNotFound, `"nobody" is neither`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.owner, func(t *testing.T) {
+			var posted []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/user":
+					_ = json.NewEncoder(w).Encode(map[string]string{"login": "octocat"})
+				case r.Method == http.MethodGet:
+					w.WriteHeader(http.StatusNotFound)
+				default:
+					posted = append(posted, r.URL.Path)
+					if r.URL.Path == "/user/repos" {
+						w.WriteHeader(http.StatusCreated)
+					} else {
+						w.WriteHeader(tc.orgStatus)
+					}
+				}
+			}))
+			defer server.Close()
+			original := githubAPIBase
+			githubAPIBase = server.URL
+			defer func() { githubAPIBase = original }()
+
+			client := &githubClient{token: "t", http: server.Client()}
+			created, err := client.ensureRepository(tc.owner, "dashboard", true)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || !created {
+				t.Fatalf("ensureRepository: created=%v err=%v", created, err)
+			}
+			if len(posted) != 1 || posted[0] != tc.wantPath {
+				t.Errorf("POSTed to %v, want %s", posted, tc.wantPath)
+			}
+		})
+	}
+}
