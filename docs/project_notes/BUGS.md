@@ -18,6 +18,21 @@ the search text changes (`IssueQuery.sameIgnoringSearch`), and `reload()`
 re-applies an active recipe. **Prevention:** a new writer of `query` needs no
 recipe handling of its own. **Regression tests:** `RecipeHandEditTests.swift`.
 
+## 2026-12-18 — beads.db label, dependency and comment read failures loaded as empty (vbx-ak4z)
+
+**Symptom:** a failed or truncated read of `dependencies` (I/O error, a column
+named differently) loaded with no dependencies and no warning, so every blocked
+bead read as ready and `complete` stayed true. **Cause:** `loadLabels`,
+`loadDependencies` and `loadComments` returned an empty map on a query error,
+skipped scan errors and never checked `rows.Err()`. **Fix:** each counts a read
+error into `stats.Errors` with a warning, as bv's `ReadErrors` does. Also ported
+bv's `dependency_type`/`type`/`''` column choice, `COALESCE(priority, 3)`, the
+inline `labels` JSON column and `compacted_at`/`compacted_at_commit`.
+**Regression tests:** `TestLoadSQLiteReportsAnUnreadableDependenciesTable`,
+`...ARelatedQueryThatFails`, `...SelectsTheDependencyTypeColumnAsBvDoes`,
+`...DefaultsAMissingPriorityToThree`, `...ReadsInlineLabelsAndCompactionColumns`
+in `sqlite_test.go`.
+
 ## 2026-12-18 — a search or history refresh asked for mid-flight was dropped (vbx-pvb)
 
 **Symptom:** typing "auth" then "auth token" in hybrid mode before the first
