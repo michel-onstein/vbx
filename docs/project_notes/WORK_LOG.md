@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — parity-check's five gate loops are one runner table (vbx-7y7d)
+
+`compare_workspace` ran the "missing / only_named / only / bv_skip" gate five times, once each for
+`COMPARISONS`, `FEEDBACK_COMPARISONS`, `BASELINE_SAVE_COMPARISONS`, `EXPORT_COMPARISONS` and
+`HOOK_COMPARISONS`, and the copies had drifted. It is now `gate(entry, label, only_named, bv_skip)`
+plus a `Kind` row per table (`KINDS`: name, implemented, run, optional precheck). The report is
+unchanged — checked byte-for-byte against the old code over every fixture. `test-parity-check.py`
+now holds all five tables to a real-fixture `only`, requires `only` on the kinds that need it, and
+asserts every entry runs over at least one fixture.
+
+---
+
 ## 2026-12-18 — a failed gh lookup no longer tags a patch (vbx-kauk)
 
 `version-bump.sh` now checks `gh pr view`'s exit status: a failure is `gh-failed`, not
