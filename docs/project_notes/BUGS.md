@@ -20,6 +20,27 @@ SwiftUI's raise and restore are not observable headless; the tests assert the va
 
 ---
 
+## 2026-12-18 — a branch named like a hash resolved to a commit (vbx-rw5p)
+
+**Symptom:** a branch or tag named `42`, `2025` or `beef` resolved to whichever commit's hash
+began that way; an ambiguous short SHA resolved silently; `rev-parse <annotated-tag>` printed the
+commit. **Cause:** go-git's `ResolveRevision` tries a hash prefix before a ref, has no
+four-character minimum and takes the first match. **Fix:** `objgit.ResolveCommit` /
+`ResolveObject` follow git's order. **Regression tests:** `TestARefIsResolvedBeforeAHashPrefix`,
+`TestANumericBranchNameIsABranch`, `TestAShortPrefixIsRefused`, `TestAnAmbiguousPrefixIsRefused`,
+`TestAnAnnotatedTagIsTheTagObject` (each against real git) and
+`TestSnapshotResolvesARefBeforeAHashPrefix`.
+
+---
+
+## 2026-12-18 — a hidden-column marker kept a stale run (vbx-7oq)
+
+**Symptom:** hide "Blocks", then the adjacent "Blocked by": a double-click on the rule
+restored one column, not both. **Cause:** `refresh()` compared marker x positions and count
+only; the rule does not move when its run grows, so the titles stayed stale. **Fix:** markers
+are compared whole and carry column identifiers. **Test:** `HiddenColumnMarkerTests`,
+"Hiding a column next to a hidden one changes what the marker restores".
+
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 
 **Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach

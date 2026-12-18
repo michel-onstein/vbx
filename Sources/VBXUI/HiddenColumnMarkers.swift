@@ -9,40 +9,39 @@ import SwiftUI
 /// a run of hidden columns sits between two visible ones, and double-clicking
 /// that rule restores exactly that run.
 ///
-/// ## Why this reaches into AppKit
+/// ## Where the table comes from
 ///
-/// SwiftUI's `Table` publishes no column geometry and no way to style a
-/// divider, so on its public API this feature cannot be built. It is, however,
-/// backed by a real `NSTableView` on macOS, and a hidden column stays in
-/// `tableColumns` marked `isHidden` with its visible neighbours reporting exact
-/// rects. That is enough to place the rule and hit-test it.
-///
-/// The cost is that this depends on an implementation detail rather than a
-/// contract: a future macOS could back `Table` with something else. So it
-/// **fails soft** — no table found means no markers drawn and a table that
-/// still works — and `HiddenColumnMarkerTests` asserts the hierarchy is still
-/// reachable, so an OS upgrade that breaks it shows up as a failing test rather
-/// than a feature that quietly stopped appearing.
+/// `BeadTable` owns the `NSTableView` and hands it over through a
+/// ``TableReference``; nothing searches the window for one. A hidden column
+/// stays in `tableColumns` marked `isHidden` with its visible neighbours
+/// reporting exact rects, which is enough to place the rule and hit-test it.
+/// With no table yet, no markers are drawn and the list still works.
 struct HiddenColumnMarkers: NSViewRepresentable {
 
     /// Changes to this trigger `updateNSView`, which is what keeps the markers
     /// in step with hiding and showing.
     ///
     /// Only its identity matters — the markers themselves are measured off the
-    /// real `NSTableView`, which is the only thing that knows where the columns
-    /// actually are.
+    /// real `NSTableView`.
     let layout: BeadTableLayout
 
-    /// Called with the header titles of the run the user double-clicked.
+    /// Where the table is, handed over by `BeadTable` rather than searched for.
+    let table: TableReference
+
+    /// Called with the column identifiers of the run the user double-clicked.
+    /// Identifiers, not header titles: the identifier is the declared storage
+    /// contract, and a title is only what happens to be drawn.
     let unhide: ([String]) -> Void
 
     func makeNSView(context: Context) -> HiddenColumnMarkerView {
         let view = HiddenColumnMarkerView()
+        view.tableReference = table
         view.unhide = unhide
         return view
     }
 
     func updateNSView(_ view: HiddenColumnMarkerView, context: Context) {
+        view.tableReference = table
         view.unhide = unhide
         view.refresh()
     }
@@ -52,9 +51,10 @@ struct HiddenColumnMarkers: NSViewRepresentable {
 final class HiddenColumnMarkerView: NSView {
 
     /// One rule: where it sits, and which columns it would bring back.
-    struct Marker {
+    struct Marker: Equatable {
         let x: CGFloat
-        let titles: [String]
+        /// Identifiers of the hidden columns in the run, in table order.
+        let ids: [String]
     }
 
     /// How wide the drawn rule is, and how far either side of it counts as a
@@ -68,6 +68,9 @@ final class HiddenColumnMarkerView: NSView {
     private static let hairline: CGFloat = 1
 
     var unhide: (([String]) -> Void)?
+
+    /// The table the markers are measured against, handed over by `BeadTable`.
+    var tableReference: TableReference?
     private(set) var markers: [Marker] = []
 
     /// How far down the accent rule runs, in this view's coordinates.
@@ -95,10 +98,10 @@ final class HiddenColumnMarkerView: NSView {
         let found = Self.markers(in: table, relativeTo: self)
         let header = Self.headerHeight(of: table, relativeTo: self)
 
-        let unchanged =
-            found.map(\.x) == markers.map(\.x)
-            && found.count == markers.count
-            && header == headerHeight
+        // Compared whole, ids included: hiding the column next to an already
+        // hidden one moves no rule, but it changes which columns the rule
+        // brings back.
+        let unchanged = found == markers && header == headerHeight
         guard !unchanged else { return }
 
         markers = found
@@ -123,21 +126,9 @@ final class HiddenColumnMarkerView: NSView {
         refresh()
     }
 
-    /// The `NSTableView` behind the SwiftUI table, if it is still there.
-    ///
-    /// Searched from the window rather than from `self`: the overlay is a
-    /// sibling of the table's host, not an ancestor of it.
+    /// The table `BeadTable` handed over, if it is still there.
     private func backingTable() -> NSTableView? {
-        guard let root = window?.contentView ?? superview else { return nil }
-        return Self.firstTableView(in: root)
-    }
-
-    private static func firstTableView(in view: NSView) -> NSTableView? {
-        if let table = view as? NSTableView { return table }
-        for subview in view.subviews {
-            if let found = firstTableView(in: subview) { return found }
-        }
-        return nil
+        tableReference?.table
     }
 
     /// Where the rules go, in `target`'s coordinates.
@@ -155,7 +146,7 @@ final class HiddenColumnMarkerView: NSView {
 
         for (index, column) in table.tableColumns.enumerated() {
             if column.isHidden {
-                run.append(column.headerCell.stringValue)
+                run.append(column.identifier.rawValue)
                 continue
             }
 
@@ -166,7 +157,7 @@ final class HiddenColumnMarkerView: NSView {
                 // column's leading edge.
                 let x = leadingEdge ?? rect.minX
                 let converted = target.convert(CGPoint(x: x, y: 0), from: table)
-                result.append(Marker(x: converted.x, titles: run))
+                result.append(Marker(x: converted.x, ids: run))
                 run = []
             }
             leadingEdge = rect.maxX
@@ -176,7 +167,7 @@ final class HiddenColumnMarkerView: NSView {
         // it, so it hangs off the last visible edge.
         if !run.isEmpty, let trailing = leadingEdge {
             let converted = target.convert(CGPoint(x: trailing, y: 0), from: table)
-            result.append(Marker(x: converted.x, titles: run))
+            result.append(Marker(x: converted.x, ids: run))
         }
 
         return result
@@ -239,7 +230,7 @@ final class HiddenColumnMarkerView: NSView {
             super.mouseDown(with: event)
             return
         }
-        unhide?(marker.titles)
+        unhide?(marker.ids)
     }
 
     override func resetCursorRects() {
@@ -255,4 +246,11 @@ final class HiddenColumnMarkerView: NSView {
             addCursorRect(band, cursor: .pointingHand)
         }
     }
+}
+
+/// A weak hand-over of the table `BeadTable` owns, so the markers do not have
+/// to search the window for it.
+@MainActor
+final class TableReference {
+    weak var table: NSTableView?
 }

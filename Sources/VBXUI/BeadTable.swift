@@ -31,6 +31,10 @@ struct BeadTable: NSViewRepresentable {
     let rows: [IssueRow]
     let specs: [BeadColumnSpec]
 
+    /// Receives the table when it is made, for the overlay that marks hidden
+    /// columns. Optional so a table built without an overlay needs none.
+    var tableReference: TableReference?
+
     @Binding var selection: Set<Issue.ID>
     @Binding var sort: SortMode
     @Binding var layout: BeadTableLayout
@@ -137,6 +141,7 @@ struct BeadTable: NSViewRepresentable {
         scroll.drawsBackground = false
 
         context.coordinator.table = table
+        tableReference?.table = table
         context.coordinator.rebuildColumns()
         return scroll
     }

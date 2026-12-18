@@ -128,7 +128,7 @@ struct HiddenColumnMarkerTests {
 
         let markers = HiddenColumnMarkerView.markers(in: table, relativeTo: overlay)
         #expect(markers.count == 1, "expected one marker, got \(markers.count)")
-        #expect(markers.first?.titles == ["Status"])
+        #expect(markers.first?.ids == [SortColumn.status.rawValue])
 
         // It belongs between the two columns now adjacent, not somewhere else
         // on the row.
@@ -154,7 +154,34 @@ struct HiddenColumnMarkerTests {
 
         let markers = HiddenColumnMarkerView.markers(in: table, relativeTo: overlay)
         #expect(markers.count == 1, "adjacent hidden columns drew \(markers.count) markers")
-        #expect(markers.first?.titles == ["Blocks", "Blocked by"])
+        #expect(markers.first?.ids == [SortColumn.blocks.rawValue, SortColumn.blockedBy.rawValue])
+
+        await cleanUp(store)
+    }
+
+    @Test("Hiding a column next to a hidden one changes what the marker restores")
+    func hidingAdjacentColumnsInTurnUpdatesTheRun() async throws {
+        // The marker's x does not move when the column beside an already
+        // hidden one is hidden too, so a refresh comparing positions alone
+        // kept the stale run and a double-click restored one column.
+        let (table, overlay, store) = try await hostedTable(hiding: [.blocks])
+        let reference = TableReference()
+        reference.table = table
+        let view = HiddenColumnMarkerView()
+        view.frame = overlay.bounds
+        view.tableReference = reference
+
+        view.refresh()
+        #expect(view.markers.map(\.ids) == [[SortColumn.blocks.rawValue]])
+
+        let blockedBy = try #require(
+            table.tableColumns.first { $0.identifier.rawValue == SortColumn.blockedBy.rawValue })
+        blockedBy.isHidden = true
+        view.refresh()
+        #expect(
+            view.markers.map(\.ids)
+                == [[SortColumn.blocks.rawValue, SortColumn.blockedBy.rawValue]],
+            "the marker kept its old run")
 
         await cleanUp(store)
     }
@@ -165,7 +192,7 @@ struct HiddenColumnMarkerTests {
 
         let markers = HiddenColumnMarkerView.markers(in: table, relativeTo: overlay)
         #expect(markers.count == 2, "expected two separate markers, got \(markers.count)")
-        #expect(markers.map(\.titles) == [["Status"], ["Labels"]])
+        #expect(markers.map(\.ids) == [[SortColumn.status.rawValue], [SortColumn.labels.rawValue]])
 
         await cleanUp(store)
     }
@@ -175,34 +202,6 @@ struct HiddenColumnMarkerTests {
         let (table, overlay, store) = try await hostedTable(hiding: [])
         #expect(HiddenColumnMarkerView.markers(in: table, relativeTo: overlay).isEmpty)
         await cleanUp(store)
-    }
-
-    @Test("Every column title resolves back to a column")
-    func titlesCoverEveryColumn() async throws {
-        // The double-click restores columns by header title, so a title that
-        // does not resolve is a column that can be hidden and never brought
-        // back. There used to be a hand-maintained title→id map to keep in
-        // step; the specs are the single declaration now, and this checks the
-        // lookup `unhide(titled:)` performs against the real table's headers.
-        let (table, _, store) = try await hostedTable(hiding: [])
-        for column in table.tableColumns {
-            let title = column.headerCell.stringValue
-            // The type glyph is headerless and cannot be hidden, so it needs no
-            // entry.
-            guard !title.isEmpty else { continue }
-            #expect(
-                IssueListView.specs.contains { $0.title == title },
-                "\(title) resolves to no column, so it could not be unhidden")
-        }
-        await cleanUp(store)
-    }
-
-    @Test("No two columns share a title")
-    func titlesAreUnique() {
-        // `unhide(titled:)` looks a column up by its header title, so two
-        // columns sharing one would make the marker bring back the wrong one.
-        let titles = IssueListView.specs.map(\.title).filter { !$0.isEmpty }
-        #expect(titles.count == Set(titles).count, "duplicate column titles: \(titles)")
     }
 
     @Test("The overlay only intercepts clicks on a rule")
@@ -241,7 +240,7 @@ struct HiddenColumnMarkerTests {
         let view = HiddenColumnMarkerView()
         view.frame = parent.bounds
         parent.addSubview(view)
-        view.setMarkersForTesting([.init(x: 200, titles: ["Status"])], headerHeight: 28)
+        view.setMarkersForTesting([.init(x: 200, ids: ["status"])], headerHeight: 28)
 
         #expect(view.hitTest(NSPoint(x: 200, y: 10)) === view, "the rule itself is not clickable")
         #expect(view.hitTest(NSPoint(x: 200, y: 150)) == nil, "the overlay swallowed a row click")
