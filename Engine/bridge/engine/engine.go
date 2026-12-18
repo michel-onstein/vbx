@@ -602,6 +602,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.revisions(req)
 	case "snapshot_at":
 		return s.snapshotAt(req)
+	case "head_revisions":
+		return s.headRevisions()
 	case "diff":
 		return s.diffSince(req)
 	case "commit_patch":

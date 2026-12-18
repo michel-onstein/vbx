@@ -147,6 +147,9 @@ them.
   the engine's `git_watch_paths` names each member's `.git` — a separate list
   from `watch_paths`, because a commit needs the marks recomputed, which the
   hash-gated reload would skip. See BUGS.md, 2026-10-01 (vbx-d1c).
+  **A `.git` event acts only when a `HEAD` moved**: `gitDidChange` compares the
+  engine's `head_revisions` with the list its last refresh was built for, so an
+  index rewrite does not re-walk the history (vbx-s58).
 - **The graph's camera is ``GraphCamera``, and nothing recomputes its
   arithmetic.** Drawing, hit-testing, the zoom buttons and both trackpad
   gestures go through the one value — a click that lands on the node that *was*

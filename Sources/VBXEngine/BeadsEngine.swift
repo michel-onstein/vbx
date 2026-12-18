@@ -511,6 +511,15 @@ public actor BeadsEngine {
         try call("snapshot_at", request: ["revision": revision], as: WorkspaceSnapshot.self)
     }
 
+    /// Every `HEAD` the uncommitted marks and the history walk depend on,
+    /// resolved and nothing else read: the cheap question a `.git` event asks
+    /// before paying for either (vbx-s58). Opaque, and sorted — compare two
+    /// answers as values; equal means no `HEAD` moved.
+    public func headRevisions() throws -> [String] {
+        struct Heads: Decodable { let heads: [String] }
+        return try call("head_revisions", as: Heads.self).heads
+    }
+
     /// The current bead set compared against `revision`.
     public func diff(since revision: String) throws -> TimeTravelDiff {
         try call("diff", request: ["revision": revision], as: TimeTravelDiff.self)

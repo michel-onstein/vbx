@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
+
+The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the
+engine's new `head_revisions` call — every `HEAD` the marks and the history walk
+depend on, resolved, nothing else read — and returns when the list equals the one
+the last refresh was built for. An index rewrite, fetch, gc or a commit in another
+worktree no longer re-decodes every bead at `HEAD` nor re-walks the history. Tests:
+`GitEventHeadTests` (Swift), `TestHeadRevisions*` (Go).
+
 ## 2026-12-18 — every vbx-cli flag takes `--flag=value` (vbx-k5ng)
 
 `parseArguments` splits the inline value off every `--` argument, as bv's pflag

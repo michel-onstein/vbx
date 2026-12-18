@@ -894,6 +894,11 @@ multi-repository workspace, every member's git directory, which the engine repor
 for <code>HEAD</code> in a workspace session reads each member's beads from its own object store
 at its own <code>HEAD</code>, namespaced as the loader namespaces them, and reports the records of
 a member with no history as <code>unknown_ids</code> rather than leaving them to read as added.</p>
+<p>Most events in a <code>.git</code> directory move no <code>HEAD</code> — <code>git status</code> rewriting the index, a
+fetch, gc, a commit in another worktree of the same repository — so an event first asks
+the engine's <code>head_revisions</code>, which resolves every <code>HEAD</code> the marks and the history walk
+depend on and reads nothing else. Only when that list differs from the one the last
+refresh was built for are the marks recomputed and the history re-walked (vbx-s58).</p>
 <h3 id="83-sandboxing"><a class="toclink" href="#83-sandboxing">8.3 Sandboxing</a></h3>
 <p><code>vbx</code> ships <strong>sandboxed</strong> with:</p>
 <ul>
@@ -1550,7 +1555,7 @@ surface self-documenting and the parity suite exhaustive:</p>
 <code>label_health</code> · <code>label_flow</code> · <code>label_attention</code> · <code>alerts</code> · <code>drift</code> · <code>diff</code> · <code>graph</code> ·
 <code>recipes</code> · <code>by_label</code> · <code>by_assignee</code> · <code>capabilities</code> · <code>schema</code> · <code>docs</code></p>
 <p>Plus <code>vbx</code>-local methods that are not robot commands: <code>open</code>, <code>close</code>, <code>reload</code>, <code>data_hash</code>,
-<code>parse_warnings</code>, <code>snapshot_at</code>, <code>export_report</code>, <code>export_graph</code>, <code>export_site</code>.</p>
+<code>parse_warnings</code>, <code>snapshot_at</code>, <code>head_revisions</code>, <code>export_report</code>, <code>export_graph</code>, <code>export_site</code>.</p>
 <hr />
 <h2 id="appendix-b-glossary"><a class="toclink" href="#appendix-b-glossary">Appendix B — Glossary</a></h2>
 <div class="table-wrap"><table>

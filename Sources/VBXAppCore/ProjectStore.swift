@@ -376,6 +376,14 @@ public final class ProjectStore: ObservableObject {
     /// The walk in flight, so opening another workspace can cancel it.
     private var historyTask: Task<Void, Never>?
 
+    /// The `HEAD`s the uncommitted marks and the history report were last
+    /// refreshed for, as the engine resolved them; nil when unknown. A `.git`
+    /// event that leaves them equal changes neither (vbx-s58).
+    private var refreshedHeads: [String]?
+
+    /// How many `.git` events found a `HEAD` moved and refreshed, for tests.
+    private(set) var headRefreshes = 0
+
     /// Bumped by every open. A walk carries the generation it started under and
     /// publishes nothing if that is no longer the current one.
     private var historyGeneration = 0
@@ -883,6 +891,7 @@ public final class ProjectStore: ObservableObject {
             // always empty.
             await loadRecipes()
             startWatching()
+            await noteRefreshedHeads()
             await refreshDirtyState()
             // In the background: the report is wanted by more than the History
             // view now, and waiting for git here would make every open wait for
@@ -940,6 +949,7 @@ public final class ProjectStore: ObservableObject {
             // both need the report, and nothing else restarts it — a `br`
             // write touches no `.git`, so no git event follows.
             historyLoaded = false
+            await noteRefreshedHeads()
             startHistoryWalk(refresh: true)
             lastReloadAt = Date()
             // Every write reloads, so this is where an edit made in vbx becomes
@@ -991,15 +1001,43 @@ public final class ProjectStore: ObservableObject {
             return
         }
         gitWatcher.start(directories: directories) { [weak self] in
-            Task { @MainActor in
-                await self?.refreshDirtyState()
-                // A commit changes which commits are attributed to which
-                // beads, so the report describes a repository that no
-                // longer exists. Re-walked rather than marked stale: the
-                // whole point of this watch is that nothing has to ask.
-                self?.startHistoryWalk(refresh: true)
-            }
+            Task { @MainActor in await self?.gitDidChange() }
         }
+    }
+
+    /// Answers an event from the repository watch.
+    ///
+    /// **Only a `HEAD` that moved is acted on** (vbx-s58). The watch covers
+    /// each `.git` directory recursively, and most of what happens there moves
+    /// nothing: `git status` rewriting the index (IDEs and shell prompts poll
+    /// it), a fetch, gc, a commit in another worktree of the same repository —
+    /// the normal way of working in this one. Each used to re-decode every
+    /// bead at `HEAD` and re-walk the whole history, and because the engine is
+    /// an actor, every other call for the window queued behind the walk.
+    ///
+    /// So the engine is asked the cheap question first — which commit each
+    /// `HEAD` resolves to — and the answer is compared with the one the last
+    /// refresh was built for. A failure to answer is treated as a move: the
+    /// expensive path is the safe one.
+    func gitDidChange() async {
+        guard isLoaded else { return }
+        let heads = try? await engine.headRevisions()
+        if let heads, heads == refreshedHeads { return }
+        refreshedHeads = heads
+        headRefreshes += 1
+        await refreshDirtyState()
+        // A commit changes which commits are attributed to which beads, so
+        // the report describes a repository that no longer exists. Re-walked
+        // rather than marked stale: the whole point of this watch is that
+        // nothing has to ask.
+        startHistoryWalk(refresh: true)
+    }
+
+    /// Records the `HEAD`s a refresh is about to be built for. Taken
+    /// *before* the refresh, so a `HEAD` that moves during it reads as a
+    /// change at the next event rather than being missed.
+    private func noteRefreshedHeads() async {
+        refreshedHeads = try? await engine.headRevisions()
     }
 
     /// The git directories a commit can move for this workspace.
