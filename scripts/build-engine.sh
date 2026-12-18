@@ -147,9 +147,38 @@ assert_archive_universal() {
   echo "  verified slices: $archs"
 }
 
+# engine_stamp prints a digest of everything the archive is built from.
+#
+# Relinking the Go archive is tens of seconds, and it also touches a Swift
+# source so that SwiftPM relinks the app and every test bundle. Both are wasted
+# when nothing the archive depends on changed — which is every verify run for a
+# docs-only change. So the build is keyed on its inputs: every file under
+# Engine/bridge (sources, go.mod, go.sum, embedded files), the Go toolchain, and
+# the knobs that change the output (slice set, deployment target, linker flag).
+engine_stamp() {
+  {
+    echo "universal=$UNIVERSAL target=$MACOS_DEPLOYMENT_TARGET ldflags=$GO_LDFLAGS"
+    echo "arch=$(go env GOARCH 2>/dev/null || true)"
+    go version 2>/dev/null || true
+    find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+      printf '%s %s\n' "$(shasum -a 256 <"$f" | cut -d' ' -f1)" "$f"
+    done
+  } | shasum -a 256 | cut -d' ' -f1
+}
+
 assert_package_target
 GO_LDFLAGS="$(go_link_ldflags)"
 
+STAMP_FILE="$BUILD/libvbxgo.stamp"
+STAMP="$(engine_stamp)"
+REBUILT=0
+
+if [[ -f "$OUT" && -f "$HEADER_DEST" && -f "$STAMP_FILE" \
+      && "$(cat "$STAMP_FILE")" == "$STAMP" ]]; then
+  echo "==> Engine archive is current (inputs unchanged); not rebuilding"
+else
+REBUILT=1
+rm -f "$STAMP_FILE"
 echo "==> Building vbx engine archive"
 if [[ $UNIVERSAL -eq 1 ]]; then
   build_slice arm64 "$BUILD/libvbxgo-arm64.a"
@@ -166,6 +195,8 @@ fi
 # The Swift C target reads the header from its include directory, so keep the
 # committed copy in step with whatever the build just generated.
 cp "$BUILD/libvbxgo.h" "$HEADER_DEST"
+printf '%s\n' "$STAMP" >"$STAMP_FILE"
+fi
 
 echo "==> Built $(du -h "$OUT" | cut -f1) archive"
 lipo -info "$OUT" 2>/dev/null || true
@@ -179,7 +210,12 @@ fi
 # previous archive. That failure mode is genuinely confusing: the Go tests pass,
 # the Swift ones fail, and the fix appears not to have taken. Touching a source
 # file in the target that links it forces the relink.
-touch "$ROOT/Sources/VBXEngine/BeadsEngine.swift"
+#
+# Only when the archive was actually rebuilt: an unchanged archive needs no
+# relink, and touching anyway recompiles VBXEngine on every run.
+if [[ $REBUILT -eq 1 ]]; then
+  touch "$ROOT/Sources/VBXEngine/BeadsEngine.swift"
+fi
 
 if [[ $CHECK -eq 1 ]]; then
   echo "==> Running C ABI smoke test"

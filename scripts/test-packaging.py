@@ -688,6 +688,96 @@ def test_go_linker_gets_the_deployment_target() -> None:
           not any("-macos" in a for a in without), str(without))
 
 
+STUB_GO_BUILDS = """#!/usr/bin/env bash
+# A `go` that "builds": appends to a counter, writes a fake archive and header.
+case "$1 $2" in
+  "tool link") exit 2 ;;
+  "env GOARCH") echo arm64 ;;
+  "version "*) echo "go version stub" ;;
+  build*)
+    echo x >> "$STUB_COUNT"
+    while [[ $# -gt 0 ]]; do
+      if [[ "$1" == -o ]]; then out="$2"; fi
+      shift
+    done
+    echo archive > "$out"; echo header > "${out%.a}.h" ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+def test_unchanged_engine_is_not_rebuilt() -> None:
+    """A second run with unchanged inputs neither relinks nor touches Swift.
+
+    The archive is not a SwiftPM input, so the script touches BeadsEngine.swift
+    after a build to force the relink; doing both on every verify run costs tens
+    of seconds even for a docs-only change (vbx-c3x9).
+    """
+    print("\nEngine build is keyed on its inputs")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for d in ("scripts", "Engine/bridge", "Sources/VBXEngine",
+                  "Sources/CVBXEngine/include", "bin"):
+            (root / d).mkdir(parents=True)
+        shutil.copy(BUILD_ENGINE, root / "scripts" / "build-engine.sh")
+        shutil.copy(ROOT / "Package.swift", root / "Package.swift")
+        source = root / "Engine/bridge/main.go"
+        source.write_text("package main\n")
+        swift = root / "Sources/VBXEngine/BeadsEngine.swift"
+        swift.write_text("// stub\n")
+        for name, body in (
+                ("go", STUB_GO_BUILDS),
+                ("otool", "#!/usr/bin/env bash\necho '  minos 14.0'\n"),
+                ("lipo", "#!/usr/bin/env bash\nexit 0\n")):
+            tool = root / "bin" / name
+            tool.write_text(body)
+            tool.chmod(0o755)
+        count = root / "count"
+        env = {**os.environ, "STUB_COUNT": str(count),
+               "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+
+        def run(*flags: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["bash", str(root / "scripts" / "build-engine.sh"), *flags],
+                env=env, capture_output=True, text=True)
+
+        def builds() -> int:
+            return len(count.read_text().split()) if count.exists() else 0
+
+        def stale_swift() -> None:
+            os.utime(swift, (1_000_000, 1_000_000))
+
+        first = run()
+        check("the first run builds", first.returncode == 0 and builds() == 1,
+              first.stderr)
+        check("the first run touches the Swift source",
+              swift.stat().st_mtime > 1_000_000)
+
+        stale_swift()
+        again = run()
+        check("an unchanged second run succeeds", again.returncode == 0,
+              again.stderr)
+        check("an unchanged second run does not rebuild", builds() == 1)
+        check("an unchanged second run does not touch the Swift source",
+              swift.stat().st_mtime == 1_000_000)
+
+        source.write_text("package main // changed\n")
+        changed = run()
+        check("a changed Go source rebuilds",
+              changed.returncode == 0 and builds() == 2, changed.stderr)
+        check("a rebuild touches the Swift source",
+              swift.stat().st_mtime > 1_000_000)
+
+        stale_swift()
+        run("--universal")
+        check("switching to universal rebuilds", builds() >= 3)
+
+        n = builds()
+        (root / "Sources/CVBXEngine/include/libvbxgo.h").unlink()
+        run("--universal")
+        check("a missing header rebuilds", builds() > n)
+
+
 def library_collisions(manifest: str) -> list[str]:
     """Linked libraries whose name case-folds to a SwiftPM target or product.
 
@@ -2283,6 +2373,7 @@ def main() -> int:
     test_signing_setup_portal_route()
     test_check_does_not_fail_closed_on_its_own_bugs()
     test_config_is_found_from_a_worktree()
+    test_unchanged_engine_is_not_rebuilt()
 
     print()
     if failures:
