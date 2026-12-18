@@ -4,6 +4,21 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — beads.db label, dependency and comment read failures loaded as empty (vbx-ak4z)
+
+**Symptom:** a failed or truncated read of `dependencies` (I/O error, a column
+named differently) loaded with no dependencies and no warning, so every blocked
+bead read as ready and `complete` stayed true. **Cause:** `loadLabels`,
+`loadDependencies` and `loadComments` returned an empty map on a query error,
+skipped scan errors and never checked `rows.Err()`. **Fix:** each counts a read
+error into `stats.Errors` with a warning, as bv's `ReadErrors` does. Also ported
+bv's `dependency_type`/`type`/`''` column choice, `COALESCE(priority, 3)`, the
+inline `labels` JSON column and `compacted_at`/`compacted_at_commit`.
+**Regression tests:** `TestLoadSQLiteReportsAnUnreadableDependenciesTable`,
+`...ARelatedQueryThatFails`, `...SelectsTheDependencyTypeColumnAsBvDoes`,
+`...DefaultsAMissingPriorityToThree`, `...ReadsInlineLabelsAndCompactionColumns`
+in `sqlite_test.go`.
+
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was

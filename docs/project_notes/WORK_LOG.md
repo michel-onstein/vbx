@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — beads.db related-table read failures are reported (vbx-ak4z)
+
+The SQLite loader counts a failed label, dependency or comment read as a read
+error with a warning, so the load is incomplete rather than empty. It also takes
+bv's dependency type column, `COALESCE(priority, 3)`, inline `labels` and the
+compaction columns. A table that is absent stays silent, as in bv.
+
 ## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
 
 `IssueQuery.fuzzyScore` matches the description by substring only; the doc
