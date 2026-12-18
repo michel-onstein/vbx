@@ -36,6 +36,9 @@ public final class BeadWriter: ObservableObject {
         /// answer differs: reload, so the user sees the newer record and
         /// decides whether the edit still applies.
         case changedSinceRead(id: String)
+        /// `br` did not finish in time and was terminated, so nothing is known
+        /// to have been written.
+        case timedOut(command: String, seconds: Int)
 
         public var errorDescription: String? {
             switch self {
@@ -43,6 +46,9 @@ public final class BeadWriter: ObservableObject {
                 "br was not found. Install it to edit beads from vbx."
             case .failed(let command, let message):
                 "\(command) failed: \(message)"
+            case .timedOut(let command, let seconds):
+                "br \(command) did not finish within \(seconds) s and was stopped. "
+                    + "Another br may be holding the workspace; try again."
             case .changedSinceRead(let id):
                 "\(id) was changed elsewhere after vbx showed it, so your edit was not "
                     + "written. The current version is now shown — make the edit again "
@@ -447,8 +453,31 @@ public final class BeadWriter: ObservableObject {
         return environment
     }
 
+    /// How long one `br` process may run before it is terminated.
+    ///
+    /// Generous: the br 0.7.4 recovery case retries for about 17 s inside one
+    /// process. A `br` past this is hung — on a lock, usually — and the app
+    /// must not wait on it forever.
+    nonisolated public static let defaultTimeout: TimeInterval = 60
+
     /// Runs a command in the workspace directory.
-    public static func run(_ argv: [String], in workspace: String) async throws -> Output {
+    nonisolated public static func run(_ argv: [String], in workspace: String) async throws
+        -> Output
+    {
+        try await run(argv, in: workspace, timeout: defaultTimeout)
+    }
+
+    /// Runs a command off the main actor and bounds it.
+    ///
+    /// Nothing here blocks a thread for the child's life: both pipes are
+    /// drained concurrently (a child filling one while the other is read to EOF
+    /// deadlocks both), completion arrives through `terminationHandler`, and a
+    /// child still running after `timeout` — or whose task is cancelled — is
+    /// terminated, then killed if it ignores that. See BUGS.md, 2026-12-18
+    /// (vbx-b11).
+    nonisolated public static func run(
+        _ argv: [String], in workspace: String, timeout: TimeInterval
+    ) async throws -> Output {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: argv[0])
         process.arguments = Array(argv.dropFirst())
@@ -461,14 +490,80 @@ public final class BeadWriter: ObservableObject {
         process.standardOutput = out
         process.standardError = err
 
-        try process.run()
-        let outData = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        let state = ChildState(process)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let group = DispatchGroup()
+                group.enter()
+                process.terminationHandler = { _ in group.leave() }
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                let queue = DispatchQueue.global()
+                group.enter()
+                queue.async {
+                    state.stdout = out.fileHandleForReading.readDataToEndOfFile()
+                    group.leave()
+                }
+                group.enter()
+                queue.async {
+                    state.stderr = err.fileHandleForReading.readDataToEndOfFile()
+                    group.leave()
+                }
+                let watchdog = DispatchWorkItem { state.terminate(timedOut: true) }
+                queue.asyncAfter(deadline: .now() + timeout, execute: watchdog)
+                group.notify(queue: queue) {
+                    watchdog.cancel()
+                    if state.timedOut {
+                        continuation.resume(
+                            throwing: WriteError.timedOut(
+                                command: argv.dropFirst().prefix(2).joined(separator: " "),
+                                seconds: Int(timeout)))
+                    } else {
+                        continuation.resume(
+                            returning: Output(
+                                status: process.terminationStatus,
+                                standardOutput: String(decoding: state.stdout, as: UTF8.self),
+                                standardError: String(decoding: state.stderr, as: UTF8.self)))
+                    }
+                }
+            }
+        } onCancel: {
+            state.terminate(timedOut: false)
+        }
+    }
 
-        return Output(
-            status: process.terminationStatus,
-            standardOutput: String(decoding: outData, as: UTF8.self),
-            standardError: String(decoding: errData, as: UTF8.self))
+    /// What the two reader queues, the watchdog and cancellation share.
+    private final class ChildState: @unchecked Sendable {
+        private let lock = NSLock()
+        private let process: Process
+        private var _timedOut = false
+        private var _stdout = Data()
+        private var _stderr = Data()
+
+        init(_ process: Process) { self.process = process }
+
+        var timedOut: Bool { lock.withLock { _timedOut } }
+        var stdout: Data {
+            get { lock.withLock { _stdout } }
+            set { lock.withLock { _stdout = newValue } }
+        }
+        var stderr: Data {
+            get { lock.withLock { _stderr } }
+            set { lock.withLock { _stderr = newValue } }
+        }
+
+        func terminate(timedOut: Bool) {
+            guard process.isRunning else { return }
+            lock.withLock { if timedOut { _timedOut = true } }
+            process.terminate()
+            let pid = process.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [process] in
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
+        }
     }
 }
