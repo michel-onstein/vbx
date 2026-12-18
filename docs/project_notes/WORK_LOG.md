@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — ignore bv's state under every fixture (vbx-akjv)
+
+`.gitignore` now ignores `**/.bv/semantic/` and `**/.bv/baseline.json`, so the
+gate leaves `git status` clean; `Fixture.copy` already drops the same two paths.
+Test: `FixtureStateIgnoreTests` in `scripts/test-hooks.py`.
+
 ## 2026-12-18 — terminal keys scoped to their own window (vbx-8xw)
 
 `TerminalKeyCatcher`'s coordinator now keeps its view and handles a key only
