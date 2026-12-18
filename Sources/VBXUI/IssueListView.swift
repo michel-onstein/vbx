@@ -192,7 +192,10 @@ struct IssueListView: View {
             valueMenu: { spec, ids in valueMenu(spec, ids) },
             rowMenu: { ids in rowMenu(for: ids) },
             editRefusal: { id in store.editingUnavailableReason(for: [id]) },
-            uncommittedReason: { id in store.dirtyBeads.reason(for: id) }
+            uncommittedReason: { id in store.dirtyBeads.reason(for: id) },
+            accessories: { spec, row in
+                spec.id == SortColumn.title.rawValue ? titleAccessories(row) : .none
+            }
         )
         // Shows where columns were hidden, and brings them back on a
         // double-click. Drawn over the table because a styled divider is not
@@ -360,40 +363,55 @@ struct IssueListView: View {
         }
     }
 
-    /// The Title cell's *display* form. The column is edited natively, so this
-    /// is only what is drawn when no editor is open — but the badges are the
-    /// reason the row is interesting while time travelling, so they stay.
-    @ViewBuilder
-    private func titleCell(_ row: IssueRow) -> some View {
-        HStack(spacing: 6) {
-            if let badge = store.badge(for: row.id) {
-                DiffBadgeView(badge: badge)
-            }
-            if let repo = store.repo(of: row.id) {
-                RepoBadge(repo: repo, isCrossRepo: store.isCrossRepo(row.id))
-            }
-            Text(row.issue.title).lineLimit(1)
-            if row.isDeferred {
-                // The engine's verdict, so it agrees with Ready by definition.
-                Image(systemName: DeferUntilCell.symbol)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .help(DeferUntilCell.reason(row.issue.deferUntil))
-            }
-            if store.actionable.contains(row.id) {
-                Image(systemName: "bolt.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.yellow)
-                    .help("Actionable now")
-            }
-        }
+    /// What the Title cell draws beside its text.
+    ///
+    /// The column is edited natively, so it cannot be a hosted view; these are
+    /// the accessories `EditableCell` carries either side of the field. The
+    /// badges are the reason the row is interesting while time travelling, and
+    /// the repository is the only place a multi-repository list shows which
+    /// repository a bead is in.
+    private func titleAccessories(_ row: IssueRow) -> CellAccessories {
+        let badge = store.badge(for: row.id)
+        let repo = store.repo(of: row.id)
+        let crossRepo = store.isCrossRepo(row.id)
+        let actionable = store.actionable.contains(row.id)
+        let key = [
+            badge.map { "\($0)" } ?? "", repo?.name ?? "", crossRepo ? "x" : "",
+            actionable ? "a" : "",
+        ].joined(separator: ":")
+
+        let leading: AnyView? =
+            (badge == nil && repo == nil)
+            ? nil
+            : AnyView(
+                HStack(spacing: 6) {
+                    if let badge { DiffBadgeView(badge: badge) }
+                    if let repo { RepoBadge(repo: repo, isCrossRepo: crossRepo) }
+                })
+        let trailing: AnyView? =
+            (!row.isDeferred && !actionable)
+            ? nil
+            : AnyView(
+                HStack(spacing: 6) {
+                    if row.isDeferred {
+                        // The engine's verdict, so it agrees with Ready by definition.
+                        Image(systemName: DeferUntilCell.symbol)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .help(DeferUntilCell.reason(row.issue.deferUntil))
+                    }
+                    if actionable {
+                        Image(systemName: "bolt.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.yellow)
+                            .help("Actionable now")
+                    }
+                })
+        return CellAccessories(leading: leading, trailing: trailing, key: key)
     }
 
     private func cellContent(_ spec: BeadColumnSpec, _ row: IssueRow) -> AnyView {
-        if spec.id == SortColumn.title.rawValue {
-            return AnyView(titleCell(row))
-        }
-        return AnyView(cell(spec, row))
+        AnyView(cell(spec, row))
     }
 
     // MARK: - Menus

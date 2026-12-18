@@ -16,6 +16,22 @@ font as SwiftUI. The cursor tests now assert on the hosted overlay's rects, and
 a new test checks that the overlay's line wrapping agrees with SwiftUI's. See
 BUGS.md, 2026-12-18.
 
+---
+
+## 2026-12-18 — The app pins br to the workspace it shows (vbx-m0d)
+
+`BeadWriter.childEnvironment` pins `BEADS_DB` beside the shown export and
+drops `BEADS_DIR`; `ProjectStore.trackerUnavailableReason` disables editing for
+a data file or a multi-repository workspace. See BUGS.md.
+
+## 2026-12-18 — The title column draws its badges again (vbx-l1j)
+
+`EditableCell` now carries a leading and a trailing accessory either side of
+its field, filled by `BeadTable.accessories`. `IssueListView.titleAccessories`
+supplies the comparison badge, repository badge, deferred moon and actionable
+bolt, and their state is in the row fingerprint. `TitleAccessoriesTests`
+renders a real `BeadTable`.
+
 ## 2026-12-18 — The logo and app icon are Loop, in the Q-Jam style
 
 Five logo concepts were drawn in Q-Jam's Orbit style and kept in

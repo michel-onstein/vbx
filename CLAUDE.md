@@ -241,7 +241,7 @@ them.
   0, your worktree's export is unchanged, and the shared tree is left holding an
   uncommitted edit. This was once recorded here as "`br update
   --description-file` is a silent no-op" (`vbx-g3q`); it is not — the flag
-  writes on br 0.6.0 and 0.7.4 alike, and `-d` from a worktree misses in exactly
+  writes on br 0.6.0, 0.7.4 and 0.7.6 alike, and `-d` from a worktree misses in exactly
   the same way. **Pin every `br` call to the worktree** with
   `--db "$PWD/.beads/beads.db"` or `BEADS_DB`, and run `br where` if in doubt.
   Separately, `br update` **refuses** — exit 4, a `VALIDATION_FAILED` envelope

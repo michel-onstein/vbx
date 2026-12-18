@@ -70,6 +70,15 @@ struct BeadTable: NSViewRepresentable {
     /// marker column like any other cell — see ``IssueListView/dirtyMarkID``.
     let uncommittedReason: (Issue.ID) -> String?
 
+    /// What an editable cell draws around its text: the badges before it and
+    /// the state icons after it.
+    ///
+    /// The editable Title column is a native `NSTextField`, so it never reaches
+    /// the hosted path that draws every other column. The badges therefore ride
+    /// in the cell as accessories either side of the field, and stay put while
+    /// the field editor is open.
+    var accessories: (BeadColumnSpec, IssueRow) -> CellAccessories = { _, _ in .none }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -174,12 +183,20 @@ struct BeadTable: NSViewRepresentable {
         /// clock passes the date with no edit to the record at all — the same
         /// shape as the commit above. The date is in too, because a `br defer`
         /// from outside changes only that field.
+        ///
+        /// **And the title's accessories** — the comparison badge, the
+        /// repository and the actionable bolt come from the store, not the
+        /// record, and change with no edit to it.
         func fingerprint(of rows: [IssueRow]) -> [String] {
-            rows.map {
-                let mark = parent.uncommittedReason($0.id) ?? ""
-                let deferral = "\($0.issue.deferUntil?.timeIntervalSince1970 ?? 0):\($0.isDeferred)"
+            let editable = parent.specs.filter { $0.editing == .text }
+            return rows.map { row in
+                let mark = parent.uncommittedReason(row.id) ?? ""
+                let deferral =
+                    "\(row.issue.deferUntil?.timeIntervalSince1970 ?? 0):\(row.isDeferred)"
+                let accessories = editable.map { parent.accessories($0, row).key }.joined(
+                    separator: ",")
                 return
-                    "\($0.id)|\($0.issue.title)|\($0.issue.priority)|\($0.issue.status.rawValue)|\(mark)|\(deferral)"
+                    "\(row.id)|\(row.issue.title)|\(row.issue.priority)|\(row.issue.status.rawValue)|\(mark)|\(deferral)|\(accessories)"
             }
         }
 
@@ -294,7 +311,9 @@ struct BeadTable: NSViewRepresentable {
                 let cell =
                     tableView.makeView(withIdentifier: identifier, owner: self) as? EditableCell
                     ?? EditableCell(identifier: identifier, delegate: self)
-                cell.configure(text: parent.editableText(spec, beadRow), rowID: beadRow.id)
+                cell.configure(
+                    text: parent.editableText(spec, beadRow), rowID: beadRow.id,
+                    accessories: parent.accessories(spec, beadRow))
                 return cell
             }
 
@@ -504,6 +523,19 @@ struct BeadTable: NSViewRepresentable {
 
 // MARK: - Cells
 
+/// The SwiftUI views an ``EditableCell`` draws beside its text.
+struct CellAccessories {
+    var leading: AnyView?
+    var trailing: AnyView?
+    /// Everything the views depend on that is not in the bead record.
+    ///
+    /// Part of the row fingerprint, so a badge that appears or changes — a new
+    /// comparison revision, a repository, the actionable set — reloads the row.
+    var key: String
+
+    static let none = CellAccessories(leading: nil, trailing: nil, key: "")
+}
+
 /// A cell whose appearance is a SwiftUI view.
 ///
 /// Reused by `makeView(withIdentifier:)` like any AppKit cell; only the hosted
@@ -580,6 +612,8 @@ final class HostedCell: NSTableCellView {
 final class EditableCell: NSTableCellView {
     private(set) var rowID: Issue.ID?
     private let field = NSTextField(labelWithString: "")
+    private let leadingHost = NSHostingView(rootView: AnyView(EmptyView()))
+    private let trailingHost = NSHostingView(rootView: AnyView(EmptyView()))
 
     init(identifier: NSUserInterfaceItemIdentifier, delegate: NSTextFieldDelegate) {
         super.init(frame: .zero)
@@ -591,21 +625,39 @@ final class EditableCell: NSTableCellView {
         field.lineBreakMode = .byTruncatingTail
         field.font = .systemFont(ofSize: NSFont.systemFontSize)
         field.delegate = delegate
-        addSubview(field)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for host in [leadingHost, trailingHost] {
+            host.setContentHuggingPriority(.required, for: .horizontal)
+            host.setContentCompressionResistancePriority(.required, for: .horizontal)
+            host.isHidden = true
+        }
+        // A hidden arranged subview takes no room, so a bead with no badge
+        // draws exactly what it did before the accessories existed.
+        let stack = NSStackView(views: [leadingHost, field, trailingHost])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
         textField = field
         NSLayoutConstraint.activate([
-            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            field.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(text: String, rowID: Issue.ID) {
+    func configure(text: String, rowID: Issue.ID, accessories: CellAccessories = .none) {
         self.rowID = rowID
         field.stringValue = text
+        for (host, view) in [(leadingHost, accessories.leading), (trailingHost, accessories.trailing)] {
+            host.rootView = view ?? AnyView(EmptyView())
+            host.isHidden = view == nil
+        }
         // Left non-editable between edits; `editColumn` flips it for the
         // duration of the field editor and AppKit puts it back.
         field.isEditable = true
