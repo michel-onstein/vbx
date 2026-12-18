@@ -53,8 +53,14 @@ processes, and nothing bounded the wait.
 through `terminationHandler`, terminates (then kills) a child after 60 s with
 `WriteError.timedOut`, and stops it when the calling task is cancelled.
 
+A first version lost a cancel that arrived before `process.run()`: `onCancel`
+found no running process and returned, and the child then ran its full course.
+The batch gate caught it under a loaded parallel suite. `ChildState` now records
+the cancel, and launching the child checks for one.
+
 **Regression tests:** `BeadWriterTests` — `runnerDrainsBothPipes` (300 KB on
-stderr), `runnerTimesOutAHungChild`, `runnerStopsOnCancellation`.
+stderr), `runnerTimesOutAHungChild`, `runnerStopsOnCancellation`,
+`runnerStopsWhenCancelledBeforeLaunch`.
 
 ## 2026-12-18 — a fetched tag made release-notes --check fail on a branch (vbx-kgpj)
 

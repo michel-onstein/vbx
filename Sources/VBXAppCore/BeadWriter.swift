@@ -502,6 +502,8 @@ public final class BeadWriter: ObservableObject {
                     continuation.resume(throwing: error)
                     return
                 }
+                // A cancel that arrived before launch found nothing to stop.
+                state.launched()
                 let queue = DispatchQueue.global()
                 group.enter()
                 queue.async {
@@ -541,6 +543,8 @@ public final class BeadWriter: ObservableObject {
         private let lock = NSLock()
         private let process: Process
         private var _timedOut = false
+        private var _launched = false
+        private var _cancelled = false
         private var _stdout = Data()
         private var _stderr = Data()
 
@@ -556,9 +560,23 @@ public final class BeadWriter: ObservableObject {
             set { lock.withLock { _stderr = newValue } }
         }
 
+        /// Marks the child started, and stops it if the task was cancelled
+        /// first — `onCancel` runs at once for a task already cancelled, before
+        /// there is any process to terminate.
+        func launched() {
+            let cancelled = lock.withLock {
+                _launched = true
+                return _cancelled
+            }
+            if cancelled { terminate(timedOut: false) }
+        }
+
         func terminate(timedOut: Bool) {
-            guard process.isRunning else { return }
-            lock.withLock { if timedOut { _timedOut = true } }
+            let launched = lock.withLock {
+                if timedOut { _timedOut = true } else { _cancelled = true }
+                return _launched
+            }
+            guard launched, process.isRunning else { return }
             process.terminate()
             let pid = process.processIdentifier
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [process] in

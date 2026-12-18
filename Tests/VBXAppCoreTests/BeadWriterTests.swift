@@ -905,3 +905,19 @@ func runnerStopsOnCancellation() async throws {
     _ = try? await task.value
     #expect(Date().timeIntervalSince(started) < 15)
 }
+
+/// vbx-b11: a cancel that lands before the child is launched was lost —
+/// `onCancel` found no running process, and the child then ran its full course.
+/// This is what failed the batch gate under a loaded parallel suite.
+@MainActor
+@Test("A task cancelled before launch still stops the child")
+func runnerStopsWhenCancelledBeforeLaunch() async throws {
+    let started = Date()
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await BeadWriter.run(
+            ["/bin/sh", "-c", "sleep 60"], in: NSTemporaryDirectory(), timeout: 120)
+    }
+    _ = try? await task.value
+    #expect(Date().timeIntervalSince(started) < 15)
+}
