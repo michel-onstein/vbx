@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.1 — 2026-12-18
+
+### Fixes
+
+- Lint the Markdown with the template's markdownlint step ([#145](https://github.com/michel-onstein/vbx/pull/145))
+
 ## 0.32.0 — 2026-11-14
 
 ### Features
