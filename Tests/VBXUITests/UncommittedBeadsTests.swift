@@ -224,7 +224,7 @@ struct UncommittedBeadsTests {
                 canSort: { _ in true },
                 content: { _, _ in AnyView(EmptyView()) },
                 editableText: { _, row in row.issue.title },
-                commitText: { _, _, _ in false },
+                commitText: { _, _, _ in },
                 valueMenu: { _, _ in nil },
                 rowMenu: { _ in nil },
                 editRefusal: { _ in nil },

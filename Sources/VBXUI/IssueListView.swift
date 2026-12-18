@@ -191,7 +191,7 @@ struct IssueListView: View {
             content: { spec, row in cellContent(spec, row) },
             editableText: { _, row in row.issue.title },
             commitText: { _, id, text in
-                await store.setTitle(text, for: id)
+                Task { await store.setTitle(text, for: id) }
             },
             valueMenu: { spec, ids in valueMenu(spec, ids) },
             rowMenu: { ids in rowMenu(for: ids) },

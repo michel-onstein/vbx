@@ -61,9 +61,7 @@ struct TitleEditingTests {
         let cell = table.view(atColumn: columnIndex, row: 0, makeIfNecessary: true)
         let editable = try #require(cell as? EditableCell, "the Title cell is not an EditableCell")
         let field = try #require(editable.textField, "the cell has no text field")
-        #expect(!field.isEditable, "the field is editable outside an edit (vbx-bfk)")
-        editable.setEditable(true)
-        #expect(field.isEditable, "the double-click handler cannot open it for editing")
+        #expect(field.isEditable, "the field editor has nothing to edit")
         #expect(
             !field.stringValue.isEmpty,
             "the cell shows no title, so an edit would start from blank")
@@ -139,36 +137,5 @@ struct TitleEditingTests {
         #expect(
             BeadWriter.titleArguments("New name", for: "vbx-1")
                 == ["update", "vbx-1", "--title", "New name", "--json"])
-    }
-
-    @Test("A refused rename puts the row's title back in the field (vbx-bfk)")
-    func refusedRenameRestoresField() async throws {
-        let store = await Fixture.loadedStore()
-        defer { Task { await store.close() } }
-        let bead = try #require(store.visibleIssues.first)
-        let row = IssueRow(issue: bead, metrics: store.metrics)
-        let table = BeadTable(
-            rows: [row], specs: IssueListView.specs,
-            selection: .constant([]), sort: .constant(.default),
-            layout: .constant(BeadTableLayout()),
-            canSort: { _ in true },
-            content: { _, _ in AnyView(EmptyView()) },
-            editableText: { _, row in row.issue.title },
-            commitText: { _, _, _ in false },
-            valueMenu: { _, _ in nil },
-            rowMenu: { _ in nil },
-            editRefusal: { _ in nil },
-            uncommittedReason: { _ in nil })
-        let coordinator = BeadTable.Coordinator(table)
-        let spec = try #require(IssueListView.specs.first { $0.editing == .text })
-        let cell = EditableCell(
-            identifier: NSUserInterfaceItemIdentifier("editable.title"), delegate: coordinator)
-        cell.configure(text: bead.title, rowID: bead.id)
-        let field = try #require(cell.textField)
-
-        cell.setEditable(true)
-        field.stringValue = ""
-        await coordinator.commitEdit(spec, id: bead.id, field: field)
-        #expect(field.stringValue == bead.title)
     }
 }

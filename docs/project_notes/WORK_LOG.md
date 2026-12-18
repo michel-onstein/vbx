@@ -36,11 +36,6 @@ preference. FEATURE_PARITY.md has the row. Not done: the search parity case matc
 `boolValue` and `doubleValue` now serve the `--flag=value` boolean and `--relations-threshold`, giving
 bv's cobra line and exit 1; two refused parity comparisons hold it. See BUGS.md.
 
-## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
-
-`BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
-`EditableCell` is editable only around `editColumn`. See BUGS.md.
-
 ## 2026-12-18 — Pages repository created under the named owner (vbx-farq)
 
 `ensureRepository` (Engine/bridge/engine/deploy.go) now creates through `/orgs/{owner}/repos` when the

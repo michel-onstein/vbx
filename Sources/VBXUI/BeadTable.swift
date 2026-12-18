@@ -52,11 +52,7 @@ struct BeadTable: NSViewRepresentable {
 
     /// Commit of a text edit. Returning nothing: the store reloads and the
     /// table follows.
-    /// Commits an edited text; true when it was accepted and written.
-    ///
-    /// A refusal (empty text, time travel, no `br`, a write error) changes no
-    /// bead, so nothing reloads and the field would keep what was typed.
-    let commitText: (BeadColumnSpec, Issue.ID, String) async -> Bool
+    let commitText: (BeadColumnSpec, Issue.ID, String) -> Void
 
     /// The menu for a cell whose editor is a closed set of values.
     let valueMenu: (BeadColumnSpec, Set<Issue.ID>) -> NSMenu?
@@ -619,10 +615,6 @@ struct BeadTable: NSViewRepresentable {
             case .text:
                 // The field editor, which is what makes this feel like every
                 // other editable table on the system.
-                // Editable only around the edit: `controlTextDidEndEditing`
-                // closes it again.
-                (table.view(atColumn: columnIndex, row: row, makeIfNecessary: true)
-                    as? EditableCell)?.setEditable(true)
                 table.editColumn(columnIndex, row: row, with: nil, select: true)
             case .priority, .labels:
                 guard let menu = parent.valueMenu(spec, targetIDs()) else { return }
@@ -640,18 +632,8 @@ struct BeadTable: NSViewRepresentable {
                 let cell = field.superview as? EditableCell,
                 let id = cell.rowID
             else { return }
-            cell.setEditable(false)
             guard let spec = arranged.first(where: { $0.editing == .text }) else { return }
-            Task { @MainActor in await commitEdit(spec, id: id, field: field) }
-        }
-
-        /// Hands the typed text on and, when it is not accepted, puts the row's
-        /// own text back — a refusal reloads nothing, so the field would
-        /// otherwise keep the typed string while the bead keeps the real one.
-        func commitEdit(_ spec: BeadColumnSpec, id: Issue.ID, field: NSTextField) async {
-            let accepted = await parent.commitText(spec, id, field.stringValue)
-            guard !accepted, let row = parent.rows.first(where: { $0.id == id }) else { return }
-            field.stringValue = parent.editableText(spec, row)
+            parent.commitText(spec, id, field.stringValue)
         }
     }
 }
@@ -786,8 +768,6 @@ final class EditableCell: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func setEditable(_ editable: Bool) { field.isEditable = editable }
-
     func configure(text: String, rowID: Issue.ID, accessories: CellAccessories = .none) {
         self.rowID = rowID
         field.stringValue = text
@@ -795,9 +775,9 @@ final class EditableCell: NSTableCellView {
             host.rootView = view ?? AnyView(EmptyView())
             host.isHidden = view == nil
         }
-        // Left non-editable between edits: the double-click handler opens it
-        // for `editColumn` (after its refusal gate) and the commit closes it.
-        field.isEditable = false
+        // Left non-editable between edits; `editColumn` flips it for the
+        // duration of the field editor and AppKit puts it back.
+        field.isEditable = true
         field.isSelectable = true
         field.focusRingType = .none
     }

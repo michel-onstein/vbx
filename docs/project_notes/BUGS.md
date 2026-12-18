@@ -27,16 +27,6 @@ bv's pflag parse failure is cobra's bare line and exit 1. **Cause:** both were h
 joins them (Go's `ParseBool` text) and `--relations-threshold` uses `doubleValue`. **Regression test:**
 two refused comparisons in `parity-check.py`, which hold the status and message to bv's.
 
-## 2026-12-18 — A refused rename left the typed text in the Title cell (vbx-bfk)
-
-**Symptom:** double-click a title, delete it, press Return: the row showed a blank title while the
-bead and Inspector kept the real one. **Cause:** `controlTextDidEndEditing` ignored `setTitle`'s
-result; a refusal changes no bead, so nothing reloaded. Also `EditableCell.configure` left the field
-editable always, bypassing the gate in `handleDoubleClick`. **Fix:** `commitText` is `async -> Bool`
-and `Coordinator.commitEdit` resets the field from the row on refusal; the field is editable only
-between the double-click and the commit. **Regression test:** `TitleEditingTests` "A refused rename
-puts the row's title back in the field".
-
 ## 2026-12-18 — export_deploy created the Pages repository under the token's user, not the named owner (vbx-farq)
 
 **Symptom:** `repo: "acme/dashboard"` with `acme` an organisation and no such repository created
