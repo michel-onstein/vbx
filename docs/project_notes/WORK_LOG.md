@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — graph draw and hover no longer quadratic (vbx-izj)
+
+`GraphCanvas` takes the maximum PageRank once at init instead of scanning it
+inside `radius(for:)` per node, in draw and in hit-testing. `GraphView` holds
+its layout key in state, refreshed when the store publishes rather than hashed
+on every `body` (every pan, pinch and hover). `issuesByID` and `visibleIssues`
+were already memoised in `ProjectStore`, so the canvas only copies a reference.
+
 ## 2026-12-18 — graph layout keyed on the visible set, centred on landing (vbx-rjp)
 
 `GraphView` rebuilds on a hash of the visible ids and edges (`GraphLayoutKey`)

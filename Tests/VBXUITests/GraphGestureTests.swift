@@ -320,4 +320,26 @@ struct GraphGestureTests {
             zoomed.inkCoverage() != framed.inkCoverage(),
             "zooming changed nothing on screen")
     }
+
+    /// The maximum PageRank is taken once per canvas (vbx-izj), and radii still
+    /// scale against it: the top node is largest, the rest proportional, and an
+    /// absent or all-zero PageRank is uniform.
+    @Test("Node radius scales against a PageRank maximum held by the canvas")
+    func radiusUsesCachedMaximum() {
+        let layout = GraphLayout.empty
+        let ranked = GraphCanvas(
+            layout: layout, issuesByID: [:], actionable: [],
+            pageRank: ["a": 0.4, "b": 0.2])
+        #expect(ranked.maxPageRank == 0.4)
+        #expect(ranked.radius(for: "a") == 29)
+        #expect(ranked.radius(for: "b") == 21)
+        #expect(ranked.radius(for: "missing") == 16)
+
+        let absent = GraphCanvas(
+            layout: layout, issuesByID: [:], actionable: [], pageRank: nil)
+        #expect(absent.radius(for: "a") == 16)
+        let zero = GraphCanvas(
+            layout: layout, issuesByID: [:], actionable: [], pageRank: ["a": 0])
+        #expect(zero.radius(for: "a") == 16)
+    }
 }

@@ -16,12 +16,37 @@ struct GraphCanvas: View {
     var hovered: String?
     var camera = GraphCamera()
 
+    /// The largest PageRank, taken once when the canvas is built. `radius(for:)`
+    /// runs for every node in `draw` and again in `node(at:)`; scanning the
+    /// whole dictionary inside it made each frame and each mouse move
+    /// quadratic in the node count.
+    let maxPageRank: Double
+
+    init(
+        layout: GraphLayout,
+        issuesByID: [String: Issue],
+        actionable: Set<String>,
+        pageRank: [String: Double]?,
+        selection: String? = nil,
+        hovered: String? = nil,
+        camera: GraphCamera = GraphCamera()
+    ) {
+        self.layout = layout
+        self.issuesByID = issuesByID
+        self.actionable = actionable
+        self.pageRank = pageRank
+        self.selection = selection
+        self.hovered = hovered
+        self.camera = camera
+        self.maxPageRank = pageRank?.values.max() ?? 0
+    }
+
     /// Node radius encodes PageRank when available, uniform otherwise — an
     /// un-computed metric must not masquerade as "all equally important".
     func radius(for id: String) -> CGFloat {
-        guard let pageRank, let value = pageRank[id], let maxPR = pageRank.values.max(), maxPR > 0
+        guard let pageRank, let value = pageRank[id], maxPageRank > 0
         else { return 16 }
-        return 13 + 16 * CGFloat(value / maxPR)
+        return 13 + 16 * CGFloat(value / maxPageRank)
     }
 
     var body: some View {
@@ -140,6 +165,12 @@ struct GraphView: View {
     /// rather than inside the reader that measures it.
     @State private var paneSize: CGSize = .zero
 
+    /// What the layout was last computed from. Held rather than derived in
+    /// `body`: `body` runs on every pan, pinch and hover change, and hashing
+    /// every visible id and edge each time is work for nothing when none of
+    /// them moved. Refreshed when the store publishes, which a pan never does.
+    @State private var layoutKey: Int?
+
     private var canvas: GraphCanvas {
         GraphCanvas(
             layout: layout,
@@ -218,6 +249,12 @@ struct GraphView: View {
         }
         .background(.background.secondary)
         .task(id: layoutKey) { await rebuild() }
+        .onAppear { refreshLayoutKey() }
+        .onReceive(store.objectWillChange) { _ in
+            // `objectWillChange` fires before the change lands, so read on the
+            // next turn of the run loop.
+            DispatchQueue.main.async { refreshLayoutKey() }
+        }
         .overlay {
             if !isLaidOut {
                 ProgressView("Laying out graph…")
@@ -234,8 +271,9 @@ struct GraphView: View {
     /// Recompute only when the visible set or edges actually change — keyed on
     /// the ids and edges themselves, so two filters of equal size do not look
     /// alike.
-    private var layoutKey: Int {
-        GraphLayoutKey.make(ids: store.visibleIssues.map(\.id), edges: store.edges)
+    private func refreshLayoutKey() {
+        let key = GraphLayoutKey.make(ids: store.visibleIssues.map(\.id), edges: store.edges)
+        if key != layoutKey { layoutKey = key }
     }
 
     private func rebuild() async {
