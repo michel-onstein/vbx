@@ -1317,6 +1317,52 @@ def test_bv_failure_is_a_difference(parity) -> None:
           and not parity.is_routine_skip("bv is not installed"))
 
 
+def test_report_is_independent_of_concurrency(parity) -> None:
+    print("\nComparisons run in a pool but report in declaration order (vbx-cl0v)")
+    import contextlib
+    import io
+
+    def fake(directory: Path, name: str, body: str) -> str:
+        path = directory / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+        return str(path)
+
+    names = ["robot-a", "robot-b", "robot-c", "robot-d"]
+    listing = json.dumps({"commands": [{"flag": n} for n in names]})
+    # The first command is the slowest, so a pool that reported in finishing
+    # order would print it last.
+    vbx = ("case \"$1\" in --list-commands) echo '%s';; --robot-a) sleep 1; echo '{\"x\":1}';; "
+           "*) echo '{\"x\":1}';; esac\n" % listing)
+    entries = [{"vbx": n, "bv": n} for n in names]
+    saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+    outputs = {}
+    with tempfile.TemporaryDirectory() as raw:
+        directory = Path(raw)
+        vbx_path = fake(directory, "vbx", vbx)
+        bv_path = fake(directory, "bv", "case \"$1\" in --robot-a) sleep 1;; esac; echo '{\"x\":1}'\n")
+        try:
+            parity.COMPARISONS = entries
+            parity.FEEDBACK_COMPARISONS = []
+            parity.BASELINE_SAVE_COMPARISONS = []
+            parity.EXPORT_COMPARISONS = []
+            parity.HOOK_COMPARISONS = []
+            for jobs in (1, 4):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    parity.compare_workspace(vbx_path, bv_path, None, directory, "w", False,
+                                             False, jobs)
+                outputs[jobs] = out.getvalue()
+        finally:
+            (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+    check("the report lists the comparisons in declaration order",
+          re.findall(r"match\s+--(\S+)", outputs[4]) == names, outputs[4])
+    check("the report is the same at one job and at four", outputs[1] == outputs[4],
+          f"{outputs[1]!r} vs {outputs[4]!r}")
+
+
 def test_byte_stability(parity) -> None:
     print("\nvbx-cli's bytes, which json.loads cannot see (vbx-kp8c)")
     args = ["--robot-priority"]
@@ -1366,6 +1412,7 @@ def main() -> int:
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)
     test_bv_failure_is_a_difference(parity)
+    test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)
     print()
     if FAILURES:
