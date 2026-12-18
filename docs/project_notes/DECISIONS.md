@@ -433,7 +433,7 @@ record — a notable user base, stable versioning, a maintained upstream. A newl
 published app is normally rejected, so submitting now spends a review cycle on a
 predictable no. A tap costs one repository and gives the same two commands:
 
-```
+```bash
 brew tap michel-onstein/tap
 brew install --cask vbx
 ```
@@ -609,7 +609,6 @@ markers read) with a test whose only job was catching those drift apart.
   content inside a table headlessly, with `NSTableView` no more than with
   `Table`. What is asserted is either side — which columns declare an editor,
   and what each editor writes.
-
 
 ---
 
@@ -839,10 +838,12 @@ The first question was whether `br` already refuses, because it changes what
 this is. **It does not.** Measured against a scratch workspace before anything
 was written:
 
-    $ br close scr-985 --reason done
-    $ br update scr-985 --title "Retitled after closing"
-    [{"id":"scr-985","title":"Retitled after closing","status":"closed",...}]
-    exit: 0
+```console
+$ br close scr-985 --reason done
+$ br update scr-985 --title "Retitled after closing"
+[{"id":"scr-985","title":"Retitled after closing","status":"closed",...}]
+exit: 0
+```
 
 Priority behaves the same way. So this is not vbx aligning with the engine; it
 is vbx's own rule.
@@ -865,7 +866,7 @@ vbx. `IssueStatus.isImmutable` is the single expression of it.
   bead closed by mistake is to reopen it, after which it edits again because it
   is no longer closed. Nothing is stored, and there is no separate lock to fall
   out of step with the status — the same argument
-  [ADR-015](#adr-015--uncommitted-is-defined-against-git-not-tracked-by-vbx)
+  [ADR-015](#adr-015--uncommitted-is-a-fact-about-git-not-state-vbx-keeps)
   makes for defining "uncommitted" against git.
 - **An unknown status stays editable.** `IssueStatus` is an open enum on
   purpose. A status this build has never heard of must not silently become
@@ -946,6 +947,7 @@ check turns it into something the build says out loud, with a one-line answer.
   modified since their last real change. Accepted: the alternative is editing
   the export by hand, behind `br`'s back, which is how the database and the
   JSONL come apart.
+
 ## ADR-019 — The graph's camera is a value, and the trackpad reaches it through a monitor
 
 **Date:** 2026-08-24 · **Status:** Accepted

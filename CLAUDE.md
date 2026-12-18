@@ -365,8 +365,11 @@ them.
 ./scripts/build-icon.sh --check     # committed .icns + README PNG are intact
 python3 scripts/build-notices.py --check  # every dependency is acknowledged
 python3 scripts/test-packaging.py   # signing, redaction, universal, version, cask
+python3 scripts/test-secret-leak.py # the secret-shape scan the dry runs pass through
 python3 scripts/release-notes.py --check  # docs/RELEASES.md matches the tags
 python3 scripts/build-docs.py --check     # docs/html matches docs/*.md
+./scripts/markdownlint.sh                 # every hand-written .md lints clean (needs npx)
+python3 scripts/test-markdownlint.py      # the lint step's own summary and config
 python3 scripts/check_docs_index.py       # the index above agrees with docs/ and DECISIONS.md
 python3 scripts/test_check_docs_index.py  # the index check itself
 python3 scripts/test-hooks.py             # the pre-commit hook refuses main in the shared tree
@@ -387,10 +390,13 @@ behind) is worse than none — every upstream change between the two reads as a
 vbx bug — so the check names both versions and the binary's path in a banner,
 compares nothing, and **fails**; `--allow-bv-mismatch` compares anyway, under
 the same banner. Get the matching `bv` with `brew upgrade bv`, or put the
-release binary for the go.mod tag first on the PATH (or pass `--bv <path>`). It exits non-zero when any comparable command differs, or when a
-command it declares is not implemented. It covers every workspace in its
+release binary for the go.mod tag first on the PATH (or pass `--bv <path>`). It exits non-zero when any comparable command
+differs, or when a command it declares is not implemented. It covers every workspace in its
 `FIXTURES` (`--workspace` narrows it to one), and prints the first difference
 per command with a count of the rest — `--verbose` lists them all.
 
 Biome is not configured here (no `package.json`, and Biome does not format
-Markdown). Go is formatted with `gofmt`.
+Markdown). Go is formatted with `gofmt`. Markdown is linted by
+`scripts/markdownlint.sh`, the template's pinned markdownlint-cli2 run through
+`npx`; `--fix` repairs what it can. Generated Markdown — the acknowledgements and
+`docs/RELEASES.md` — is skipped, because each has its own `--check`.

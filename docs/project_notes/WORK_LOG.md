@@ -23,6 +23,37 @@ cases, plus vbx's shapes) and `test-hooks.py`.
 
 ---
 
+## 2026-12-18 — Packaging dry runs are scanned for secret shapes
+
+vbx's redaction masks the values it knows: the Team ID, certificate names and the
+profile path. It did not catch a secret by its shape. vbx now has
+qjam/project-template's secret-leak check, `scripts/check-secret-leak.sh` with
+`scripts/lib/secret_leak.py` and `scripts/lib/shell.py`. It finds PEM private
+keys, bearer tokens, JWTs, passwords in URLs, unmasked `password=`-style fields,
+long cookies and `vbx-canary-` values, and it never prints the secret itself.
+`test-packaging.py` runs every `--sign`, `--dmg` and `--app-store` dry run's
+output through it, which covers the notary key and app-specific password if a
+change ever echoes them. The template's unit tests are ported as
+`scripts/test-secret-leak.py`, without the npm gate class, which has no
+counterpart here.
+
+---
+
+## 2026-12-18 — Markdown is linted, with the template's markdownlint step
+
+vbx linted no Markdown. It now has qjam/project-template's step, applied
+unchanged apart from the `VBX_` prefix: `.markdownlint-cli2.jsonc`,
+`scripts/markdownlint.sh`, `scripts/lib/lint_summary.py` (which fails a run that
+linted no file) and the pinned `markdownlint-cli2.version`. The two generated
+files, `Resources/ACKNOWLEDGEMENTS.md` (third-party licence texts quoted
+verbatim) and `docs/RELEASES.md` (PR titles as written), are skipped. The first
+run found 24 issues in the hand-written docs and fixed them: mostly unlabelled
+code fences, plus an ADR-015 link whose anchor had gone stale when the heading
+was renamed. `scripts/test-markdownlint.py` covers the summary's verdicts and the
+config's ignores. Both run in the verify block.
+
+---
+
 ## 2026-11-13 — The engine runs on bv v0.26.0 (vbx-xhh, vbx-rst, vbx-hj1, vbx-e9j)
 
 `go.mod` now pins beads_viewer v0.26.0. The vendored correlation package is
@@ -170,8 +201,8 @@ commands before and after. Details in BUGS.md.
 ## 2026-10-02 — The Swift suite is green again: the empty-commit orphan test counts what bv counts (vbx-n86)
 
 The test vbx-lh0 added expected 4 orphan-report commits; bv and the engine both
-count 3, because the history fixture's root commit is beads-only. It passed in
-#131's worktree only because a stray `.bv/semantic` index in `Fixtures/demo`
+count 3, because the history fixture's root commit is beads-only. It passed in PR #131's
+worktree only because a stray `.bv/semantic` index in `Fixtures/demo`
 was committed into that root. `Fixture.copy` now drops bv's local state as it
 already dropped `br`'s, the test asserts 3 and the empty commit's presence, and
 `historyStore` fails on a git step that fails. No engine or app change. Details
@@ -1067,6 +1098,7 @@ Found on the way: `swift test` was **already red on `main`** — the gutter's
 "draws a mark in the real table" test measures ink inside the gutter cell, and
 the mark had been moved outside that cell on purpose. Repaired here, because
 there is no green verify to ship against otherwise. See BUGS.md.
+
 ## 2026-08-24 — Pinch and two-finger scroll on the graph (vbx-vnl)
 
 The graph zoomed only from its two buttons and panned only by holding the mouse

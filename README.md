@@ -1,3 +1,4 @@
+<!-- markdownlint-disable-next-line MD041 -->
 <p align="center">
   <img src="docs/images/vbx-icon.png" alt="" width="128" height="128">
 </p>
@@ -272,7 +273,7 @@ Two things worth knowing if you extend these:
 
 ## Layout
 
-```
+```text
 Engine/bridge/       Go module: engine wrapper + C ABI (cbridge)
 Engine/smoke/        C ABI smoke test
 Sources/CVBXEngine/  C module exposing the generated header

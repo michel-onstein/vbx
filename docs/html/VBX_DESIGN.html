@@ -602,7 +602,7 @@ and build a fully native SwiftUI/AppKit front end against it.</p>
 <p>Dependencies point strictly downward. Nothing in Presentation ever touches the C ABI;
 nothing in the Engine knows a UI exists.</p>
 <h3 id="52-package-layout"><a class="toclink" href="#52-package-layout">5.2 Package layout</a></h3>
-<pre><code>vbx/
+<pre><code class="language-text">vbx/
 ├── Engine/                       # Go submodule + build scripts
 │   ├── vendor-bv/                # git submodule → beads_viewer
 │   ├── bridge/                   # Go package exporting the C ABI (//export)
