@@ -112,7 +112,12 @@ fi
 # --no-merges because work lands squash-merged: the commit carrying `(#N)` is an
 # ordinary commit, and a real merge commit would be a duplicate of it.
 
-mapfile -t COMMITS < <(git log ${RANGE:+"$RANGE"} --no-merges --format='%H %s')
+# A read loop, not `mapfile`: macOS ships bash 3.2, which has none, and CI's
+# macOS runner runs this under it (vbx-cbhs).
+COMMITS=()
+while IFS= read -r line; do
+  COMMITS+=("$line")
+done < <(git log ${RANGE:+"$RANGE"} --no-merges --format='%H %s')
 if [[ ${#COMMITS[@]} -eq 0 ]]; then
   say "==> Nothing has landed since $LAST_TAG; nothing to bump"
   exit 0

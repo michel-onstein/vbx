@@ -17,6 +17,13 @@ worktree stamp), and both jobs run `go mod download` first. **Regression test:**
 `test_beads_source_repo_check` in `test-packaging.py` ("a path on another machine
 is not judged").
 
+The macOS job then failed two more ways the Mac it was written on could not
+show. The runner has no `br`, so every write-path test found nothing to write
+with; the job now installs br 0.7.6 from its release. And
+`version-bump.sh` used `mapfile`, which macOS's own bash 3.2 lacks, so every bump
+in `test-packaging.py` failed there; it reads into the array with a loop, and
+"no script needs bash 4" in `test_version_bump` keeps Bash 4 builtins out.
+
 ---
 
 ## 2026-12-18 — --as-of and --diff-since answered for the present (vbx-xthd)

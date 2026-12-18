@@ -70,5 +70,17 @@ jobs:
           echo "$RUNNER_TEMP/bv" >> "$GITHUB_PATH"
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Install br
+        run: |
+          # The write-path tests edit fixtures through br, and find it on PATH.
+          # Pinned: a br release changes write behaviour the tests measure.
+          version=v0.7.6
+          mkdir -p "$RUNNER_TEMP/br"
+          gh release download "$version" --repo Dicklesworthstone/beads_rust \
+            --pattern "br-${version#v}-darwin_arm64.tar.gz" --dir "$RUNNER_TEMP/br"
+          tar -xzf "$RUNNER_TEMP"/br/*.tar.gz -C "$RUNNER_TEMP/br"
+          echo "$RUNNER_TEMP/br" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Verify
         run: ./scripts/verify.sh

@@ -1258,6 +1258,12 @@ def test_version_bump() -> None:
     check("version-bump.sh is executable", os.access(BUMP, os.X_OK))
     syntax = subprocess.run(["bash", "-n", str(BUMP)], capture_output=True, text=True)
     check("version-bump.sh parses", syntax.returncode == 0, syntax.stderr.strip())
+    # macOS's own bash is 3.2, and CI's macOS runner runs the scripts under it:
+    # `mapfile` failed every bump there (vbx-cbhs). Bash 4 builtins stay out.
+    bash4 = [f"{script.name}: {word}" for script in sorted((ROOT / "scripts").glob("*.sh"))
+             for word in ("mapfile", "readarray", "declare -A")
+             if re.search(rf"^\s*[^#\n]*\b{word}\b", script.read_text(), re.M)]
+    check("no script needs bash 4", not bash4, ", ".join(bash4))
 
     result = subprocess.run([str(BUMP), "--nonsense"], capture_output=True, text=True)
     check("an unknown flag is rejected", result.returncode == 2)
