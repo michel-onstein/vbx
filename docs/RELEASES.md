@@ -7,6 +7,19 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.7 — 2026-12-18
+
+### Fixes
+
+- test(recipes): stop the bead watch before the br close in the reload test (vbx-53i)
+- fix(cli): print the engine's JSON as it wrote it, the same bytes every run (vbx-kp8c)
+- fix(recipes): end an applied recipe when the filter, labels or sort are edited by hand, and re-apply it on reload (vbx-53i)
+- fix(engine): report beads.db label, dependency and comment read failures (vbx-ak4z)
+- fix(search): rerun a search whose query changed mid-flight (vbx-pvb)
+- fix(list): redraw rows when PageRank, commits, labels or dependencies change (vbx-x7e)
+- fix(gitignore): ignore bv's search index under every fixture (vbx-akjv)
+- fix(keys): stop a window's key shortcuts acting on another workspace (vbx-8xw)
+
 ## 0.32.6 — 2026-12-18
 
 ### Fixes
