@@ -350,6 +350,12 @@ public actor BeadsEngine {
             as: SitePreview.self)
     }
 
+    /// Stops the local preview of a bundle. Stopping one that is not running
+    /// is not an error.
+    public func stopPreview(bundlePath: String) throws {
+        _ = try invoke("export_preview_stop", request: ["bundle_path": bundlePath])
+    }
+
     /// Publishes a bundle to GitHub Pages.
     ///
     /// The token comes from the caller — the Keychain — rather than the

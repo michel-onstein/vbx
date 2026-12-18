@@ -62,6 +62,8 @@ type robotView struct {
 	// scope is the provenance scope behind scope_hash and the envelope's
 	// `scope`.
 	scope provenanceScope
+	// asOf is the revision the view was read at, nil for the present.
+	asOf *asOfInfo
 }
 
 // scoped reports whether a label or a recipe narrowed the view.

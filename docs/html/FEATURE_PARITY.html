@@ -1087,6 +1087,12 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 <td>—</td>
 </tr>
 <tr>
+<td><code>due_at</code> over <code>due_date</code>, and <code>external_ref</code> surfaced (bv 0.26)</td>
+<td><strong>Built</strong> — the engine's loader takes <code>due_at</code> over <code>due_date</code> (locked by <code>Fixtures/readiness</code> rdy-1); the Inspector header shows "Due" and "External ref" lines when a bead has them (vbx-5cy). Search documents carry <code>external_ref</code> through the engine; a search parity case that matches on one is not yet added</td>
+<td>Engine + Native</td>
+<td>—</td>
+</tr>
+<tr>
 <td>Repo picker (<code>w</code>)</td>
 <td>Sidebar repos section</td>
 <td>Engine + Native</td>
@@ -1248,7 +1254,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-history</code> (+ <code>--history-limit</code>, <code>--history-since</code>, <code>--min-confidence</code>, label and recipe scope)</td>
-<td>✓ bv's correlator (vbx-k7j); bv's <code>--bead-history ID</code> is <code>vbx-cli --robot-history --id ID</code>. <strong>Not built:</strong> <code>--robot-history-timeout-ms</code>; <code>--as-of</code> on the history commands is refused, not ported (vbx-tgb). A beads.db-only workspace walks as bv 0.26 does</td>
+<td>✓ bv's correlator (vbx-k7j); bv's <code>--bead-history ID</code> is <code>vbx-cli --robot-history --id ID</code>. <strong>Not built:</strong> <code>--robot-history-timeout-ms</code>; <code>--as-of</code> reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does</td>
 <td>History view</td>
 <td>6</td>
 </tr>
@@ -1320,7 +1326,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-diff</code>, <code>--diff-since</code> (+ label and recipe scope), <code>--as-of</code></td>
-<td>✓ <code>--diff-since</code> on <code>--robot-diff</code> alone; <code>--as-of</code> is read by <code>--robot-snapshot</code> only and refused beside any other command, <code>--robot-diff</code> included — not ported (vbx-xthd, vbx-nvs7) (with <code>--workspace</code>, refused where bv reads the working directory's repository — a deliberate divergence, ADR-028)</td>
+<td>✓ <code>--diff-since</code> on <code>--robot-diff</code> alone; <code>--as-of</code> is read by <code>--robot-snapshot</code> and the nine history commands (vbx-nvs7), and refused beside any other command, <code>--robot-diff</code> included — not ported (vbx-xthd) (with <code>--workspace</code>, refused where bv reads the working directory's repository — a deliberate divergence, ADR-028)</td>
 <td>Time-travel mode</td>
 <td>7</td>
 </tr>

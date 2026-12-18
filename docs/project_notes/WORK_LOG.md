@@ -5,6 +5,45 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
+
+`vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
+`-orphans`, `-file-beads`, `-file-hotspots`, `-file-relations` and `-impact`, and the refusal is gone.
+`Engine/bridge/engine/asof.go` resolves the revision through objgit (or a date, as bv's
+`rev-list --before` does), reads the beads at it as `snapshot_at` does, applies the scope to them and
+hands the commit to the correlator and the orphan detector as `Revision`. The envelope names `as_of`,
+`as_of_commit`, a `git` source and bv's `scope.unsupported`. The parity harness compares every
+command at five revisions and three scopes. Tests: `asof_test.go`, `ModifierRuleTests`.
+
+## 2026-12-18 — Preview server has a stop path (vbx-qfd1)
+
+`export_preview` now serves from a per-session `http.Server` held by bundle path: a repeat preview
+reuses it, `export_preview_stop` and `Session.Close` shut it down, and no signal handler is
+installed. The wizard gains a Stop Preview button; resetting the wizard stops the preview. Tests:
+`preview_test.go`, `ExportWizardTests`. See BUGS.md, 2026-12-18 (vbx-qfd1).
+
+---
+
+## 2026-12-18 — Inspector shows due date and external reference (vbx-5cy)
+
+`InspectorView` header gains "Due <date>" and "External ref <ref>" lines. `Fixtures/readiness` rdy-1 now
+carries `due_at`, a conflicting `due_date` and an `external_ref`, so a test locks in the loader's `due_at`
+preference. FEATURE_PARITY.md has the row. Not done: the search parity case matching on an `external_ref`
+(`scripts/parity-check.py` was held by another pass) — to be filed as a follow-up.
+
+## 2026-12-18 — Exit 1 for a bad boolean and a bad relations threshold (vbx-a7h5)
+
+`boolValue` and `doubleValue` now serve the `--flag=value` boolean and `--relations-threshold`, giving
+bv's cobra line and exit 1; two refused parity comparisons hold it. See BUGS.md.
+
+## 2026-12-18 — Pages repository created under the named owner (vbx-farq)
+
+`ensureRepository` (Engine/bridge/engine/deploy.go) now creates through `/orgs/{owner}/repos` when the
+owner is not the token's login, matching bv's `gh repo create owner/name`; a refusal names the owner.
+Tested against a stubbed API for an organisation, the user's own login and an unknown owner.
+
+---
+
 ## 2026-12-18 — Alerts derived from the unfiltered report (vbx-6g9)
 
 `ProjectStore.refreshAlerts` keeps `unfilteredAlerts` beside the filtered `alerts` (one read when no
