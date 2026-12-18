@@ -1320,7 +1320,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-diff</code>, <code>--diff-since</code> (+ label and recipe scope), <code>--as-of</code></td>
-<td>✓ (with <code>--workspace</code>, refused where bv reads the working directory's repository — a deliberate divergence, ADR-028)</td>
+<td>✓ <code>--diff-since</code> on <code>--robot-diff</code> alone; <code>--as-of</code> is read by <code>--robot-snapshot</code> only and refused beside any other command, <code>--robot-diff</code> included — not ported (vbx-xthd, vbx-nvs7) (with <code>--workspace</code>, refused where bv reads the working directory's repository — a deliberate divergence, ADR-028)</td>
 <td>Time-travel mode</td>
 <td>7</td>
 </tr>
