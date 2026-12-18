@@ -199,6 +199,14 @@ view snapshots for inspection.
   fixture reported "Found 13 invalid issue record(s)", which was exactly the 13
   records carrying dependencies. Real `br` exports include it (along with
   `created_by`, `metadata`, `thread_id`); the hand-written fixture did not.
+- **`br` 0.7.5+ refuses unsafe WAL states with exit 6 `SYNC_CONFLICT`.** A WAL
+  holding uncheckpointed frames with no shm (a stock SQLite process killed
+  mid-write), a displaced id, or a missing `beads.db` beside an orphaned WAL:
+  `{"error":{"code":"SYNC_CONFLICT","message":…,"hint":null,"retryable":false}}`
+  on stdout, empty stderr, nothing written. Not transient, so never retried;
+  `BeadWriter.failureMessage` shows br's message and adds that nothing was
+  written (vbx-be9). Measured on 0.7.6, where the 0.7.4 case below no longer
+  reproduces: a stock `sqlite3` reader followed by a write just succeeds.
 - **`br` 0.7.4's first write after a stock SQLite reader fails once.** After
   `bv` or `sqlite3` has opened `beads.db`, the next write retries for ~17 s and
   exits 2 with `database is busy (recovery in progress)` — the error JSON on

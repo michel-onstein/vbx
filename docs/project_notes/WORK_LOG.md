@@ -5,6 +5,76 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — br 0.7.5+ sync conflicts are shown, never retried (vbx-be9)
+
+`BeadWriter` recognises `br`'s exit 6 `SYNC_CONFLICT` refusal by its code: it
+shows br's message and hint, adds that nothing was written, and never re-sends
+the write — the 0.7.4 "recovery in progress" retry now excludes it. The
+envelopes were measured against br 0.7.6, where a write after a stock SQLite
+reader no longer fails at all; `test-packaging.py` probes the real `br` for
+both so the next br change fails loudly. See BUGS.md, 2026-12-18.
+
+---
+
+## 2026-12-18 — beads.db is read through its WAL (vbx-i76)
+
+The SQLite reader dropped `immutable=1` for bv 0.26's read-only, WAL-aware
+DSN, so a commit `br` has not checkpointed is visible, and reads every table
+in one transaction. When that read fails it falls back to the immutable read
+with a warning. Measured against `br` 0.7.6 first: no failed write and no
+`.br_recovery` run after a WAL-aware read. See ADR-030 and BUGS.md,
+2026-12-18.
+
+---
+
+## 2026-12-18 — Operation failures stop showing as "Could not open workspace" (vbx-ajn)
+
+`ProjectStore.operationError` is a separate channel for failures of an
+operation on an open workspace (refused or failed writes, recipe and baseline
+saves, Phase 2, a failed reload). `ContentView` draws it as a dismissible
+`OperationErrorBanner` over the list; a successful `reload()` and opening a
+workspace clear it. `loadError` is now written only by an open that failed.
+
+## 2026-12-18 — Correlation follows bv 0.26 (vbx-tgb)
+
+`historyPlace` now falls back as bv 0.26's `resolveCorrelationBeadsPath` does:
+with no JSONL in the working tree but a `beads.db` or `metadata.json`, the
+history walks `jsonl_export` or `issues.jsonl`, as git recorded it. The
+parity harness gained `history (beads.db only)`, run against bv 0.26.0 over
+every history command. `--as-of` is not ported to the correlator: vbx-cli
+refuses it with the nine history commands (as it does with an export) instead
+of answering for the present. Porting it needs the historical source
+authority and objgit's revision-bearing `log` shapes, proven against git.
+
+---
+
+## 2026-12-18 — Bead link cursors work again on macOS 27 (vbx-20f)
+
+macOS 27 no longer backs selectable SwiftUI text with an `NSTextField`, so
+`BeadLinkCursors` found no field and linked bead ids lost their pointing-hand
+cursor and their tooltip. The overlay now lays out the string its `Text`
+renders, and needs nothing private. Each linked `Text` carries its own overlay,
+and `MarkdownText.font` is a `Font.TextStyle`, so AppKit can resolve the same
+font as SwiftUI. The cursor tests now assert on the hosted overlay's rects, and
+a new test checks that the overlay's line wrapping agrees with SwiftUI's. See
+BUGS.md, 2026-12-18.
+
+---
+
+## 2026-12-18 — The app pins br to the workspace it shows (vbx-m0d)
+
+`BeadWriter.childEnvironment` pins `BEADS_DB` beside the shown export and
+drops `BEADS_DIR`; `ProjectStore.trackerUnavailableReason` disables editing for
+a data file or a multi-repository workspace. See BUGS.md.
+
+## 2026-12-18 — The title column draws its badges again (vbx-l1j)
+
+`EditableCell` now carries a leading and a trailing accessory either side of
+its field, filled by `BeadTable.accessories`. `IssueListView.titleAccessories`
+supplies the comparison badge, repository badge, deferred moon and actionable
+bolt, and their state is in the row fingerprint. `TitleAccessoriesTests`
+renders a real `BeadTable`.
+
 ## 2026-12-18 — The logo and app icon are Loop, in the Q-Jam style
 
 Five logo concepts were drawn in Q-Jam's Orbit style and kept in

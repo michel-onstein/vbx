@@ -150,7 +150,16 @@ public final class ProjectStore: ObservableObject {
     /// read but not write. Cleared by the next one that succeeds.
     @Published public private(set) var triageFeedbackError: String?
     @Published public private(set) var info: WorkspaceInfo?
+    /// Why opening a workspace failed. Written only by an open that failed:
+    /// it replaces the detail pane with "Could not open workspace", which is
+    /// true only when there is nothing loaded to show.
     @Published public private(set) var loadError: String?
+    /// Why an operation on the open workspace failed — a refused or failed
+    /// write, a recipe or baseline save, a failed reload. The workspace is
+    /// still loaded, so this is drawn as a dismissible banner above the list,
+    /// never in place of it. Cleared by the next successful reload, by
+    /// ``dismissOperationError()`` and by opening a workspace (vbx-ajn).
+    @Published public private(set) var operationError: String?
     @Published public private(set) var isLoading = false
     @Published public private(set) var phase2InFlight = false
 
@@ -735,6 +744,7 @@ public final class ProjectStore: ObservableObject {
         }
 
         loadError = nil
+        operationError = nil
     }
 
     /// Opens the workspace a restored window was showing, or nothing.
@@ -749,6 +759,7 @@ public final class ProjectStore: ObservableObject {
     func openRestoredWorkspace(path: String, probe: (String) -> Bool) async {
         guard probe(path) else {
             loadError = nil
+            operationError = nil
             return
         }
         await open(path: path)
@@ -773,6 +784,7 @@ public final class ProjectStore: ObservableObject {
     public func open(path: String) async {
         isLoading = true
         loadError = nil
+        operationError = nil
         defer { isLoading = false }
 
         // Captured before the swap: the resolved source is what identifies a
@@ -870,6 +882,7 @@ public final class ProjectStore: ObservableObject {
         do {
             let fresh = try await engine.reload()
             info = fresh
+            operationError = nil
             // Before the hash gate: a workspace can gain or lose a member
             // without its bead set changing, and the watch has to follow the
             // membership either way or the new member is never heard from.
@@ -899,7 +912,7 @@ public final class ProjectStore: ObservableObject {
             await refreshDirtyState()
             return true
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
             return false
         }
     }
@@ -1188,7 +1201,7 @@ public final class ProjectStore: ObservableObject {
                 triageNeedsRefresh = false
             }
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
         }
     }
 
@@ -1324,7 +1337,7 @@ public final class ProjectStore: ObservableObject {
                 selection = surviving
             }
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
             clearRecipe()
         }
     }
@@ -1359,7 +1372,36 @@ public final class ProjectStore: ObservableObject {
     /// travelling the list shows a *past* revision, so an edit would write
     /// today's data from a view of last week's; refusing is the honest answer.
     public var canEditBeads: Bool {
-        writer.isAvailable && isLoaded && !isTimeTravelling
+        writer.isAvailable && isLoaded && !isTimeTravelling && trackerUnavailableReason == nil
+    }
+
+    /// The workspace `br` can be pinned to, or nil where none can.
+    ///
+    /// Only a source that sits in a `.beads` directory names a tracker
+    /// (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
+    /// not, and guessing "two levels up" would aim `br` at an unrelated
+    /// directory. Every write is pinned to `<workspace>/.beads/beads.db`
+    /// (``BeadWriter/childEnvironment(_:workspace:)``), so a linked worktree
+    /// edits its own export rather than the main checkout's.
+    var writeWorkspace: String? {
+        guard trackerUnavailableReason == nil else { return nil }
+        return workspaceDirectory
+    }
+
+    /// Why no tracker can be pinned for writing, or nil when one can.
+    ///
+    /// A multi-repository workspace has no single tracker, and the engine does
+    /// not report where each member lives, so a write could not be sent to the
+    /// member owning the bead; refusing beats writing to the wrong one.
+    var trackerUnavailableReason: String? {
+        guard let source = info?.source else { return nil }
+        if repos.isWorkspace {
+            return "Editing is not available in a multi-repository workspace."
+        }
+        if BeadWriter.workspace(forSource: source) == nil {
+            return "Editing needs a .beads workspace; this was opened as a data file."
+        }
+        return nil
     }
 
     /// Why editing is unavailable, for the disabled control to explain itself.
@@ -1370,7 +1412,7 @@ public final class ProjectStore: ObservableObject {
         if isTimeTravelling {
             return "Editing is unavailable while viewing a past revision."
         }
-        return nil
+        return trackerUnavailableReason
     }
 
     /// Why these beads cannot be edited, or nil when they can.
@@ -1462,7 +1504,7 @@ public final class ProjectStore: ObservableObject {
     /// so a bead another writer changed meanwhile is not overwritten.
     @discardableResult
     public func setPriority(_ priority: Int, for id: Issue.ID) async -> Bool {
-        guard canEditBeads, let workspace = workspaceDirectory else { return false }
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
         do {
             try await writer.setPriority(
                 priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -1483,6 +1525,9 @@ public final class ProjectStore: ObservableObject {
         issuesByID[id]?.updatedAtStamp
     }
 
+    /// Dismisses the banner drawn for ``operationError``.
+    public func dismissOperationError() { operationError = nil }
+
     /// Shows why a write failed — and, when it failed because the bead moved
     /// on, reloads first so the newer record is what the user is looking at
     /// while they read the message.
@@ -1490,7 +1535,7 @@ public final class ProjectStore: ObservableObject {
         if case BeadWriter.WriteError.changedSinceRead = error {
             await reload(force: true)
         }
-        loadError = error.localizedDescription
+        operationError = error.localizedDescription
     }
 
     /// Sets the priority of every bead in `ids`, through `br`.
@@ -1506,12 +1551,12 @@ public final class ProjectStore: ObservableObject {
     /// on disk and the list must not keep showing their old values.
     @discardableResult
     public func setPriority(_ priority: Int, for ids: Set<Issue.ID>) async -> Set<Issue.ID> {
-        guard canEditBeads, let workspace = workspaceDirectory else { return ids }
+        guard canEditBeads, let workspace = writeWorkspace else { return ids }
         // Refused here as well as hidden in the UI. The affordance is gated on
         // the same rule, so reaching this with a closed bead means the view was
         // stale — and a stale view must not be able to rewrite a record.
         if let reason = editingUnavailableReason(for: ids) {
-            loadError = reason
+            operationError = reason
             return ids
         }
 
@@ -1532,7 +1577,7 @@ public final class ProjectStore: ObservableObject {
         }
         await reload(force: true)
         if let lastError {
-            loadError = failed.count == 1
+            operationError = failed.count == 1
                 ? lastError
                 : "\(failed.count) of \(ids.count) beads could not be updated: \(lastError)"
         }
@@ -1553,10 +1598,10 @@ public final class ProjectStore: ObservableObject {
         _ label: String, on ids: Set<Issue.ID>, present: Bool
     ) async -> Bool {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = workspaceDirectory else { return false }
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
         guard !trimmed.isEmpty, !ids.isEmpty else { return false }
         if let reason = editingUnavailableReason(for: ids) {
-            loadError = reason
+            operationError = reason
             return false
         }
         do {
@@ -1568,7 +1613,7 @@ public final class ProjectStore: ObservableObject {
             await reload(force: true)
             return true
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
             return false
         }
     }
@@ -1598,11 +1643,11 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func setTitle(_ title: String, for id: Issue.ID) async -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = workspaceDirectory else { return false }
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
         // As above: the field editor does not open on a closed bead, so getting
         // here with one means the view was stale.
         if let reason = editingUnavailableReason(for: [id]) {
-            loadError = reason
+            operationError = reason
             return false
         }
         guard !trimmed.isEmpty else { return false }
@@ -1622,10 +1667,11 @@ public final class ProjectStore: ObservableObject {
     var workspaceDirectory: String? {
         guard let source = info?.source else { return nil }
         // `<workspace>/.beads/issues.jsonl` → `<workspace>`.
-        return URL(fileURLWithPath: source)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .path
+        return BeadWriter.workspace(forSource: source)
+            ?? URL(fileURLWithPath: source)
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .path
     }
 
     /// Adds a label to the filter, or removes it if it is already there.
@@ -1664,7 +1710,7 @@ public final class ProjectStore: ObservableObject {
                 await applyRecipe(named: recipe.name)
             }
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
         }
     }
 
@@ -1674,7 +1720,7 @@ public final class ProjectStore: ObservableObject {
             if activeRecipe?.name == name { clearRecipe() }
             await loadRecipes()
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
         }
     }
 
@@ -1782,7 +1828,7 @@ public final class ProjectStore: ObservableObject {
             // rather than left describing the previous one.
             await refreshAlerts()
         } catch {
-            loadError = error.localizedDescription
+            operationError = error.localizedDescription
         }
     }
 

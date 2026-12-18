@@ -43,6 +43,7 @@ public struct ContentView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     SearchScopeBar()
+                    OperationErrorBanner()
                     RecipeBanner()
                     TimeTravelBanner()
                 }

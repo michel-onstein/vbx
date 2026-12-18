@@ -683,7 +683,16 @@ func storeConflictReloadsAndExplains() async throws {
                 + BeadWriter.titleArguments(
                     bead.title + " (renamed)", for: bead.id, ifUnchangedSince: displayed)
         ])
-    #expect(store.loadError == BeadWriter.WriteError.changedSinceRead(id: bead.id).errorDescription)
+    #expect(
+        store.operationError
+            == BeadWriter.WriteError.changedSinceRead(id: bead.id).errorDescription)
+    // The workspace is loaded and fine: this must not read as a failed open,
+    // which would replace the whole list with "Could not open workspace".
+    #expect(store.loadError == nil)
+    #expect(store.isLoaded)
+    // A successful reload clears it; dismissing does too.
+    await store.reload(force: true)
+    #expect(store.operationError == nil)
     // Reloaded, so what is on screen is the newer record the message refers to.
     #expect(store.lastReloadAt != nil && store.lastReloadAt != reloadedBefore)
 }
@@ -711,4 +720,140 @@ func storeGuardsEachBeadOfASelection() async throws {
         ["/fake/br"] + BeadWriter.priorityArguments(4, for: $0.id, ifUnchangedSince: $0.updatedAtStamp)
     }
     #expect(br.commands == expected)
+}
+
+// MARK: - br 0.7.5+'s SYNC_CONFLICT refusals (vbx-be9)
+
+/// What `br` 0.7.6 printed, verbatim (message shortened), exit 6, empty stderr,
+/// for a write when a stock SQLite process had been killed mid-write leaving a
+/// WAL with frames and no shm. Captured 2026-12-18.
+private let syncConflictStdout = """
+    {
+      "error": {
+        "code": "SYNC_CONFLICT",
+        "message": "Sync conflict: engine recovery refused before opening: WAL contains frames that may hold committed, uncheckpointed changes; close other database readers/writers and have the owning SQLite engine complete a truncating checkpoint before retrying",
+        "hint": null,
+        "retryable": false,
+        "context": {"message": "engine recovery refused before opening"}
+      }
+    }
+    """
+
+@MainActor
+@Test("A SYNC_CONFLICT is shown with br's message and says nothing was written")
+func syncConflictMessage() async {
+    let message = await surfacedMessage(
+        .init(status: 6, standardOutput: syncConflictStdout, standardError: ""))
+    #expect(message?.hasPrefix("Sync conflict: engine recovery refused before opening") == true)
+    #expect(message?.hasSuffix("Nothing was written, and the edit was not retried.") == true)
+}
+
+@Test("A SYNC_CONFLICT is recognised by its code, and is never a transient recovery")
+func syncConflictIsNotRetried() {
+    let conflict = BeadWriter.Output(status: 6, standardOutput: syncConflictStdout, standardError: "")
+    #expect(BeadWriter.isSyncConflict(conflict))
+    #expect(!BeadWriter.isRecoveryInProgress(conflict))
+    // Even a conflict whose text mentions recovery is not retried.
+    let worded = BeadWriter.Output(
+        status: 6,
+        standardOutput: #"{"error":{"code":"SYNC_CONFLICT","message":"database is busy (recovery in progress)"}}"#,
+        standardError: "")
+    #expect(BeadWriter.isSyncConflict(worded))
+    #expect(!BeadWriter.isRecoveryInProgress(worded))
+    #expect(
+        !BeadWriter.isSyncConflict(
+            .init(status: 6, standardOutput: #"{"error":{"code":"UPDATE_PRECONDITION_FAILED","message":"m"}}"#, standardError: "")))
+}
+
+@MainActor
+@Test("A SYNC_CONFLICT runs br once: the write is not re-sent")
+func syncConflictSentOnce() async throws {
+    let calls = CallCounter()
+    let writer = BeadWriter(
+        locate: { "/fake/br" },
+        runner: { _, _ in
+            calls.increment()
+            return .init(status: 6, standardOutput: syncConflictStdout, standardError: "")
+        })
+    await #expect(throws: BeadWriter.WriteError.self) {
+        try await writer.setPriority(3, for: "vbx-6", in: "/tmp/w")
+    }
+    #expect(calls.count == 1)
+}
+
+private final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func increment() { lock.withLock { value += 1 } }
+    var count: Int { lock.withLock { value } }
+}
+
+// MARK: - Pinning br to the workspace on screen (vbx-m0d)
+
+@Test("br's environment is pinned to the workspace's database and scrubbed of the inherited one")
+func childEnvironmentIsPinned() {
+    let environment = BeadWriter.childEnvironment(
+        ["PATH": "/bin", "BEADS_DB": "/elsewhere/beads.db", "BEADS_DIR": "/elsewhere"],
+        workspace: "/tmp/ws")
+    #expect(environment["BEADS_DB"] == "/tmp/ws/.beads/beads.db")
+    #expect(environment["BEADS_DIR"] == nil)
+    #expect(environment["PATH"] == "/bin")
+}
+
+@Test("A workspace is named only by a source inside a .beads directory")
+func workspaceForSource() {
+    #expect(BeadWriter.workspace(forSource: "/a/ws/.beads/issues.jsonl") == "/a/ws")
+    #expect(BeadWriter.workspace(forSource: "/a/ws/.beads/beads.db") == "/a/ws")
+    // A data file opened directly names no tracker; "two levels up" was `/a`.
+    #expect(BeadWriter.workspace(forSource: "/a/b/export.jsonl") == nil)
+}
+
+/// Regression for vbx-m0d: run unpinned from a linked worktree, `br` writes the
+/// primary checkout and exits 0. Uses the real `br` and `git`; skipped without.
+@MainActor
+@Test("An edit made in a linked worktree lands in that worktree's export, not the primary's")
+func worktreeEditLandsInTheWorktree() async throws {
+    guard let br = BeadWriter.locateBR() else { return }
+    let git = "/usr/bin/git"
+    guard FileManager.default.isExecutableFile(atPath: git) else { return }
+
+    let base = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("vbx-m0d-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: base) }
+    let primary = base.appendingPathComponent("repo")
+    try FileManager.default.createDirectory(
+        at: primary.appendingPathComponent(".beads"), withIntermediateDirectories: true)
+
+    func sh(_ argv: [String], in directory: URL) async throws -> BeadWriter.Output {
+        try await BeadWriter.run(argv, in: directory.path)
+    }
+    _ = try await sh([git, "init", "-q", "-b", "main"], in: primary)
+    // Build the tracker with br itself, then let it export.
+    _ = try await sh([br, "init", "--prefix", "tst"], in: primary)
+    let created = try await sh(
+        [br, "create", "--title", "probe", "--priority", "2", "--json"], in: primary)
+    _ = try await sh([br, "sync", "--flush-only"], in: primary)
+    guard created.succeeded,
+        let data = created.standardOutput.data(using: .utf8),
+        let json = try? JSONSerialization.jsonObject(with: data)
+    else { Issue.record("br create failed: \(created.standardError)"); return }
+    let id = ((json as? [[String: Any]])?.first ?? (json as? [String: Any]))?["id"] as? String ?? ""
+    #expect(!id.isEmpty)
+
+    _ = try await sh([git, "add", "-A"], in: primary)
+    _ = try await sh(
+        [git, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+        in: primary)
+    let topic = primary.appendingPathComponent(".claude/worktrees/topic")
+    _ = try await sh([git, "worktree", "add", "-q", topic.path, "-b", "topic"], in: primary)
+
+    let primaryExport = primary.appendingPathComponent(".beads/issues.jsonl")
+    let topicExport = topic.appendingPathComponent(".beads/issues.jsonl")
+    let primaryBefore = try String(contentsOf: primaryExport, encoding: .utf8)
+
+    try await BeadWriter().setPriority(0, for: id, in: topic.path)
+
+    let topicAfter = try String(contentsOf: topicExport, encoding: .utf8)
+    #expect(topicAfter.contains("\"priority\":0"))
+    #expect(try String(contentsOf: primaryExport, encoding: .utf8) == primaryBefore)
 }

@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1304,6 +1305,74 @@ def test_br_worktree_writes_land_in_the_main_checkout() -> None:
               str(jsonl_field(topic_jsonl, issue, "source_repo_path")))
 
 
+def test_br_failure_envelopes_vbx_recognises() -> None:
+    """The `br` failure shapes `BeadWriter` keys on, measured, not recalled.
+
+    vbx-be9: br 0.7.5 changed how a write fails. A stock SQLite process killed
+    mid-write leaves a WAL with frames and no shm; the next br write must refuse
+    with exit 6 and `SYNC_CONFLICT` on stdout, nothing written, because
+    BeadWriter neither retries it nor treats it like 0.7.4's "recovery in
+    progress", which a reader-then-write must no longer produce. If a br
+    release changes either, this fails and BeadWriter gets revisited.
+    """
+    print("\nbr failure envelopes")
+    br = shutil.which("br")
+    sqlite3 = shutil.which("sqlite3")
+    if not br or not sqlite3:
+        print("  skip  br or sqlite3 is not on the PATH")
+        return
+
+    def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if k != "BEADS_DB"}
+        return subprocess.run(args, cwd=cwd, capture_output=True, text=True,
+                              env={**env, **GIT_ENV})
+
+    with tempfile.TemporaryDirectory() as raw:
+        repo = Path(raw).resolve() / "repo"
+        repo.mkdir()
+        run(["git", "init", "-q", "-b", "main"], repo)
+        run([br, "init", "--prefix", "tst"], repo)
+        created = run([br, "create", "--title", "probe", "--json"], repo)
+        payload = json.loads(created.stdout)
+        issue = (payload[0] if isinstance(payload, list) else payload)["id"]
+        db = repo / ".beads" / "beads.db"
+
+        run([sqlite3, str(db), "select count(*) from issues"], repo)
+        result = run([br, "update", issue, "--priority", "3", "--json"], repo)
+        check("a write after a stock sqlite3 reader succeeds (0.7.4 failed once)",
+              result.returncode == 0 and "recovery in progress" not in result.stdout,
+              (result.stdout + result.stderr).strip()[-300:])
+
+        # A stock sqlite3 killed mid-write: a WAL holding frames, then no shm.
+        stock = subprocess.Popen(
+            [sqlite3, str(db)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, text=True)
+        assert stock.stdin is not None
+        stock.stdin.write("PRAGMA wal_autocheckpoint=0;\n"
+                          "update issues set title='crash';\n")
+        stock.stdin.flush()
+        time.sleep(1)
+        stock.kill()
+        stock.wait()
+        shm = repo / ".beads" / "beads.db-shm"
+        if shm.exists():
+            shm.unlink()
+        result = run([br, "update", issue, "--priority", "2", "--json"], repo)
+        try:
+            error = json.loads(result.stdout)["error"]
+        except (ValueError, KeyError):
+            error = {}
+        check("a WAL with uncheckpointed frames is refused: exit 6, SYNC_CONFLICT",
+              result.returncode == 6 and error.get("code") == "SYNC_CONFLICT",
+              (result.stdout + result.stderr).strip()[-300:])
+        check("...with a message, retryable false and stderr empty",
+              bool(error.get("message")) and error.get("retryable") is False
+              and result.stderr.strip() == "",
+              (result.stdout + result.stderr).strip()[-300:])
+        check("...and it is not the 0.7.4 recovery text BeadWriter retries on",
+              "recovery in progress" not in result.stdout)
+
+
 def test_beads_fix_from_a_worktree() -> None:
     """`beads-check.py --fix` fixes the export it checked, wherever it runs.
 
@@ -2151,6 +2220,7 @@ def main() -> int:
     test_docs_html_check()
     test_beads_source_repo_check()
     test_br_worktree_writes_land_in_the_main_checkout()
+    test_br_failure_envelopes_vbx_recognises()
     test_beads_fix_from_a_worktree()
     test_beads_side_files_are_ignored()
     test_bump_regenerates_the_html()

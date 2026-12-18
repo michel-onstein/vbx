@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
@@ -357,4 +358,130 @@ func indexOf(h, n string) int {
 		}
 	}
 	return -1
+}
+
+// openWALWriter makes the beads.db fixture a WAL database and returns a
+// connection holding it open with automatic checkpoints off — br partway
+// through its life, or a br that exited before checkpointing. A commit made
+// on it reaches the -wal only, never the main file, for as long as it is open.
+func openWALWriter(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	w, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.SetMaxOpenConns(1)
+	t.Cleanup(func() { w.Close() })
+	var mode string
+	if err := w.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Fatalf("journal_mode = %q, %v; want wal", mode, err)
+	}
+	return w
+}
+
+func titleOf(issues []model.Issue, id string) string {
+	for _, it := range issues {
+		if it.ID == id {
+			return it.Title
+		}
+	}
+	return ""
+}
+
+// TestLoadSQLiteSeesUncheckpointedWALCommits is the regression test for
+// vbx-i76: the reader opened beads.db with immutable=1, which tells SQLite the
+// file cannot change, so it ignored the -wal and a commit br had not yet
+// checkpointed was invisible — the app showed a bead as it was before the edit.
+func TestLoadSQLiteSeesUncheckpointedWALCommits(t *testing.T) {
+	path := makeBeadsDB(t, t.TempDir())
+	w := openWALWriter(t, path)
+	if _, err := w.Exec(`UPDATE issues SET title = 'First, edited' WHERE id = 's-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Exec(`INSERT INTO labels (issue_id,label) VALUES ('s-2','wal-only')`); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path + "-wal")
+	if err != nil || info.Size() <= walHeaderSize {
+		t.Fatalf("the edit did not stay in the WAL: %v, %v", info, err)
+	}
+
+	issues, _, dropped, err := LoadSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := titleOf(issues, "s-1"); got != "First, edited" {
+		t.Errorf("s-1 title = %q, want the WAL-only edit %q", got, "First, edited")
+	}
+	var labels []string
+	for _, it := range issues {
+		if it.ID == "s-2" {
+			labels = it.Labels
+		}
+	}
+	if len(labels) != 1 || labels[0] != "wal-only" {
+		t.Errorf("s-2 labels = %v, want the WAL-only label", labels)
+	}
+	if len(dropped) != 0 {
+		t.Errorf("a WAL-aware read warned: %v", dropped)
+	}
+
+	// The immutable DSN is what the reader used to open, and it still misses
+	// the edit: the test above fails against it.
+	old, _, _, err := loadSQLiteWith(path, sqliteImmutableDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := titleOf(old, "s-1"); got != "First" {
+		t.Errorf("immutable read saw %q; the fixture no longer exercises the WAL", got)
+	}
+}
+
+// TestLoadSQLiteReportsAWALItCannotRead: where the -wal cannot be opened — a
+// sandboxed build granted beads.db alone — the loader falls back to reading
+// the main file, and says the result may be stale instead of presenting it as
+// current.
+func TestLoadSQLiteReportsAWALItCannotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	path := makeBeadsDB(t, t.TempDir())
+	w := openWALWriter(t, path)
+	if _, err := w.Exec(`UPDATE issues SET title = 'First, edited' WHERE id = 's-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path+"-wal", 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path+"-wal", 0o644) })
+
+	issues, _, dropped, err := LoadSQLite(path)
+	if err != nil {
+		t.Fatalf("no fallback: %v", err)
+	}
+	if got := titleOf(issues, "s-1"); got != "First" {
+		t.Errorf("s-1 title = %q, want the checkpointed %q", got, "First")
+	}
+	if len(dropped) != 1 || !strings.Contains(dropped[0], "write-ahead log") {
+		t.Errorf("warnings = %v, want one naming the unread write-ahead log", dropped)
+	}
+}
+
+func TestWALMayHoldCommits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "beads.db")
+	if walMayHoldCommits(path) {
+		t.Error("no -wal at all reported as holding commits")
+	}
+	if err := os.WriteFile(path+"-wal", make([]byte, walHeaderSize), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if walMayHoldCommits(path) {
+		t.Error("a header-only -wal reported as holding commits")
+	}
+	if err := os.WriteFile(path+"-wal", make([]byte, 4152), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !walMayHoldCommits(path) {
+		t.Error("a -wal with frames reported as empty")
+	}
 }

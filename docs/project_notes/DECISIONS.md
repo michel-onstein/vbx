@@ -1396,7 +1396,8 @@ and `DECLARED_DIFFERENCES` is empty. What remained was load order: bv now sorts
 does the same, and reads `due_date` where a store has no `due_at`, so both
 `beads.db` fixtures match bv outright. The source choice in the decision above
 stands: vbx still prefers the JSONL and ranks no sources. The immutable read
-noted under (b) is now vbx-i76, because bv 0.26's own DSN rejects `immutable=1`.
+noted under (b) is now vbx-i76, because bv 0.26's own DSN rejects `immutable=1`;
+ADR-030 replaced it with bv's WAL-aware read.
 
 ---
 
@@ -1823,3 +1824,64 @@ ring centred on the lettering's midline.
 - `AppIconTests` passes unchanged. The flat tile has less incidental contrast
   than the gradient did, so the edge-density floors now measure the artwork
   alone.
+
+---
+
+## ADR-030 — beads.db is read through its WAL, as bv 0.26 reads it
+
+**Date:** 2026-12-18 · **Status:** Accepted, implemented
+
+**Context.** vbx's SQLite reader opened `beads.db` with
+`mode=ro&immutable=1`, chosen in vbx-1sw because `br` 0.7.4 failed its next
+write with "recovery in progress" after a stock reader had touched the WAL
+index. `immutable=1` tells SQLite the file cannot change, so it never opens
+the `-wal`: a commit `br` has not yet checkpointed is invisible, and the
+loader shows beads from before the edit. bv 0.26.0's DSN carries a comment
+rejecting `immutable=1` for exactly this reason (br GH#555). On 2026-11-13 the
+main checkout's `-wal` held 4152 bytes of such frames. (vbx-i76.)
+
+**Measured** on 2026-12-18 with `br` 0.7.6, in a scratch workspace:
+
+- A process that commits and exits without checkpointing leaves a 4152-byte
+  `-wal`. The immutable DSN reads the old title; the WAL-aware DSN reads the
+  new one. `br show` reads the new one too, and the next `br update` succeeds
+  and checkpoints the WAL back to its 32-byte header.
+- Five cycles of a WAL-aware read followed by a `br update` all exit 0 and
+  create no `.br_recovery` run — br 0.7.5's #532 (fail fast, no latch) and
+  #544 (a run per command after a stock read) do not reproduce on 0.7.6.
+- On a copy of this repository's 211-bead database both reads take under
+  10 ms. The WAL-aware read creates `-wal` and `-shm` where they are absent,
+  as bv's does.
+
+**Decision.** Read through the WAL with bv 0.26's DSN: `mode=ro`,
+`query_only(1)`, a 5 s busy timeout and bv's cache pragmas. Every table is
+read inside one transaction, so the issues, labels, dependencies and comments
+come from one snapshot even if `br` commits between the queries. Where the
+WAL-aware read fails — a sandboxed build granted `beads.db` but not its
+siblings, a lock held past the timeout — the loader reads the main file
+immutably and, if the `-wal` holds more than its header or cannot be
+examined, adds a load warning that changes `br` has not checkpointed are not
+shown.
+
+**Alternatives.**
+
+- *Keep `immutable=1` and add a freshness check.* Rejected: the check can only
+  say the read is stale, never fix it, and a `-wal` with frames is the normal
+  state while `br` runs. It is kept as the fallback, where nothing better is
+  possible.
+- *Fall back whenever a non-empty `-wal` exists.* Rejected: that is the case
+  where the WAL-aware read matters, so it would fall back exactly when it
+  should not.
+
+**Consequences.**
+
+- vbx's reader and bv's agree on what a live `beads.db` holds, so a parity
+  comparison over one no longer depends on when `br` last checkpointed.
+- `br` 0.7.4 can again fail the write after a vbx read. That is the vbx-1sw
+  case, and `BeadWriter` already retries it once (BUGS.md, 2026-10-01).
+- The fallback warning is not a counted error: `load_stats` still reports
+  every row as valid, because every row the main file holds was read.
+- `TestLoadSQLiteSeesUncheckpointedWALCommits` holds a writer open with
+  checkpoints off, edits a title and adds a label in the WAL alone, and
+  asserts both are loaded. `TestLoadSQLiteReportsAWALItCannotRead` makes the
+  `-wal` unreadable and asserts the fallback and its warning.

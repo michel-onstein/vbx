@@ -2,8 +2,11 @@ package engine
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -36,12 +39,70 @@ import (
 // Skipped is always zero, a database having no non-issue records — and
 // dropped is a warning per dropped row, in bv's wording. Both feed the robot
 // envelope's load_stats (vbx-dv5).
+//
+// The store is read as bv 0.26 reads it: read-only but WAL-aware, so a commit
+// br has made and not yet checkpointed is visible (vbx-i76, ADR-030). Only
+// when that read fails — a sandboxed build granted the database but not its
+// -wal, say — is the file read as immutable, and then, if the -wal may hold
+// commits, a warning says the read may be stale instead of the loader
+// silently showing beads from before the last edit.
 func LoadSQLite(path string) (issues []model.Issue, stats loader.ParseStats, dropped []string, err error) {
-	db, err := sql.Open("sqlite", sqliteReadOnlyDSN(path))
+	issues, stats, dropped, err = loadSQLiteWith(path, sqliteReadOnlyDSN(path))
+	if err == nil {
+		return issues, stats, dropped, nil
+	}
+	walErr := err
+	issues, stats, dropped, err = loadSQLiteWith(path, sqliteImmutableDSN(path))
+	if err != nil {
+		// Immutable failing too means the store itself is the problem;
+		// the WAL-aware read's error is the one that describes it.
+		return nil, loader.ParseStats{}, nil, walErr
+	}
+	if walMayHoldCommits(path) {
+		dropped = append(dropped, fmt.Sprintf(
+			"%s read without its write-ahead log (%v): changes br has not checkpointed are not shown",
+			path, walErr))
+	}
+	return issues, stats, dropped, nil
+}
+
+// walMayHoldCommits reports whether path's -wal could hold a commit the
+// main file lacks: it exists with more than its 32-byte header, or it cannot
+// be examined at all. An absent or header-only WAL holds nothing, so an
+// immutable read of the main file is then exact.
+func walMayHoldCommits(path string) bool {
+	info, err := os.Stat(path + "-wal")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	return err != nil || info.Size() > walHeaderSize
+}
+
+// walHeaderSize is the size of a SQLite WAL file's header, which is all a
+// WAL holds once br has checkpointed it.
+const walHeaderSize = 32
+
+// querier is what the readers below need: a *sql.DB or, as LoadSQLite uses
+// them, the *sql.Tx that keeps every table on one snapshot.
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseStats, dropped []string, err error) {
+	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, stats, nil, err
 	}
-	defer db.Close()
+	defer conn.Close()
+
+	// One transaction, so issues, labels, dependencies and comments are read
+	// from the same snapshot even if br commits between the queries. An
+	// immutable read never saw a commit land; a WAL-aware one can.
+	db, err := conn.Begin()
+	if err != nil {
+		return nil, stats, nil, err
+	}
+	defer func() { _ = db.Rollback() }()
 
 	cols, err := tableColumns(db, "issues")
 	if err != nil {
@@ -146,13 +207,31 @@ func LoadSQLite(path string) (issues []model.Issue, stats loader.ParseStats, dro
 	return issues, stats, dropped, nil
 }
 
+// sqliteReadOnlyDSN is bv 0.26's DSN (internal/datasource/sqlite.go): read
+// only, but through the WAL and its shared index, so br's uncheckpointed
+// commits are visible. bv's comment on it, after br GH#555: "Do not use
+// immutable=1 … WAL commits and concurrent readers must stay visible." vbx
+// used immutable=1 until vbx-i76, and so showed beads from before an edit
+// whenever br had not yet checkpointed it. See ADR-030.
 func sqliteReadOnlyDSN(path string) string {
-	// immutable=1 avoids touching -wal/-shm, which matters because the store
-	// may be concurrently owned by a running bd process.
+	query := url.Values{}
+	query.Set("mode", "ro")
+	query.Add("_pragma", "busy_timeout(5000)")
+	query.Add("_pragma", "cache_size(-64000)")
+	query.Add("_pragma", "mmap_size(268435456)")
+	query.Add("_pragma", "temp_store(MEMORY)")
+	query.Add("_pragma", "query_only(1)")
+	return "file:" + url.PathEscape(path) + "?" + query.Encode()
+}
+
+// sqliteImmutableDSN reads the main file alone, never opening -wal or -shm.
+// It is LoadSQLite's fallback for when the WAL-aware read cannot open them,
+// and it misses every commit still in the WAL.
+func sqliteImmutableDSN(path string) string {
 	return "file:" + url.PathEscape(path) + "?mode=ro&immutable=1&_pragma=busy_timeout(2000)"
 }
 
-func tableColumns(db *sql.DB, table string) (map[string]bool, error) {
+func tableColumns(db querier, table string) (map[string]bool, error) {
 	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
 	if err != nil {
 		return nil, err
@@ -279,7 +358,7 @@ func parseTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func loadLabels(db *sql.DB) map[string][]string {
+func loadLabels(db querier) map[string][]string {
 	out := map[string][]string{}
 	rows, err := db.Query("SELECT issue_id, label FROM labels")
 	if err != nil {
@@ -298,7 +377,7 @@ func loadLabels(db *sql.DB) map[string][]string {
 	return out
 }
 
-func loadDependencies(db *sql.DB) map[string][]*model.Dependency {
+func loadDependencies(db querier) map[string][]*model.Dependency {
 	out := map[string][]*model.Dependency{}
 	rows, err := db.Query("SELECT issue_id, depends_on_id, type FROM dependencies")
 	if err != nil {
@@ -324,7 +403,7 @@ func loadDependencies(db *sql.DB) map[string][]*model.Dependency {
 	return out
 }
 
-func loadComments(db *sql.DB) map[string][]*model.Comment {
+func loadComments(db querier) map[string][]*model.Comment {
 	out := map[string][]*model.Comment{}
 	// bv 0.26's order, so an issue's comments list as bv lists them.
 	rows, err := db.Query("SELECT id, issue_id, author, text, created_at FROM comments ORDER BY issue_id, created_at, id")

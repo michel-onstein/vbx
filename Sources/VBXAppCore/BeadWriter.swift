@@ -188,6 +188,23 @@ public final class BeadWriter: ObservableObject {
 
     nonisolated static let preconditionFailedCode = "UPDATE_PRECONDITION_FAILED"
 
+    /// `br` 0.7.5+ exits 6 with this `code` when it refuses to touch a database
+    /// whose state it cannot vouch for: a WAL holding uncheckpointed frames, a
+    /// displaced id, a missing database with an orphaned WAL. It is not
+    /// transient — retrying changes nothing — and `br` wrote nothing.
+    nonisolated static let syncConflictCode = "SYNC_CONFLICT"
+
+    /// What vbx adds to `br`'s own message and hint for a sync conflict: the
+    /// one thing `br`'s text does not say to someone who only clicked a cell.
+    nonisolated static let syncConflictNote =
+        "Nothing was written, and the edit was not retried."
+
+    /// Whether a run is `br` refusing with a sync conflict (exit 6).
+    nonisolated static func isSyncConflict(_ output: Output) -> Bool {
+        !output.succeeded
+            && structuredError(in: output.standardOutput)?.code == syncConflictCode
+    }
+
     /// The record as `br` has it now, for checking whether an edit landed.
     private func currentRecord(_ id: String, in workspace: String) async -> ShownRecord? {
         guard let executable,
@@ -249,7 +266,7 @@ public final class BeadWriter: ObservableObject {
         ["update", id, "--priority", String(priority)] + ifUnchangedArguments(stamp) + ["--json"]
     }
 
-    /// Runs one write, retrying `br` 0.7.4's transient recovery failure.
+    /// Runs one write, retrying `br`'s transient recovery failure, never a sync conflict.
     ///
     /// `guarding` names the bead and the edit when the arguments carry
     /// `--if-unchanged`. The retry re-sends the *same* arguments, stamp and
@@ -300,10 +317,14 @@ public final class BeadWriter: ObservableObject {
     /// argument errors and anything pre-JSON go; otherwise stdout as it is.
     nonisolated static func failureMessage(_ output: Output) -> String {
         if let error = structuredError(in: output.standardOutput) {
-            guard let hint = error.hint?.trimmingCharacters(in: .whitespacesAndNewlines),
+            var message = error.message
+            if let hint = error.hint?.trimmingCharacters(in: .whitespacesAndNewlines),
                 !hint.isEmpty
-            else { return error.message }
-            return "\(error.message) — \(hint)"
+            {
+                message += " — \(hint)"
+            }
+            if error.code == syncConflictCode { message += " " + syncConflictNote }
+            return message
         }
         let error = output.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
         return error.isEmpty
@@ -337,8 +358,10 @@ public final class BeadWriter: ObservableObject {
         let error: StructuredError
     }
 
-    /// The text `br` 0.7.4 fails with on the first write after a stock SQLite
-    /// reader has opened `beads.db`.
+    /// The text `br` 0.7.4 failed with on the first write after a stock SQLite
+    /// reader had opened `beads.db`. `br` 0.7.5 and later (checked on 0.7.6)
+    /// no longer produce it that way — the same sequence now just succeeds —
+    /// so this is kept only for 0.7.4, the oldest `br` vbx still meets.
     static let recoveryInProgress = "database is busy (recovery in progress)"
 
     /// Whether a failed run is `br` 0.7.4's transient "recovery in progress".
@@ -352,9 +375,11 @@ public final class BeadWriter: ObservableObject {
     /// attempt landed — except that a guarded write (`--if-unchanged`) whose
     /// first attempt landed is then refused, which ``run(_:in:guarding:)``
     /// recognises. Matched on the exact text and a non-zero exit, so no other
-    /// failure is retried.
+    /// failure is retried — in particular never a ``syncConflictCode`` refusal,
+    /// even should its message one day mention recovery.
     nonisolated static func isRecoveryInProgress(_ output: Output) -> Bool {
         !output.succeeded
+            && !isSyncConflict(output)
             && (output.standardOutput.contains(recoveryInProgress)
                 || output.standardError.contains(recoveryInProgress))
     }
@@ -394,12 +419,42 @@ public final class BeadWriter: ObservableObject {
         return candidates
     }
 
+    /// The workspace a data source belongs to: `<workspace>/.beads/<file>` →
+    /// `<workspace>`, or nil when the file is not inside a `.beads` directory.
+    nonisolated public static func workspace(forSource source: String) -> String? {
+        let beads = URL(fileURLWithPath: source).deletingLastPathComponent()
+        guard beads.lastPathComponent == ".beads" else { return nil }
+        return beads.deletingLastPathComponent().path
+    }
+
+    /// The environment `br` runs in.
+    ///
+    /// `br` resolves its workspace through git's common directory, so run from a
+    /// linked worktree it writes the *main* checkout and exits 0 — the edit
+    /// looks lost and the primary tree is left dirty. Pinning `BEADS_DB` to the
+    /// database beside the export vbx is showing fixes that. The database need
+    /// not exist yet (a fresh worktree has none): `br` builds it from the
+    /// `issues.jsonl` beside it. Anything inherited from a terminal launch —
+    /// `BEADS_DB`, `BEADS_DIR` — is dropped first, or it would redirect every
+    /// window. See BUGS.md, 2026-12-18 (vbx-m0d).
+    nonisolated public static func childEnvironment(
+        _ base: [String: String], workspace: String
+    ) -> [String: String] {
+        var environment = base
+        environment["BEADS_DIR"] = nil
+        environment["BEADS_DB"] =
+            URL(fileURLWithPath: workspace).appendingPathComponent(".beads/beads.db").path
+        return environment
+    }
+
     /// Runs a command in the workspace directory.
     public static func run(_ argv: [String], in workspace: String) async throws -> Output {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: argv[0])
         process.arguments = Array(argv.dropFirst())
         process.currentDirectoryURL = URL(fileURLWithPath: workspace)
+        process.environment = Self.childEnvironment(
+            ProcessInfo.processInfo.environment, workspace: workspace)
 
         let out = Pipe()
         let err = Pipe()

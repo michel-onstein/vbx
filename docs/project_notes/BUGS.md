@@ -4,6 +4,157 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
+
+**Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding
+uncheckpointed frames, a displaced id, a missing `beads.db` beside an orphaned
+WAL) did not say that nothing had been written, and the retry rule — matched on
+br 0.7.4's "recovery in progress" text — was unchecked against br 0.7.5+.
+
+**Cause:** `BeadWriter` only knew br 0.7.4's failure shapes. br 0.7.5 fails
+the 0.7.4 reader-then-write case differently (on 0.7.6 it simply succeeds) and
+added non-transient sync-conflict refusals.
+
+**Fix:** `BeadWriter.isSyncConflict` keys on the `SYNC_CONFLICT` code;
+`failureMessage` adds "Nothing was written, and the edit was not retried.";
+`isRecoveryInProgress` never matches a sync conflict.
+
+**Prevention:** `BeadWriterTests` `syncConflictMessage`,
+`syncConflictIsNotRetried` and `syncConflictSentOnce` (br runs exactly once),
+built from envelopes captured on br 0.7.6; and
+`test_br_failure_envelopes_vbx_recognises` in `scripts/test-packaging.py`,
+which reproduces both cases against the real `br`.
+
+---
+
+## 2026-12-18 — A br edit still in the WAL was invisible in a beads.db workspace
+
+**Symptom:** in a workspace read from `beads.db`, an edit `br` had committed
+but not yet checkpointed did not show: the bead appeared as it was before the
+edit. On 2026-11-13 the main checkout's `beads.db-wal` held 4152 bytes of such
+frames. (vbx-i76.)
+
+**Cause:** the reader opened the database `mode=ro&immutable=1` (vbx-1sw).
+`immutable=1` tells SQLite the file cannot change, so it never opens the
+`-wal`, and every commit still there is skipped. bv 0.26's DSN rejects
+`immutable=1` for this reason (br GH#555).
+
+**Fix:** `LoadSQLite` reads with bv 0.26's WAL-aware DSN, inside one
+transaction. Where that read fails it falls back to the immutable read and
+warns when the `-wal` may hold commits. See ADR-030.
+
+**Prevention:** `TestLoadSQLiteSeesUncheckpointedWALCommits` in
+`Engine/bridge/engine/sqlite_test.go` edits a title and adds a label in the
+WAL alone and asserts both load; `TestLoadSQLiteReportsAWALItCannotRead`
+asserts the fallback and its warning. Both fail with the immutable DSN.
+
+---
+
+## 2026-12-18 — A refused edit replaced the window with "Could not open workspace" (vbx-ajn)
+
+**Symptom:** renaming a bead an agent had updated with `br` meanwhile (the
+ADR-022 refusal), or editing a closed bead, turned the whole detail pane into
+"Could not open workspace"; Reload did not bring the list back.
+
+**Cause:** twelve operation paths wrote `loadError`, whose only reader replaces
+the pane, and only an open cleared it.
+
+**Fix:** a separate `operationError`, drawn as a banner, cleared by the next
+successful reload. **Regression test:** `ImmutableClosedBeadsTests`
+`refusedEditKeepsTheList`, and the changed-since-read case in `BeadWriterTests`.
+
+## 2026-12-18 — History failed on a beads.db-only workspace (vbx-tgb)
+
+**Symptom:** `--robot-history` and the other history commands reported "finding
+beads file" on a workspace holding only a `beads.db`, where bv 0.26 walks it;
+`--as-of` on those commands silently answered for the present.
+
+**Cause:** `historyPlace` required a JSONL in the working tree, and
+vbx-cli mapped `--as-of` only to the revision `--robot-snapshot` and
+`--robot-diff` read.
+
+**Fix:** bv 0.26's fallback to `metadata.json`'s `jsonl_export` or
+`issues.jsonl`; `--as-of` is refused for the history commands. Locked in by
+`TestHistoryWalksABeadsDBOnlyWorkspace` and the `history (beads.db only)`
+parity fixture.
+
+---
+
+## 2026-12-18 — Linked bead ids lost their pointer and tooltip on macOS 27
+
+**Symptom:** both cursor tests in "Bead link cursors" failed on macOS 27.2
+with `firstTextField(in: host)` nil. A linked bead id in a description or
+comment no longer had cursor or tooltip rects, so the pointing hand and the
+title tooltip were gone. The link still clicked and still drew underlined.
+(vbx-20f.)
+
+**Cause:** `BeadLinkCursors` found the link rects by searching the hosted view
+tree for SwiftUI's private backing `NSTextField` and reading its attributed
+string. macOS 27 draws selectable text itself, behind an
+`AppKitTextInteractionView` with no field and no public route to its layout.
+The search found nothing. The overlay was designed to fail soft, so it
+produced no rects and said nothing.
+
+**Fix:** the overlay no longer looks in a view tree it does not own. It sits on
+each `Text` that links a bead, rather than once over the whole component. It
+is handed the attributed string that `Text` renders, with fonts resolved
+through `ProseFont`, which names a text style and weight that SwiftUI and
+AppKit both resolve. It lays that string out with `NSLayoutManager` at its own
+width, which is the `Text`'s width. `MarkdownText.font` is a `Font.TextStyle`
+for that reason. `.pointerStyle(.link)` was rejected: it is macOS 15, and it
+covers a whole `Text` rather than the id inside it.
+
+**Prevention:** a fail-soft that depends on a private detail is silent when an
+OS release removes the detail. The tests now find vbx's own overlay, never a
+SwiftUI internal, and fail when it has no rects.
+
+**Regression tests:** `BeadLinkCursorTests`. "A cursor rect covers the linked
+id, in the real hosted view" fails when the hosted overlay is missing or has no
+rects. "The overlay's layout agrees with SwiftUI's" compares the overlay's
+layout height with the height SwiftUI gave the `Text`, on one line and on six
+wrapped lines. A wrap that disagrees would move every rect below it, and this
+test catches it. Further tests cover a wrapped id and an overlay per Markdown
+block.
+
+---
+
+## 2026-12-18 — The app's br writes landed in the main checkout from a worktree (vbx-m0d)
+
+**Symptom:** opening `<repo>/.claude/worktrees/topic` and changing a priority
+appeared to lose the edit; the primary checkout held an uncommitted change.
+
+**Cause:** `BeadWriter.run` set only the working directory. `br` resolves its
+workspace through git's common dir, so an unpinned write from a linked worktree
+goes to the primary checkout and exits 0. An inherited `BEADS_DB` redirected
+every window too, and `workspaceDirectory` guessed "two levels up" for a data
+file opened directly.
+
+**Fix:** every `br` runs with `BEADS_DB` pinned to `<workspace>/.beads/beads.db`
+(`br` builds it from the export when absent) and `BEADS_DIR` scrubbed.
+Editing is disabled, with a reason, for a bare data file and for a
+multi-repository workspace, where the engine does not report member paths.
+
+**Regression test:** `worktreeEditLandsInTheWorktree` edits a bead through the
+real `br` in a linked worktree and asserts the change is in that worktree's
+export and absent from the primary's; `BeadWriterTests` pins the environment.
+
+## 2026-12-18 — The Title column never drew its badges (vbx-l1j)
+
+**Symptom:** comparing against an earlier revision, the banner said "3
+modified, 1 new" but no row carried a badge; in a multi-repository workspace no
+row showed its repository; the deferred moon and actionable bolt were gone.
+
+**Cause:** `BeadTable.viewFor` returns an `EditableCell` for any `editing ==
+.text` spec before the hosted path, so `IssueListView.titleCell` — the only
+place the badges were drawn — was dead code. The badge views were tested
+standalone, so nothing failed.
+
+**Fix:** the badges ride in `EditableCell` as accessories either side of the
+field, and `BeadTable`'s fingerprint includes them.
+
+**Regression test:** `TitleAccessoriesTests` renders a real `BeadTable` and
+asserts ink where the accessories belong, and that the fingerprint changes.
+
 ## 2026-11-13 — beads-check could never pass on a bead written by br 0.7.5+
 
 **Symptom:** under br 0.7.6, `scripts/test-packaging.py` failed three checks
