@@ -91,14 +91,19 @@ def releases() -> list[tuple[str, str, list[tuple[str, str]]]]:
     """Every release tag, newest first, as (version, date, [(heading, text)])."""
     # Sorted by version rather than by date: a tag can be created out of order,
     # and what a reader wants is the version sequence.
-    raw = git("tag", "-l", "[0-9]*.[0-9]*.[0-9]*", "--sort=-v:refname",
-              "--format=%(refname:short)%09%(creatordate:short)")
+    # Only tags reachable from HEAD: a tag CI cut on another branch after this
+    # one was made is not a release of this tree, and listing it would make
+    # --check demand a regeneration the branch must not commit.
+    # One for-each-ref carries every tag's message too, so no per-tag process.
+    raw = git("for-each-ref", "--merged", "HEAD", "--sort=-v:refname",
+              "--format=%(refname:short)%1f%(creatordate:short)%1f"
+              "%(contents)%1e",
+              "refs/tags/[0-9]*.[0-9]*.[0-9]*")
     found = []
-    for line in raw.splitlines():
-        if not line.strip():
+    for record in raw.split("\x1e"):
+        if not record.strip():
             continue
-        tag, _, date = line.partition("\t")
-        message = git("tag", "-l", tag, "--format=%(contents)")
+        tag, date, message = record.strip("\n").split("\x1f", 2)
         changes = []
         for entry in message.splitlines():
             match = CHANGE.match(entry)
@@ -109,9 +114,8 @@ def releases() -> list[tuple[str, str, list[tuple[str, str]]]]:
     return found
 
 
-def render() -> str:
+def render(found: list[tuple[str, str, list[tuple[str, str]]]]) -> str:
     base = repo_url()
-    found = releases()
     if not found:
         return HEADER + EMPTY
 
@@ -145,21 +149,22 @@ def main() -> int:
                         help="fail if the committed file is out of date")
     args = parser.parse_args()
 
-    generated = render()
+    found = releases()
+    generated = render(found)
     if args.check:
         current = OUT.read_text() if OUT.exists() else ""
         if current != generated:
             print("docs/RELEASES.md is out of date; run "
                   "python3 scripts/release-notes.py", file=sys.stderr)
             return 1
-        count = len(releases())
+        count = len(found)
         print(f"==> release notes check ok ({count} release"
               f"{'' if count == 1 else 's'})")
         return 0
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(generated)
-    print(f"==> wrote {OUT.relative_to(ROOT)} ({len(releases())} releases)")
+    print(f"==> wrote {OUT.relative_to(ROOT)} ({len(found)} releases)")
     return 0
 
 
