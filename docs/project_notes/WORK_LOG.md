@@ -5,6 +5,20 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — parity-check runs its comparisons concurrently (vbx-cl0v)
+
+`compare_workspace` now classifies every entry first (missing, vbx-only, skipped, gated) and runs the
+rest in a `ThreadPoolExecutor` (`--jobs`/`-j`, default the CPU count capped at 8; `1` is the old
+serial run). Results are gathered in declaration order, so the report is unchanged. Export, hook and
+baseline comparisons run both binaries inside their one job, in turn, because they share an output
+path on purpose; each owns its scratch directory. Timed against bv v0.26.0 over all 17 workspaces:
+**43.3 s serial, 17.6 s with 8 jobs**, output byte-identical (`diff` of the two logs).
+`test-parity-check.py` asserts the report order and equality at one job and at four. Fixtures stay
+sequential, and the history fixtures were already built once each; overlapping fixtures is the next
+step if 17 s is still too long.
+
+---
+
 ## 2026-12-18 — parity-check's five gate loops are one runner table (vbx-7y7d)
 
 `compare_workspace` ran the "missing / only_named / only / bv_skip" gate five times, once each for

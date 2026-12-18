@@ -97,6 +97,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -2293,11 +2294,15 @@ KINDS = [
 
 
 def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
-                      label: str, verbose: bool, only_named: bool = False) -> tuple[int, int]:
+                      label: str, verbose: bool, only_named: bool = False,
+                      jobs_limit: int = 1) -> tuple[int, int]:
     """Runs every comparison over one workspace and prints the result.
 
     only_named, for a fixture built for a few commands, runs only the
     comparisons whose `only` names it; the rest are reported skipped.
+
+    jobs_limit is how many comparisons run at once; the report does not
+    depend on it.
 
     bv_skip, when set, is why no command is compared against bv — it is not
     installed, or it is not the engine's version — and every comparable
@@ -2315,6 +2320,10 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
     vbx_only: list[str] = []
     missing: list[str] = []
 
+    # Classify every entry first, in declaration order; the ones that run are
+    # collected as jobs and executed in a pool. Their results are gathered in
+    # declaration order, so the report is the one a serial run prints.
+    jobs: list[tuple[str, Kind, dict]] = []
     for kind in KINDS:
         for entry in kind.entries():
             name = kind.name(entry)
@@ -2332,15 +2341,28 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
             if why:
                 skipped.append((name, why))
                 continue
-            undeclared, accepted = kind.run(entry, vbx, bv, workspace, label)
-            # Declared differences are listed even beside undeclared ones, so a
-            # failing command never hides what else it was let off.
-            if accepted:
-                declared.append((name, accepted))
-            if undeclared:
-                differed.append((name, undeclared))
-            elif not accepted:
-                matched.append(name)
+            jobs.append((name, kind, entry))
+
+    def execute(job: tuple[str, Kind, dict]):
+        _, kind, entry = job
+        return kind.run(entry, vbx, bv, workspace, label)
+
+    # Each comparison owns its scratch directory, and the ones that share an
+    # output path between the two binaries (export, hooks, baseline) run
+    # both inside the one job, in turn. Threads suffice: the work is two
+    # subprocess launches.
+    with ThreadPoolExecutor(max_workers=max(1, jobs_limit)) as pool:
+        results = list(pool.map(execute, jobs))
+
+    for (name, _, _), (undeclared, accepted) in zip(jobs, results):
+        # Declared differences are listed even beside undeclared ones, so a
+        # failing command never hides what else it was let off.
+        if accepted:
+            declared.append((name, accepted))
+        if undeclared:
+            differed.append((name, undeclared))
+        elif not accepted:
+            matched.append(name)
 
     # Report.
     print(f"Parity against {bv} over {label}")
@@ -2396,6 +2418,9 @@ def main() -> int:
     parser.add_argument("--allow-bv-mismatch", action="store_true",
                         help="compare even when bv --version is not the engine's beads_viewer "
                              "version (Engine/bridge/go.mod); the run still warns")
+    parser.add_argument("--jobs", "-j", type=int, default=min(8, os.cpu_count() or 1),
+                        help="comparisons run at once (default: the CPU count, at most 8);"
+                             " 1 runs them one after another. The report is the same")
     parser.add_argument("--verbose", action="store_true",
                         help="list every difference, not just the first per command")
     args = parser.parse_args()
@@ -2444,7 +2469,7 @@ def main() -> int:
                     jsonl.unlink()
                 d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
                                          fixture["name"], args.verbose,
-                                         fixture.get("only_named", False))
+                                         fixture.get("only_named", False), args.jobs)
                 differed += d
                 missing += m
                 continue
@@ -2472,7 +2497,7 @@ def main() -> int:
                     workspace, Path(scratch) / re.sub(r"\W+", "-", fixture["name"]).strip("-"))
             d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
                                      fixture["name"], args.verbose,
-                                     fixture.get("only_named", False))
+                                     fixture.get("only_named", False), args.jobs)
             differed += d
             missing += m
 
