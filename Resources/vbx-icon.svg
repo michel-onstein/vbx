@@ -1,33 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="vbx">
 <defs>
-<linearGradient id="bg" x1="0.05" y1="0" x2="0.95" y2="1"><stop offset="0" stop-color="#2C3752"/><stop offset="0.5" stop-color="#1B2233"/><stop offset="1" stop-color="#0C1017"/></linearGradient>
-<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.09"/><stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
-<linearGradient id="bead" x1="0.2" y1="0" x2="0.75" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.55" stop-color="#F4F7FC"/><stop offset="1" stop-color="#CBD4E4"/></linearGradient>
-<linearGradient id="xmark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2FD2AC"/><stop offset="1" stop-color="#17A184"/></linearGradient>
 <filter id="cast" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.38"/></filter>
-<filter id="lift" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="9" stdDeviation="11" flood-color="#000814" flood-opacity="0.45"/></filter>
-<clipPath id="clip"><rect x="100.0" y="100.0" width="824.0" height="824.0" rx="185.4" ry="185.4"/></clipPath>
 </defs>
-<rect x="100.0" y="100.0" width="824.0" height="824.0" rx="185.4" ry="185.4" fill="url(#bg)" filter="url(#cast)"/>
-<g clip-path="url(#clip)"><rect x="100.0" y="100.0" width="824.0" height="824.0" rx="185.4" ry="185.4" fill="url(#sheen)"/></g>
-<g filter="url(#lift)">
-<path d="M 244.0 278.0 Q 390.0 448.0 676.0 494.0" fill="none" stroke="#A8BBDD" stroke-opacity="0.52" stroke-width="20.4" stroke-linecap="round"/>
-<circle cx="244.0" cy="278.0" r="68.0" fill="url(#bead)"/>
-<circle cx="244.0" cy="278.0" r="66.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>
-<ellipse cx="223.6" cy="254.9" rx="23.1" ry="15.6" fill="#FFFFFF" fill-opacity="0.9" transform="rotate(-38 223.6 254.9)"/>
-<circle cx="368.2" cy="385.0" r="68.0" fill="url(#bead)"/>
-<circle cx="368.2" cy="385.0" r="66.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>
-<ellipse cx="347.8" cy="361.8" rx="23.1" ry="15.6" fill="#FFFFFF" fill-opacity="0.9" transform="rotate(-38 347.8 361.8)"/>
-<circle cx="516.5" cy="455.1" r="68.0" fill="url(#bead)"/>
-<circle cx="516.5" cy="455.1" r="66.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>
-<ellipse cx="496.1" cy="432.0" rx="23.1" ry="15.6" fill="#FFFFFF" fill-opacity="0.9" transform="rotate(-38 496.1 432.0)"/>
-<circle cx="676.0" cy="494.0" r="68.0" fill="url(#bead)"/>
-<circle cx="676.0" cy="494.0" r="66.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>
-<ellipse cx="655.6" cy="470.9" rx="23.1" ry="15.6" fill="#FFFFFF" fill-opacity="0.9" transform="rotate(-38 655.6 470.9)"/>
-</g>
-<g filter="url(#lift)" stroke="url(#xmark)" stroke-width="55.0" stroke-linecap="round">
-<line x1="711.0" y1="689.0" x2="837.0" y2="815.0"/>
-<line x1="711.0" y1="815.0" x2="837.0" y2="689.0"/>
-</g>
+<rect x="100.0" y="100.0" width="824.0" height="824.0" rx="185.4" ry="185.4" fill="#0B2027" filter="url(#cast)"/>
+<circle cx="512.0" cy="512.0" r="168.6" fill="none" stroke="#EEF6F6" stroke-width="36.5"/>
+<circle cx="349.2" cy="555.6" r="61.3" fill="#EEF6F6"/>
+<circle cx="555.6" cy="349.2" r="61.3" fill="#EEF6F6"/>
+<circle cx="631.2" cy="631.2" r="71.5" fill="#0FA3A3"/>
 <rect x="101.0" y="101.0" width="822.0" height="822.0" rx="184.4" ry="184.4" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="2"/>
 </svg>

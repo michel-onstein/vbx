@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — The logo and app icon are Loop, in the Q-Jam style
+
+Five logo concepts were drawn in Q-Jam's Orbit style and kept in
+`media/logos/`, each with a mark, light and dark lockups and a macOS icon,
+all written by `media/logos/generate.py`. Loop was chosen (ADR-029), with its
+lockup's ring moved onto the lettering's midline. `scripts/make-icon.py` now
+draws Loop, snow and teal on Q-Jam ink; `build-icon.sh` rebuilt
+`Resources/vbx.icns` and `docs/images/vbx-icon.png`, and `AppIconTests`
+passes on the new artwork.
+
+---
+
 ## 2026-12-18 — The document index is checked, and main refuses shared-tree commits
 
 Two pieces of qjam/project-template's tooling, adapted to vbx.

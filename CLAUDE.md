@@ -18,7 +18,7 @@ box, the README title.
 | [FEATURE_PARITY.md](docs/FEATURE_PARITY.md) | — | Every bv capability mapped to a vbx surface and delivery phase | Living |
 | [RELEASES.md](docs/RELEASES.md) | ADR-013 | User-facing changes per release — generated from the git tags, never edited | Generated |
 | [project_notes/BUGS.md](docs/project_notes/BUGS.md) | — | Bug log with the regression test locking each fix in | Living |
-| [project_notes/DECISIONS.md](docs/project_notes/DECISIONS.md) | ADR-001…028 | Architectural decisions and their trade-offs | Living |
+| [project_notes/DECISIONS.md](docs/project_notes/DECISIONS.md) | ADR-001…029 | Architectural decisions and their trade-offs | Living |
 | [project_notes/KEY_FACTS.md](docs/project_notes/KEY_FACTS.md) | — | Toolchain, commands, layout, gotchas | Living |
 | [project_notes/WORK_LOG.md](docs/project_notes/WORK_LOG.md) | — | Dated work log | Living |
 
@@ -74,7 +74,9 @@ them.
   because the Swift C target needs it to compile.
 - **The app icon *is* committed, and never hand-edited.**
   `Resources/vbx-icon.svg` is output from `scripts/make-icon.py` — edit the
-  script's control points, not the SVG. `Resources/vbx.icns` and the README's
+  script's geometry, not the SVG. The artwork is the Loop mark in Q-Jam's
+  style, and `media/logos/generate.py` draws the same mark for the lockups:
+  change the two together (ADR-029). `Resources/vbx.icns` and the README's
   `docs/images/vbx-icon.png` are committed too (unlike the engine archive)
   because rasterising them needs `rsvg-convert`, which is not part of the
   toolchain, and `build-app.sh` has to be able to bundle an icon on a bare

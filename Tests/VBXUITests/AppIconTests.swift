@@ -58,10 +58,11 @@ private struct Raster {
 
     /// Fraction of pixels inside the icon body that sit on a hard edge.
     ///
-    /// Counting distinct colours would not work here: the background is a
-    /// gradient, so a tile with no artwork at all still shows hundreds of
-    /// shades. What separates artwork from a bare tile is *local contrast* —
-    /// beads and the X have sharp boundaries, a smooth gradient does not. This
+    /// Counting distinct colours would not work here: antialiasing and the
+    /// cast shadow give even a tile with no artwork dozens of shades, and a
+    /// gradient background (the first icon had one) hundreds. What separates
+    /// artwork from a bare tile is *local contrast* — the ring and the beads
+    /// have sharp boundaries, a smooth fill does not. This
     /// is also the right measure for the small sizes, because losing legibility
     /// when downscaled is precisely edges blurring away.
     ///
@@ -139,7 +140,7 @@ private let edgeFloor: [Int: Double] = [
 
 @Test("The large representations are artwork, not a bare tile")
 func iconIsArtwork() throws {
-    // A smooth gradient tile with nothing drawn on it is a perfectly valid
+    // A smooth tile with nothing drawn on it is a perfectly valid
     // .icns of the right size, so only local contrast distinguishes the two.
     for size in [256, 512, 1024] {
         let density = try raster(size).edgeDensity()
