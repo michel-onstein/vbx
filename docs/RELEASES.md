@@ -7,6 +7,18 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.14 — 2026-12-18
+
+### Fixes
+
+- Revert "fix(list): restore the title cell after a refused rename (vbx-bfk)"
+- feat(history): accept --as-of on the nine history commands (vbx-nvs7)
+- fix(export): give the local preview a stop path so it stops leaking servers (vbx-qfd1)
+- feat(inspector): show a bead's due date and external reference (vbx-5cy)
+- fix(list): restore the title cell after a refused rename (vbx-bfk)
+- fix(cli): exit 1, as bv does, on a bad boolean --flag=value and a bad --relations-threshold (vbx-a7h5)
+- fix(export): create the Pages repository under the named owner (vbx-farq)
+
 ## 0.32.13 — 2026-12-18
 
 ### Fixes
