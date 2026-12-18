@@ -59,6 +59,7 @@ then the primary through `--git-common-dir`). Test:
 `objectStoreExtractor.patch` sets `RenameScore: 50`, so an unrelated delete plus add
 reads as D and A, as git prints it. Using objgit's own `diffTrees`/`detectRenames`
 instead (go-git's detector is JGit's, not git's) remains a possible refinement.
+
 ## 2026-12-18 — the Pages export graph carries history and a pinned clock (vbx-q83)
 
 `export_site` with `interactive_graph` now does what bv 0.26's `--export-graph`
