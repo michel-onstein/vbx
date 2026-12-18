@@ -859,7 +859,7 @@ the git object store and diffs it against the current state, producing per-issue
 <code>NEW</code>, <code>CLOSED</code>, <code>MODIFIED</code>, <code>REOPENED</code>. A multi-repository workspace offers no time travel:
 each member is its own repository, so a revision names a commit in at most one of them. The
 engine refuses every revision but <code>HEAD</code> there, and the scrubber says why
-(<a href="project_notes/DECISIONS.html">ADR-028</a>).</p>
+(<a href="../project_notes/DECISIONS.md">ADR-028</a>).</p>
 <h3 id="81-source-selection"><a class="toclink" href="#81-source-selection">8.1 Source selection</a></h3>
 <p><code>vbx</code> is a <strong>document-based app</strong>: a "document" is a bead workspace (a directory containing
 <code>.beads/</code>, or a <code>.bv/workspace.yaml</code>). This gives recent-documents, window restoration,
@@ -868,7 +868,7 @@ drag-and-drop onto the Dock icon, and <code>open</code> from the CLI for free.</
 cannot drift from <code>bv</code>. That includes bv's workspace precedence: a reachable <code>.beads</code> wins
 over a <code>.bv/workspace.yaml</code> found upward. To open the aggregate of a folder that also holds
 its own <code>.beads</code>, choose the configuration file itself, which is the app's counterpart of
-<code>--workspace</code> (<a href="project_notes/DECISIONS.html">ADR-026</a>). <code>vbx</code> adds a native folder picker when discovery finds nothing.</p>
+<code>--workspace</code> (<a href="../project_notes/DECISIONS.md">ADR-026</a>). <code>vbx</code> adds a native folder picker when discovery finds nothing.</p>
 <h3 id="82-file-watching"><a class="toclink" href="#82-file-watching">8.2 File watching</a></h3>
 <p><code>FileWatchService</code> uses <strong>FSEvents</strong> rather than kqueue: it coalesces at directory level,
 survives atomic-rename writes (which is how <code>bd</code> rewrites JSONL), and is cheap. A 200 ms
@@ -907,7 +907,7 @@ refresh was built for are the marks recomputed and the history re-walked (vbx-s5
   re-prompt. <em>Planned, not built.</em> The app keeps a path and never starts security-scoped
   access, and the read-only grant means workspace writes (bead edits, correlation verdicts,
   triage feedback) fail in the App Store build. See
-  <a href="project_notes/DECISIONS.html">ADR-025</a>.</li>
+  <a href="../project_notes/DECISIONS.md">ADR-025</a>.</li>
 <li>Git history requires reading <code>.git</code>, which is inside the granted folder, so no extra
   entitlement is needed — <em>provided</em> correlation reads the object database directly rather
   than spawning <code>git</code>. <code>bv</code> shells out (<code>pkg/correlation/gitcmd.go</code>). <strong>Built:</strong> the engine
@@ -918,7 +918,7 @@ refresh was built for are the marks recomputed and the history re-walked (vbx-s5
 <li>bv 0.25 also spawns <code>br update --help</code> to bind each bead to its live tracker, which is
   where claim and show commands come from. Only <code>vbx-cli</code> opens a session with
   <code>live_tracker_actions</code>; in the app every bead's actions say why they are unavailable
-  (<a href="project_notes/DECISIONS.html">ADR-020</a>). Multi-repository workspaces load through a port
+  (<a href="../project_notes/DECISIONS.md">ADR-020</a>). Multi-repository workspaces load through a port
   of bv's workspace loader for the same reason: bv's binds origins, and runs <code>bd export</code>,
   unconditionally.</li>
 </ul>
@@ -1399,8 +1399,8 @@ functionality" a claim rather than a hope.</p>
 Developer ID <code>.dmg</code> — hardened runtime, notarized, stapled — and a sandboxed
 <code>.pkg</code> for App Store Connect, both driven from <code>build-app.sh --release --dmg</code>
 and <code>--app-store</code>. The two channels ship deliberately different apps
-(<a href="project_notes/DECISIONS.html">ADR-010</a>), and no signing identifier is in this
-repository (<a href="project_notes/DECISIONS.html">ADR-009</a>).</p>
+(<a href="../project_notes/DECISIONS.md">ADR-010</a>), and no signing identifier is in this
+repository (<a href="../project_notes/DECISIONS.md">ADR-009</a>).</p>
 <p>The <strong>universal binary</strong> is built. <code>build-app.sh --universal</code> builds the engine
 archive for both architectures and asks SwiftPM for both slices of each product,
 and every distribution build implies it — an arm64-only <code>.dmg</code> excludes every
@@ -1419,7 +1419,7 @@ computes the <code>sha256</code> and renders <code>packaging/homebrew/vbx.rb.tem
 ready-to-paste cask. What does not exist yet is anything outside this
 repository: there is no tagged release, no published <code>.dmg</code>, and no
 <code>homebrew-tap</code> repository — so <code>brew install --cask vbx</code> does not work today.
-See <a href="project_notes/DECISIONS.html">ADR-012</a> for why the cask goes to a personal
+See <a href="../project_notes/DECISIONS.md">ADR-012</a> for why the cask goes to a personal
 tap rather than <code>homebrew/homebrew-cask</code>.</p>
 <p>Not built: the <strong>Sparkle appcast</strong>. The diagram above describes the intended end
 state, not today's pipeline — there is no xcframework, and <code>build-app.sh</code>

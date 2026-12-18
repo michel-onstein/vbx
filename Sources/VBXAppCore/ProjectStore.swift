@@ -302,8 +302,15 @@ public final class ProjectStore: ObservableObject {
     /// the inspector would appear to jump around. This follows the bead most
     /// recently added instead, which is the one just clicked.
     @Published public private(set) var focusedID: Issue.ID?
-    @Published public var terminalKeysEnabled = true
-    @Published public var skipPhase2 = false
+    /// The Settings toggles. Each is written to its ``Setting`` key in the
+    /// injected `UserDefaults` when it changes, and read back in ``init(defaults:)``
+    /// so a window's first open already honours them (vbx-nmm).
+    @Published public var terminalKeysEnabled = true {
+        didSet { defaults?.set(terminalKeysEnabled, forKey: Setting.terminalKeys.rawValue) }
+    }
+    @Published public var skipPhase2 = false {
+        didSet { defaults?.set(skipPhase2, forKey: Setting.skipPhase2.rawValue) }
+    }
     @Published public private(set) var isWatching = false
     @Published public private(set) var lastReloadAt: Date?
     @Published public private(set) var lastExportPath: String?
@@ -516,7 +523,9 @@ public final class ProjectStore: ObservableObject {
     @Published public var alertTypeFilter: String?
     @Published public var alertLabelFilter: String?
     /// Deliver critical alerts as notifications while watching.
-    @Published public var notifyOnCriticalAlerts = false
+    @Published public var notifyOnCriticalAlerts = false {
+        didSet { defaults?.set(notifyOnCriticalAlerts, forKey: Setting.notifyOnCriticalAlerts.rawValue) }
+    }
 
     private let engine = BeadsEngine()
     private let watcher = FileWatchService()
@@ -543,7 +552,29 @@ public final class ProjectStore: ObservableObject {
     /// round-trip resolves.
     private var unblocksCache: [String: [String]] = [:]
 
-    public init() {}
+    /// The preference keys of the persisted Settings toggles.
+    public enum Setting: String {
+        case terminalKeys = "settings.terminalKeysEnabled"
+        case skipPhase2 = "settings.skipPhase2"
+        case notifyOnCriticalAlerts = "settings.notifyOnCriticalAlerts"
+    }
+
+    /// Where the Settings toggles persist; nil keeps them in memory only.
+    private let defaults: UserDefaults?
+
+    /// - Parameter defaults: the preferences the Settings toggles are read from
+    ///   and written to. The app passes `.standard`; the default of nil keeps a
+    ///   store's toggles in memory, so a test setting `skipPhase2` cannot leak
+    ///   into another test or into real preferences.
+    public init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        if let defaults {
+            terminalKeysEnabled =
+                defaults.object(forKey: Setting.terminalKeys.rawValue) as? Bool ?? true
+            skipPhase2 = defaults.bool(forKey: Setting.skipPhase2.rawValue)
+            notifyOnCriticalAlerts = defaults.bool(forKey: Setting.notifyOnCriticalAlerts.rawValue)
+        }
+    }
 
     public var isLoaded: Bool { info != nil }
 
@@ -1314,7 +1345,14 @@ public final class ProjectStore: ObservableObject {
             else { return nil }
             let pointed = line.dropFirst("gitdir:".count)
                 .trimmingCharacters(in: .whitespaces)
-            gitDirectory = URL(fileURLWithPath: pointed)
+            // A relative target (a submodule's `../.git/modules/x`, or a
+            // worktree made with relative paths) is relative to the directory
+            // holding the `.git` file — never to the process's working
+            // directory, which is `/` when launched from Finder. Same rule as
+            // the engine's `gitDirOf`.
+            gitDirectory = URL(
+                fileURLWithPath: pointed, relativeTo: dot.deletingLastPathComponent()
+            ).standardizedFileURL
         }
 
         let head = gitDirectory.appendingPathComponent("HEAD")

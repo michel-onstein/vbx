@@ -19,6 +19,47 @@ git.
 
 ---
 
+## 2026-12-18 — The generated docs site linked to pages it never rendered (vbx-4hmx)
+
+**Symptom:** nine links in `docs/html/` (`project_notes/BUGS.html`, `WORK_LOG.html`,
+`DECISIONS.html` x7) pointed at pages that do not exist. **Cause:** `build-docs.py` renders only
+`docs/*.md`, but `rewrite_links` turned every relative `.md` href into `.html`; `--check` compared
+bytes, so it passed. **Fix:** a link to a rendered page becomes `.html`; any other Markdown link
+stays Markdown, re-rooted with `../`. `--check` now fails on a relative href whose target is
+missing. **Regression test:** `scripts/test-build-docs.py`.
+
+## 2026-12-18 — Settings toggles were lost on quit and never applied to the first open (vbx-nmm)
+
+**Symptom:** "Skip expensive metrics on open" could not affect the open it names, and all three
+Settings toggles reset on quit and differed between windows. **Cause:** plain `@Published` fields
+on a per-window store, never written to `UserDefaults`. **Fix:** persisted through an injected
+`UserDefaults`, read in `init`. **Regression test:** `newStoreSeesStoredValues`.
+
+---
+
+## 2026-12-18 — The graph export read PageRank before Phase 2 finished (vbx-h61l)
+
+**Symptom:** `parity-check.py` once saw no `pagerank` on the demo's `--robot-graph` on the vbx-cli
+side, then passed three reruns. **Cause:** `graphExport` handed the session's statistics to bv's
+exporter without waiting for Phase 2, which runs in the background; `stats.PageRank()` is empty
+until it completes, so under load (parity runs 8 jobs at once) the nodes came out without one.
+bv's export computes synchronously. Every other report that reads Phase-2 metrics already waits.
+**Fix:** `graphExport` calls `WaitForPhase2` first. **Regression test:**
+`TestGraphExportCarriesPageRankOnEveryNode`.
+
+---
+
+## 2026-12-18 — A relative gitdir pointer was resolved against the working directory (vbx-avq)
+
+**Symptom:** a workspace inside a submodule, or a worktree made with relative paths, had no
+`gitHeadPath`, so no git watch was installed and uncommitted marks never followed a commit.
+**Cause:** `gitHeadPath` built a `URL(fileURLWithPath:)` from the `gitdir:` value, which resolves
+a relative value against the process's working directory (`/` from Finder); the engine's
+`gitDirOf` joins it to the `.git` file's directory. **Fix:** the Swift walk resolves against the
+`.git` file's directory. **Regression test:** `aRelativeGitdirPointerIsFollowed`.
+
+---
+
 ## 2026-12-18 — Go's zero time decoded as a year-1 date (vbx-fb7q)
 
 **Symptom:** a record without `created_at` / `updated_at` showed a year-1 date in the Created and

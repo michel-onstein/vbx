@@ -13,6 +13,46 @@ than answered with Myers counts. ADR-027's list of differences from git updated.
 
 ---
 
+## 2026-12-18 — Docs site has no dead links (vbx-4hmx)
+
+`build-docs.py` now points links at unrendered Markdown (`../project_notes/X.md`) instead of a
+non-existent `.html`, and `--check` fails on any relative href whose target is missing. Site
+regenerated. Tests: `scripts/test-build-docs.py`.
+
+## 2026-12-18 — Settings toggles persist (vbx-nmm)
+
+`terminalKeysEnabled`, `skipPhase2` and `notifyOnCriticalAlerts` are written to `UserDefaults` on
+change and read in `ProjectStore.init(defaults:)`, so a window's first open honours "Skip expensive
+metrics" and a new window shares the stored values. The app passes `.standard`; the default `nil`
+keeps tests in memory. Tests: `Settings persistence`.
+
+---
+
+## 2026-12-18 — Graph export waits for Phase 2 (vbx-h61l)
+
+The one-off parity miss (no `pagerank` on the demo's `--robot-graph`) was a race in the engine,
+not the harness: `graphExport` did not wait for the background Phase 2 before exporting. It now
+does. Test: `TestGraphExportCarriesPageRankOnEveryNode` (fails without the fix).
+
+---
+
+## 2026-12-18 — Sprint banner drops its Swift-computed ahead/behind (vbx-kpri)
+
+`Burndown.aheadBy` compared the ideal line with the remaining count in Swift and could show a
+green "+0 ahead" beside the engine's `on_track: false`. bv's burndown carries no such figure, so
+the stat is removed; the banner shows only the engine's verdict. `Burndown.completion` and
+`LabelHealth.completion` are documented as formatting of engine counts. Test:
+`bannerAgreesWithEngineVerdict`.
+
+---
+
+## 2026-12-18 — Relative gitdir pointers are followed (vbx-avq)
+
+`ProjectStore.gitHeadPath` resolves a relative `gitdir:` against the `.git` file's directory, as
+the engine does. Moving the walk into the engine for single repositories is not done. See BUGS.md.
+
+---
+
 ## 2026-12-18 — Go's zero time is an absent date (vbx-fb7q)
 
 `Issue`, `Comment` and `Dependency` decode bv's `0001-01-01T00:00:00Z` as nil, and

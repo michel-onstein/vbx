@@ -110,7 +110,8 @@ public struct LabelHealth: Codable, Sendable, Hashable, Identifiable {
         issues = try c.decodeIfPresent([String].self, forKey: .issues) ?? []
     }
 
-    /// Fraction of this label's work that is done, for a progress bar.
+    /// Fraction of this label's work that is done, for a progress bar —
+    /// formatting of the engine's `closed_count` and `issue_count`, not a metric.
     public var completion: Double {
         issueCount > 0 ? Double(closedCount) / Double(issueCount) : 0
     }
