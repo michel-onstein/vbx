@@ -4,7 +4,6 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
-<<<<<<< HEAD
 ## 2026-12-18 — objgit failed log and show at a shallow clone's boundary (vbx-pdig)
 
 **Symptom:** in a `git clone --depth` checkout (CI's usual shape) every `log`
@@ -16,7 +15,7 @@ treats the boundary as a root. **Fix:** an absent first parent is no parent, so
 the boundary is diffed against the empty tree. **Regression test:**
 `TestShallowCloneBoundaryIsARoot` in `objgit_test.go`, against real git on a
 `--depth 2` clone.
-=======
+
 ## 2026-12-18 — `--format=toon`, `--label=x` and `--robot-triage=true` were unknown flags (vbx-k5ng)
 
 **Symptom:** a script written for bv failed on its first `--flag=value` with
@@ -39,7 +38,6 @@ the deferred recover set the envelope; each goroutine recovers into the error
 it already reports. **Regression tests:** `TestGuardedReturnsPanicEnvelope`
 (`cbridge/bridge_test.go`) and `TestStartRecoversRunnerPanic`
 (`correlation/vbx_gitcmd_panic_test.go`).
->>>>>>> origin/batch/3b3c3fb7-4
 
 ## 2026-12-18 — objgit's log --follow failed on a control character in any path (vbx-nhg1)
 
