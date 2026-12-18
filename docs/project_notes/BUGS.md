@@ -11,6 +11,16 @@ the palette with `abs(name.hashValue)`, and `String.hashValue` is seeded per pro
 would also trap). **Fix:** `RepoBadge.paletteIndex(for:)` is FNV-1a 64 over the UTF-8 bytes, unsigned.
 **Regression test:** `Repositories` / `badgePaletteIndexIsStable` pins names to palette indices.
 
+## 2026-12-18 — The Tree dropped unrooted cycles and listed non-blocking dependents (vbx-tit)
+
+**Symptom:** two beads blocking each other, and anything reachable only through them, were missing
+from the Tree with no hint; under the Open filter an expanded root listed closed beads and `related`
+ones as "waiting on" it. **Cause:** a root needed no visible blocker, which no cycle member with no
+outside entry satisfies, and children were `store.dependents(of:)` — any dependency row, visible or
+not. **Fix:** `TreeOutline` (VBXAppCore) promotes one cycle member to a root, flagged with a cycle
+icon, and takes children from visible beads with a blocking dependency (`blockingDependencies`, the
+one copy of the rule). **Regression tests:** `TreeOutlineTests`.
+
 ## 2026-12-18 — A directly opened data file took its grandparent as the project directory (vbx-1ueu)
 
 **Symptom:** opening `/Users/x/exports/issues.jsonl` read and wrote recipes, the baseline, the search

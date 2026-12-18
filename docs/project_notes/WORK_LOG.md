@@ -10,6 +10,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 `RepoBadge` now picks its palette slot with FNV-1a over the name's UTF-8 bytes instead of the
 per-process `hashValue`, so a repository keeps its colour across launches. Test pins names to indices.
 
+## 2026-12-18 — Tree shows cyclic beads and only blocking, visible children (vbx-tit)
+
+New `TreeOutline` holds the Tree's root and child rules: one member of each unrooted dependency
+cycle becomes a marked root, and children are visible beads with a blocking dependency on the
+parent. `TreeView` uses it. Tests in `TreeOutlineTests`.
+
 ## 2026-12-18 — A bare data file has no project directory (vbx-1ueu)
 
 `projectDirOf` in `Engine/bridge/engine/alerts.go` now returns a directory only for
