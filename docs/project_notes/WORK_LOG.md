@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — BeadTable stops churning on every update (vbx-amp5)
+
+`updateNSView` sanitises the layout once and passes it down; the header menu and the sort
+indicator are rebuilt only when their inputs change; the row fingerprint is one hash; and
+column widths are written to the layout once when the drag ends (`commitPendingWidths`) rather
+than per resize notification. Tests: `UpdateChurnTests`.
+
 ## 2026-12-18 — hidden-column markers keyed by identifier, table handed over (vbx-7oq)
 
 `HiddenColumnMarkerView.refresh()` now compares markers whole (position and run), so hiding
