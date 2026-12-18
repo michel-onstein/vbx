@@ -902,10 +902,13 @@ public final class ProjectStore: ObservableObject {
             await loadRecipes()
             if !skipPhase2 { await computePhase2() }
             // Every correlation attribution was computed against the old bead
-            // set, so the report is stale. It is marked unloaded rather than
-            // re-walked here: the walk is expensive and only matters if the
-            // History view is actually open.
+            // set, so the report is stale. It is marked unloaded and a walk
+            // is started in the background (not awaited, so the reload is not
+            // held up by git): the commit-count column and the History view
+            // both need the report, and nothing else restarts it — a `br`
+            // write touches no `.git`, so no git event follows.
             historyLoaded = false
+            startHistoryWalk(refresh: true)
             lastReloadAt = Date()
             // Every write reloads, so this is where an edit made in vbx becomes
             // visible as uncommitted — and where an external `br` run does too.

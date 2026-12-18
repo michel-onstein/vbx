@@ -257,4 +257,27 @@ struct HistoryViewTests {
 
         await store.close()
     }
+
+    @Test("A reload that invalidated history walks it again")
+    func reloadRestartsTheWalk() async throws {
+        let (store, directory) = try await Fixture.committedStore(eagerHistory: true)
+        defer {
+            store.stopWatching()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        func wait() async {
+            let deadline = Date().addingTimeInterval(120)
+            while Date() < deadline {
+                if store.historyLoaded || store.historyError != nil { return }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+        await wait()
+        try #require(store.historyLoaded, "the first walk did not run")
+
+        await store.reload(force: true)
+        await wait()
+        #expect(store.historyLoaded, "history stayed unloaded after a reload")
+        #expect(store.historyError == nil)
+    }
 }

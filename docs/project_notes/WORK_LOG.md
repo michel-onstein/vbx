@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — a reload walks history again (vbx-orf)
+
+`reload()` marked history unloaded and nothing restarted the walk, so after any
+edit the commit-count column emptied and the History view showed "not loaded"
+until the next commit. It now starts the walk in the background; stale comment
+corrected. Test: `reloadRestartsTheWalk` in `HistoryViewTests`.
+
 ## 2026-12-18 — release-notes.py normalises the origin URL (vbx-b90a)
 
 `repo_url()` now goes through `normalise_remote`, which strips a user name and
