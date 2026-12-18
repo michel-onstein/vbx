@@ -4,6 +4,14 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A bad boolean `--flag=value` and a non-numeric `--relations-threshold` exited 2 (vbx-a7h5)
+
+**Symptom:** `--robot-triage=maybe` and `--relations-threshold high` exited 2 with an "Error:" line, where
+bv's pflag parse failure is cobra's bare line and exit 1. **Cause:** both were hand-built
+`UsageError`s at the default status, outside the `intValue`/`doubleValue` path. **Fix:** `boolValue`
+joins them (Go's `ParseBool` text) and `--relations-threshold` uses `doubleValue`. **Regression test:**
+two refused comparisons in `parity-check.py`, which hold the status and message to bv's.
+
 ## 2026-12-18 — A refused rename left the typed text in the Title cell (vbx-bfk)
 
 **Symptom:** double-click a title, delete it, press Return: the row showed a blank title while the

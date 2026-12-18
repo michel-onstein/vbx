@@ -12,6 +12,11 @@ carries `due_at`, a conflicting `due_date` and an `external_ref`, so a test lock
 preference. FEATURE_PARITY.md has the row. Not done: the search parity case matching on an `external_ref`
 (`scripts/parity-check.py` was held by another pass) — to be filed as a follow-up.
 
+## 2026-12-18 — Exit 1 for a bad boolean and a bad relations threshold (vbx-a7h5)
+
+`boolValue` and `doubleValue` now serve the `--flag=value` boolean and `--relations-threshold`, giving
+bv's cobra line and exit 1; two refused parity comparisons hold it. See BUGS.md.
+
 ## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
 
 `BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and

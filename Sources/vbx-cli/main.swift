@@ -200,6 +200,16 @@ func doubleValue(_ raw: String, flag: String) throws -> Double {
     return value
 }
 
+/// A boolean flag's `--flag=value` (pflag `Bool`), refused as `intValue`
+/// refuses an integer: cobra's line and exit 1, with Go's `ParseBool` text.
+func boolValue(_ raw: String, flag: String) throws -> Bool {
+    guard let value = parseGoBool(raw) else {
+        throw UsageError(message: flagParseMessage(
+            raw, flag: flag, call: "ParseBool", reason: "invalid syntax"), status: 1, bare: true)
+    }
+    return value
+}
+
 /// cobra's line for a flag value pflag could not parse.
 private func flagParseMessage(_ raw: String, flag: String, call: String, reason: String) -> String {
     "invalid argument \"\(raw)\" for \"\(flag)\" flag: strconv.\(call): parsing \"\(raw)\": \(reason)"
@@ -804,9 +814,7 @@ func parseArguments() throws -> Options {
         // A flag that takes no value accepts `=true`/`=false` as pflag does
         // for a boolean, and `=false` leaves it off, as if it were not given.
         if let given = inline, isBooleanFlag(arg), arg != "--export-include-graph" {
-            guard let parsed = parseGoBool(given) else {
-                throw UsageError(message: "invalid argument \"\(given)\" for \(arg)")
-            }
+            let parsed = try boolValue(given, flag: arg)
             inline = nil
             if !parsed {
                 index += 1
@@ -825,11 +833,7 @@ func parseArguments() throws -> Options {
         case "--export-template": options.exportTemplate = try value(arg)
         case "--export-include-graph":
             if let inline {
-                guard let parsed = parseGoBool(inline) else {
-                    throw UsageError(
-                        message: "invalid argument \"\(inline)\" for --export-include-graph")
-                }
-                options.exportIncludeGraph = parsed
+                options.exportIncludeGraph = try boolValue(inline, flag: arg)
             } else {
                 options.exportIncludeGraph = true
             }
@@ -871,11 +875,7 @@ func parseArguments() throws -> Options {
         case "--history-since": options.historySince = try value(arg)
         case "--hotspots-limit": options.hotspotsLimit = try intValue(try value(arg), flag: arg)
         case "--relations-threshold":
-            let raw = try value(arg)
-            guard let value = Double(raw) else {
-                throw UsageError(message: "invalid argument \"\(raw)\" for \(arg)")
-            }
-            options.relationsThreshold = value
+            options.relationsThreshold = try doubleValue(try value(arg), flag: arg)
         case "--relations-limit": options.relationsLimit = try intValue(try value(arg), flag: arg)
         case "--file-beads-limit": options.fileBeadsLimit = try intValue(try value(arg), flag: arg)
         case "--network-depth": options.networkDepth = try intValue(try value(arg), flag: arg)
