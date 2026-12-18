@@ -15,6 +15,18 @@ cobra's `invalid argument "x" for "--f" flag: strconv.ParseInt: ...` line.
 **Regression test:** the "numeric flag's value that does not parse" entries in
 `scripts/parity-check.py` (an integer and a float flag, six in all).
 
+## 2026-12-18 — objgit failed log and show at a shallow clone's boundary (vbx-pdig)
+
+**Symptom:** in a `git clone --depth` checkout (CI's usual shape) every `log`
+or `show` with a diff format that reached the boundary commit returned
+`object not found` and no output, so history was unavailable. **Cause:** the
+walk skips a parent whose object is absent, but `firstParent` then read it
+with `CommitObject` and failed; go-git applies no shallow grafts, where git
+treats the boundary as a root. **Fix:** an absent first parent is no parent, so
+the boundary is diffed against the empty tree. **Regression test:**
+`TestShallowCloneBoundaryIsARoot` in `objgit_test.go`, against real git on a
+`--depth 2` clone.
+
 ## 2026-12-18 — `--format=toon`, `--label=x` and `--robot-triage=true` were unknown flags (vbx-k5ng)
 
 **Symptom:** a script written for bv failed on its first `--flag=value` with
