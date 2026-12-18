@@ -5,6 +5,22 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — --as-of and --diff-since are refused where vbx-cli ignores them (vbx-xthd)
+
+`--diff-since`, `--as-of` and `--revision` shared one slot, `options.revision`,
+which only `--robot-snapshot` and `--robot-diff` read; every other command
+answered for the present with exit 0, and `--robot-diff --diff-since A --as-of B`
+diffed against B alone. The slots are now `diffSince` (`--diff-since`) and `asOf`
+(`--as-of`, `--revision`), and `ModifierRules.unhonoured` names the one command
+that reads each: elsewhere, or beside an export, the flag is refused
+(`--as-of is not supported with --robot-triage`), replacing the hand checks in
+`parseArguments`. **Chosen: refuse, not port** — `--robot-diff` with both flags is
+refused for `--as-of` (porting is vbx-nvs7). Tests: `ModifierRuleTests`
+(`unhonouredRefused` and three more) and a `vbx_refuses` comparison per case in
+`parity-check.py`, held by `test-parity-check.py`.
+
+---
+
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
 The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the

@@ -238,15 +238,6 @@ func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> Str
     return nil
 }
 
-/// The commands that read git history through the correlator. bv 0.26 passes
-/// `--as-of` to each as the revision it walks from; vbx-cli does not, and
-/// refuses the flag rather than answer for the present.
-let correlationCommands: Set<String> = [
-    "robot-history", "robot-causality", "robot-related", "robot-impact-network",
-    "robot-orphans", "robot-file-beads", "robot-file-hotspots", "robot-file-relations",
-    "robot-impact",
-]
-
 let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
@@ -461,12 +452,12 @@ let robotCommands: [RobotCommand] = [
     RobotCommand("robot-revisions", method: "revisions", summary: "Bead-changing commits"),
     RobotCommand(
         "robot-snapshot", method: "snapshot_at", summary: "Beads as of a revision",
-        request: { options in options.revision.map { ["revision": $0] } }),
+        request: { options in options.asOf.map { ["revision": $0] } }),
     RobotCommand(
         "robot-diff", method: "diff", summary: "Diff against a revision",
         scope: .scoped,
         // ModifierRules refuses --robot-diff without --diff-since.
-        request: { options in ["revision": options.revision ?? ""] }),
+        request: { options in ["revision": options.diffSince ?? ""] }),
 
     // Sprints
     RobotCommand(
@@ -650,7 +641,12 @@ struct Options {
     var files: [String]?
     var label: String?
     var recipe: String?
-    var revision: String?
+    /// bv's --diff-since: the base `--robot-diff` compares against.
+    var diffSince: String?
+    /// bv's --as-of (and vbx-cli's --revision): the revision `--robot-snapshot`
+    /// reads. Not the same slot as `diffSince`: in bv the two mean different
+    /// things and can be given together.
+    var asOf: String?
     var query: String?
     var searchMode: String?
     var searchPreset: String?
@@ -736,7 +732,7 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
     case "export": return present(options.exportPath)
     case "export-md": return present(options.exportMarkdownPath)
     case "search": return present(options.query)
-    case "diff-since": return options.given.contains("diff-since") && present(options.revision)
+    case "diff-since": return options.given.contains("diff-since") && present(options.diffSince)
     case "bead-history": return options.command == "robot-history" && present(options.id)
     default: return options.command == flag
     }
@@ -849,7 +845,8 @@ func parseArguments() throws -> Options {
             options.files = try value(arg).split(separator: ",").map(String.init)
         case "--label": options.label = try value(arg)
         case "--recipe": options.recipe = try value(arg)
-        case "--diff-since", "--as-of", "--revision": options.revision = try value(arg)
+        case "--diff-since": options.diffSince = try value(arg)
+        case "--as-of", "--revision": options.asOf = try value(arg)
         case "--search": options.query = try value(arg)
         case "--search-mode": options.searchMode = try value(arg)
         case "--search-preset": options.searchPreset = try value(arg)
@@ -954,19 +951,14 @@ func parseArguments() throws -> Options {
         if let command = options.command {
             throw UsageError(message: "--\(command) cannot be combined with an export")
         }
-        if options.revision != nil {
-            // bv exports a historical snapshot under --as-of; vbx-cli does
-            // not, and silently exporting the present would be wrong.
-            throw UsageError(message: "--as-of is not supported with an export")
-        }
     }
-    if options.revision != nil, let command = options.command,
-        correlationCommands.contains(command)
+    // bv honours --as-of and --diff-since on every command; vbx-cli reads each
+    // on one, and refuses it elsewhere rather than answer for the present.
+    if let message = ModifierRules.unhonouredViolation(
+        given: options.given, command: options.command,
+        exporting: options.exportPath != nil || options.exportMarkdownPath != nil)
     {
-        // bv 0.26 walks the history from the revision and loads the beads as
-        // they were there. vbx-cli's correlator walks from HEAD, so answering
-        // would describe the present as if it were that revision (vbx-tgb).
-        throw UsageError(message: "--as-of is not supported with --\(command)")
+        throw UsageError(message: message)
     }
     // Checked only beside a query, as bv checks it: without --search the flag
     // means nothing, and bv ignores it rather than failing.

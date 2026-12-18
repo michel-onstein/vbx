@@ -653,7 +653,7 @@ def test_triage_feedback_and_not_ready(parity) -> None:
     # lift into.
     triage = [entry for entry in parity.COMPARISONS
               if entry["vbx"] == "robot-triage" and entry.get("compare") is not False
-              and not entry.get("rejects")]
+              and not entry.get("rejects") and "vbx_refuses" not in entry]
     check("every triage run compares bv's feedback block",
           all("feedback" in entry.get("bv_lift", ()) for entry in triage),
           str([entry.get("name", entry["vbx"]) for entry in triage]))
@@ -1220,6 +1220,18 @@ def test_modifier_rules(parity) -> None:
           str(wanted - accepted))
 
 
+def test_unhonoured_refusals(parity) -> None:
+    print("\n--as-of and --diff-since are compared refused where vbx-cli does not read them (vbx-xthd)")
+    names = {entry.get("name"): entry for entry in parity.COMPARISONS if "vbx_refuses" in entry}
+    check("a robot command's --as-of is compared refused", "robot-triage --as-of HEAD~1" in names)
+    check("a robot command's --diff-since is compared refused",
+          "robot-triage --diff-since HEAD~1" in names)
+    both = names.get("robot-diff --diff-since HEAD~1 --as-of HEAD")
+    check("--robot-diff with both flags is compared refused", bool(both))
+    cli = (ROOT / "Sources" / "VBXCore" / "ModifierRules.swift").read_text()
+    check("each refused comparison names a flag the CLI's table holds",
+          all(f'"{flag}"' in cli for flag in ("as-of", "diff-since")))
+
 def test_bv_failure_is_a_difference(parity) -> None:
     print("\nA bv that refuses or moves its subtree fails the run (vbx-7vuc)")
     import contextlib
@@ -1317,6 +1329,7 @@ def main() -> int:
     test_history_workspace(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
+    test_unhonoured_refusals(parity)
     test_bv_failure_is_a_difference(parity)
     test_byte_stability(parity)
     print()
