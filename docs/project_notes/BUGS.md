@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — view-switcher tooltips shifted outside git (vbx-lo3)
+
+**Symptom:** in a workspace with no git repository every segment after the missing History one
+carried its neighbour's tooltip. **Cause:** tooltips were a static table over
+`ViewSurface.allCases`, applied by segment index to a picker iterating
+`store.availableSurfaces`. **Fix:** `ContentView.surfaceTooltips(for:)` is built from the
+picker's own list. **Regression test:** `tooltipsFollowThePickersList`.
+
+---
+
 ## 2026-12-18 — a deleted bead stayed in Spotlight, and windows clobbered each other (vbx-kbr)
 
 **Symptom:** a deleted or tombstoned bead stayed findable and did nothing when opened; one
