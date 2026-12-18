@@ -5,6 +5,23 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Sprint banner drops its Swift-computed ahead/behind (vbx-kpri)
+
+`Burndown.aheadBy` compared the ideal line with the remaining count in Swift and could show a
+green "+0 ahead" beside the engine's `on_track: false`. bv's burndown carries no such figure, so
+the stat is removed; the banner shows only the engine's verdict. `Burndown.completion` and
+`LabelHealth.completion` are documented as formatting of engine counts. Test:
+`bannerAgreesWithEngineVerdict`.
+
+---
+
+## 2026-12-18 — Relative gitdir pointers are followed (vbx-avq)
+
+`ProjectStore.gitHeadPath` resolves a relative `gitdir:` against the `.git` file's directory, as
+the engine does. Moving the walk into the engine for single repositories is not done. See BUGS.md.
+
+---
+
 ## 2026-12-18 — Go's zero time is an absent date (vbx-fb7q)
 
 `Issue`, `Comment` and `Dependency` decode bv's `0001-01-01T00:00:00Z` as nil, and

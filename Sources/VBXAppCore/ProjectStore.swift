@@ -1314,7 +1314,14 @@ public final class ProjectStore: ObservableObject {
             else { return nil }
             let pointed = line.dropFirst("gitdir:".count)
                 .trimmingCharacters(in: .whitespaces)
-            gitDirectory = URL(fileURLWithPath: pointed)
+            // A relative target (a submodule's `../.git/modules/x`, or a
+            // worktree made with relative paths) is relative to the directory
+            // holding the `.git` file — never to the process's working
+            // directory, which is `/` when launched from Finder. Same rule as
+            // the engine's `gitDirOf`.
+            gitDirectory = URL(
+                fileURLWithPath: pointed, relativeTo: dot.deletingLastPathComponent()
+            ).standardizedFileURL
         }
 
         let head = gitDirectory.appendingPathComponent("HEAD")
