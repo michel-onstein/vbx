@@ -323,6 +323,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Alerts panel (`!`) | Severity-grouped list | Engine + Native | 4 |
 | Recipe picker (`'`) and recipe files | Sidebar section + form editor; `.beads/recipes/*.yaml` files listed through bv's own `recipe.Loader`, and an edit or delete of one goes to its own file (vbx-7d5) | Engine + Native | 2 |
 | `defer_until` (bv 0.25 scheduler deferral) | **Built** — readiness, triage, plan and next honour it; `actionable` also names the beads a future deferral withholds, at the same pinned clock. The app shows "Deferred until" in the Inspector, a sortable *Deferred until* list column with a title-cell marker, and the count in the Ready filter's tooltip (vbx-upz) | Engine + Native | — |
+| `due_at` over `due_date`, and `external_ref` surfaced (bv 0.26) | **Built** — the engine's loader takes `due_at` over `due_date` (locked by `Fixtures/readiness` rdy-1); the Inspector header shows "Due" and "External ref" lines when a bead has them (vbx-5cy). Search documents carry `external_ref` through the engine; a search parity case that matches on one is not yet added | Engine + Native | — |
 | Repo picker (`w`) | Sidebar repos section | Engine + Native | 2 |
 | Time-travel mode + diff badges + summary | Revision scrubber + row badges. **Not offered in a multi-repository workspace**, where the scrubber states why (ADR-028, vbx-bcq) | Engine + Native | 7 |
 | Shortcuts sidebar (`;`) | Menu bar, `⌘/` shortcuts sheet, `⌘K` palette | Native | 2 |

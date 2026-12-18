@@ -114,8 +114,33 @@ struct InspectorView: View {
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
             }
+
+            // Both are the record's own fields, shown as they arrive: the
+            // engine's loader has already taken `due_at` over `due_date`.
+            if let due = issue.dueDate {
+                Label(Self.dueText(due), systemImage: "calendar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("inspector-due")
+            }
+            if let ref = issue.externalRef, !ref.isEmpty {
+                Label(Self.externalRefText(ref), systemImage: "link")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("inspector-external-ref")
+            }
         }
     }
+
+    /// The due-date line, in the words the Inspector uses.
+    static func dueText(_ date: Date) -> String {
+        "Due \(date.formatted(date: .abbreviated, time: .omitted))"
+    }
+
+    /// The external-reference line.
+    static func externalRefText(_ ref: String) -> String { "External ref \(ref)" }
 
     @ViewBuilder
     private func metrics(_ issue: Issue) -> some View {

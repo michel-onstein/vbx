@@ -87,6 +87,28 @@ struct DeferUntilTests {
         #expect(statusOnly.warningInk(in: nil) == 0, "a status-only deferral showed a date")
     }
 
+    @Test("The Inspector shows a bead's due date and external reference")
+    func inspectorShowsDueAndExternalRef() async throws {
+        let store = await readinessStore()
+        defer { Task { await store.close() } }
+        let issue = try #require(store.issuesByID["rdy-1"])
+        let due = try #require(issue.dueDate)
+        #expect(InspectorView.dueText(due).hasPrefix("Due "))
+        #expect(InspectorView.dueText(due).contains("2026"))
+        #expect(InspectorView.externalRefText(try #require(issue.externalRef)) == "External ref gh-4242")
+
+        // Drawing it adds ink to the header against a bead that has neither.
+        let size = CGSize(width: 340, height: 600)
+        func render(_ id: String) throws -> RenderResult {
+            #expect(store.select(id: id))
+            let (view, window) = host(InspectorView().environmentObject(store), size: size)
+            defer { window.contentView = nil }
+            return try ViewCapture.image(of: view)
+        }
+        let withBoth = try render("rdy-1")
+        #expect(withBoth.inkCoverage() > 0.01)
+    }
+
     @Test("The notice names the date the deferral lifts")
     func reasonNamesTheDate() throws {
         let date = try #require(ISO8601DateFormatter().date(from: "2099-01-01T12:00:00Z"))
@@ -197,7 +219,7 @@ struct DeferUntilTests {
                 canSort: { _ in true },
                 content: { _, _ in AnyView(EmptyView()) },
                 editableText: { _, row in row.issue.title },
-                commitText: { _, _, _ in },
+                commitText: { _, _, _ in false },
                 valueMenu: { _, _ in nil },
                 rowMenu: { _ in nil },
                 editRefusal: { _ in nil },

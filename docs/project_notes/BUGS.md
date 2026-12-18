@@ -19,6 +19,35 @@ reused on a repeat and gone after Stop Preview". The SIGTERM effect was not obse
 
 ---
 
+## 2026-12-18 — A bad boolean `--flag=value` and a non-numeric `--relations-threshold` exited 2 (vbx-a7h5)
+
+**Symptom:** `--robot-triage=maybe` and `--relations-threshold high` exited 2 with an "Error:" line, where
+bv's pflag parse failure is cobra's bare line and exit 1. **Cause:** both were hand-built
+`UsageError`s at the default status, outside the `intValue`/`doubleValue` path. **Fix:** `boolValue`
+joins them (Go's `ParseBool` text) and `--relations-threshold` uses `doubleValue`. **Regression test:**
+two refused comparisons in `parity-check.py`, which hold the status and message to bv's.
+
+## 2026-12-18 — A refused rename left the typed text in the Title cell (vbx-bfk)
+
+**Symptom:** double-click a title, delete it, press Return: the row showed a blank title while the
+bead and Inspector kept the real one. **Cause:** `controlTextDidEndEditing` ignored `setTitle`'s
+result; a refusal changes no bead, so nothing reloaded. Also `EditableCell.configure` left the field
+editable always, bypassing the gate in `handleDoubleClick`. **Fix:** `commitText` is `async -> Bool`
+and `Coordinator.commitEdit` resets the field from the row on refusal; the field is editable only
+between the double-click and the commit. **Regression test:** `TitleEditingTests` "A refused rename
+puts the row's title back in the field".
+
+## 2026-12-18 — export_deploy created the Pages repository under the token's user, not the named owner (vbx-farq)
+
+**Symptom:** `repo: "acme/dashboard"` with `acme` an organisation and no such repository created
+`<user>/dashboard`, then failed the push to `acme/dashboard` and left the stray repository behind.
+**Cause:** `ensureRepository` always POSTed `/user/repos`. **Fix:** bv runs `gh repo create
+owner/name`, which creates under the owner, so the engine does the same: `/user/repos` when the owner
+is the token's login (case-insensitive), `/orgs/{owner}/repos` otherwise, and a 404/403 there names
+the owner in the error. **Regression test:** `TestEnsureRepositoryCreatesUnderTheNamedOwner`.
+
+---
+
 ## 2026-12-18 — Alert menus, empty state and notifications were built from the filtered report (vbx-6g9)
 
 **Symptom:** picking Type = "Stale issue" left only that type in the menu; a severity filter with

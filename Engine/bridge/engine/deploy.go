@@ -254,7 +254,24 @@ func (c *githubClient) ensureRepository(owner, name string, private bool) (bool,
 		"description": "Bead dashboard published by vbx",
 		"auto_init":   false,
 	}
-	if _, err := c.do(http.MethodPost, "/user/repos", body, nil); err != nil {
+	// bv runs `gh repo create owner/name`, which creates under the named
+	// owner. POST /user/repos always creates under the token's own account,
+	// so an organisation owner would get a stray repository in the user's
+	// account and a push to the wrong place (vbx-farq).
+	var user struct {
+		Login string `json:"login"`
+	}
+	if _, err := c.do(http.MethodGet, "/user", nil, &user); err != nil {
+		return false, fmt.Errorf("resolving the token's account: %w", err)
+	}
+	endpoint := "/user/repos"
+	if !strings.EqualFold(user.Login, owner) {
+		endpoint = "/orgs/" + owner + "/repos"
+	}
+	if status, err := c.do(http.MethodPost, endpoint, body, nil); err != nil {
+		if endpoint != "/user/repos" && (status == http.StatusNotFound || status == http.StatusForbidden) {
+			return false, fmt.Errorf("creating %s/%s: %q is neither the token's account (%s) nor an organisation the token can create repositories in: %w", owner, name, owner, user.Login, err)
+		}
 		return false, fmt.Errorf("creating %s/%s: %w", owner, name, err)
 	}
 	return true, nil
