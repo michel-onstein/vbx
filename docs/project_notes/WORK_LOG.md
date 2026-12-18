@@ -5,6 +5,84 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — the store caches its derived collections (vbx-x7b)
+
+`issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,
+so `dependents(of:)`, `selectedIssue` and `select(id:)` are lookups instead of scans.
+`visibleIssues` and `commitCounts` are memoised and cleared by the `didSet` of every input
+(`issues`, `query`, `metrics`, `actionable`, `history`, `historyLoaded`, `repos`,
+`repoFilter`, `searchMode`, `searchMinScore`, `searchResults`, `recipeIDs`). A hash-gated
+no-op `reload()` no longer raises `isLoading` or reassigns `info` and `operationError`, so it
+publishes nothing. `DerivedCollectionCacheTests` holds each input's invalidation and the
+no-publication reload. Not done: the sidebar's four `IssueQuery.apply` count calls.
+
+---
+
+## 2026-12-18 — --as-of and --diff-since are refused where vbx-cli ignores them (vbx-xthd)
+
+`--diff-since`, `--as-of` and `--revision` shared one slot, `options.revision`,
+which only `--robot-snapshot` and `--robot-diff` read; every other command
+answered for the present with exit 0, and `--robot-diff --diff-since A --as-of B`
+diffed against B alone. The slots are now `diffSince` (`--diff-since`) and `asOf`
+(`--as-of`, `--revision`), and `ModifierRules.unhonoured` names the one command
+that reads each: elsewhere, or beside an export, the flag is refused
+(`--as-of is not supported with --robot-triage`), replacing the hand checks in
+`parseArguments`. **Chosen: refuse, not port** — `--robot-diff` with both flags is
+refused for `--as-of` (porting is vbx-nvs7). Tests: `ModifierRuleTests`
+(`unhonouredRefused` and three more) and a `vbx_refuses` comparison per case in
+`parity-check.py`, held by `test-parity-check.py`.
+
+---
+
+## 2026-12-18 — editing routes to the member that owns the bead (vbx-jwag)
+
+A multi-repository workspace was read-only for edits because the app did not know where
+each member lives. The engine's `repos` report now carries each member's `path` (the
+directory holding the `.beads` its records came from), `RepoInfo` decodes it, and
+`ProjectStore.writeWorkspace(for:)` pins `br` to the member owning the bead by id prefix.
+A label change over a selection spanning members runs once per member. A bead matching no
+member, or one with no reported path, stays read-only with a reason naming it
+(`trackerUnavailableReason(forBead:)`); the `updated_at` guard applies per write as before.
+Tests: `MultiRepoWriteTests` (two-member fixture), `TestWorkspaceReportsEachMembersPath`.
+
+## 2026-12-18 — scripts/verify.sh is the one verify entry point, and CI runs it (vbx-cbhs)
+
+`scripts/verify.sh` runs the 19 checks of CLAUDE.md's verify block by name with
+elapsed time and status, a summary and the failed steps' logs; `--fast`, `--only`,
+`--skip`, `--linux` and `--list` select steps. The independent checks run in
+parallel while the ordered build lane (engine, `swift test`, parity) runs beside
+them. `.github/workflows/verify.yml` runs it on every pull request (Linux job
+for `--linux`, macOS job for the whole). The live-repo `--check`s that
+`test-packaging.py` repeated now run once, as their own steps, and its
+`docs/html` drift test edits a scratch copy rather than the tracked page, so it
+cannot race the live `build-docs.py --check`. The `markdown` package is pinned in
+`scripts/lib/markdown.version`, used by `verify.sh` and `release.yml`.
+
+## 2026-12-18 — the tracked-file credential scan runs from worktrees (vbx-evpa)
+
+`test_no_tracked_file_carries_credentials` read only this checkout's gitignored
+`scripts/signing.env`, so in a linked worktree — where every session commits — the
+literal Team ID check silently did not run. It now resolves the config as
+`package-app.sh`'s `default_config` does (`VBX_SIGNING_CONFIG`, then the checkout,
+then the primary through `--git-common-dir`). Test:
+`test_signing_config_resolves_from_a_linked_worktree`.
+
+## 2026-12-18 — History patch rename detection gets a threshold (vbx-1lpv)
+
+`objectStoreExtractor.patch` sets `RenameScore: 50`, so an unrelated delete plus add
+reads as D and A, as git prints it. Using objgit's own `diffTrees`/`detectRenames`
+instead (go-git's detector is JGit's, not git's) remains a possible refinement.
+
+## 2026-12-18 — the Pages export graph carries history and a pinned clock (vbx-q83)
+
+`export_site` with `interactive_graph` now does what bv 0.26's `--export-graph`
+does: triage waits for Phase 2, reads the pinned clock (`robotNow()`), and is
+given the git history (500 commits, bv's graph limit) — the same history is
+passed to `graph.html`, which then shows `history_stats`. The history is gated
+like triage's: none under `SOURCE_DATE_EPOCH`, none unless the workspace
+directory itself holds `.git`. Test: `TestExportSiteGraphCarriesHistoryLikeBV`.
+A byte comparison against bv's payload was not added.
+
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
 The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the

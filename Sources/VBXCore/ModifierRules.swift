@@ -252,6 +252,49 @@ public enum ModifierRules {
     }
 }
 
+/// A flag bv honours on every command and vbx-cli reads on one: `--as-of`
+/// replaces the loaded issue set in bv, `--diff-since` is the diff's base.
+/// vbx-cli refuses the flag beside any other command, or an export, rather
+/// than answer for the present with exit 0 (vbx-xthd). Unlike `ModifierRule`
+/// this is a divergence from bv, not a copy of its rule, so it has its own
+/// table and the parity harness compares it as vbx-cli refusing where bv
+/// answers.
+public struct UnhonouredModifier: Sendable, Equatable {
+    /// The spellings that fill the one slot, without the leading `--`; the
+    /// first is the one the message names.
+    public let flags: [String]
+    /// The commands that read the flag.
+    public let honouredBy: [String]
+
+    /// The refusal for a command that does not read it, or for an export.
+    public func message(command: String?) -> String {
+        "--\(flags[0]) is not supported with "
+            + (command.map { "--\($0)" } ?? "an export")
+    }
+}
+
+extension ModifierRules {
+    public static let unhonoured: [UnhonouredModifier] = [
+        UnhonouredModifier(flags: ["as-of", "revision"], honouredBy: ["robot-snapshot"]),
+        UnhonouredModifier(flags: ["diff-since"], honouredBy: ["robot-diff"]),
+    ]
+
+    /// The first given flag a selected command, or an export, does not read.
+    /// `--robot-diff --diff-since A --as-of B` is refused for `--as-of`: bv
+    /// diffs A against the state at B, which vbx-cli does not.
+    public static func unhonouredViolation(
+        given: Set<String>, command: String?, exporting: Bool
+    ) -> String? {
+        guard command != nil || exporting else { return nil }
+        for rule in unhonoured where rule.flags.contains(where: given.contains) {
+            if exporting || !rule.honouredBy.contains(command ?? "") {
+                return rule.message(command: exporting ? nil : command)
+            }
+        }
+        return nil
+    }
+}
+
 /// A flag whose value must be one of a fixed set — bv's `enumFlagRule`, from
 /// `cmd/bv/main.go` at the engine's beads_viewer version. bv checks these
 /// right after its modifier rules, with the same exit status 1.

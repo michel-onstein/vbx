@@ -1,0 +1,94 @@
+# Runs scripts/verify.sh on every pull request (vbx-cbhs).
+#
+# The whole of the logic is in that script, so CI and a developer's machine run the
+# same command and cannot disagree about what "verified" means. Two jobs because the
+# checks split by what they need:
+#
+#   - linux: every step with no macOS toolchain (`verify.sh --linux`): the Python
+#     checks, markdownlint, `go test`, `gofmt` and the vendor check.
+#   - macos: `swift test`, the engine build, packaging and the parity check, which
+#     need Swift, codesign and lipo, and the parity check needs `bv` at the engine's
+#     pinned version. Both are run as the one script, so a step added to it is
+#     picked up here without editing this file.
+name: Verify
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # release-notes.py --check reads the tags and the whole history.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Engine/bridge/go.mod
+      - uses: astral-sh/setup-uv@v5
+      # The parity harness's own tests read bv's source through `go list`, and
+      # run alongside `go test`, so the module must be in the cache first.
+      - name: Download the Go modules
+        run: go mod download
+        working-directory: Engine/bridge
+      - name: Verify
+        run: ./scripts/verify.sh --linux
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Engine/bridge/go.mod
+      - uses: astral-sh/setup-uv@v5
+      # The parity harness's own tests read bv's source through `go list`, and
+      # run alongside `go test`, so the module must be in the cache first.
+      - name: Download the Go modules
+        run: go mod download
+        working-directory: Engine/bridge
+      - name: Install bv at the engine's version
+        run: |
+          # The version in Engine/bridge/go.mod, not Homebrew's: a bv of another
+          # version makes every upstream change read as a vbx bug.
+          version=$(awk '/beads_viewer/ {print $2; exit}' Engine/bridge/go.mod)
+          mkdir -p "$RUNNER_TEMP/bv"
+          gh release download "$version" --repo Dicklesworthstone/beads_viewer \
+            --pattern '*darwin_arm64*' --dir "$RUNNER_TEMP/bv"
+          tar -xzf "$RUNNER_TEMP"/bv/*.tar.gz -C "$RUNNER_TEMP/bv"
+          echo "$RUNNER_TEMP/bv" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Install br
+        run: |
+          # The write-path tests edit fixtures through br, and find it on PATH.
+          # Pinned: a br release changes write behaviour the tests measure.
+          version=v0.7.6
+          mkdir -p "$RUNNER_TEMP/br"
+          gh release download "$version" --repo Dicklesworthstone/beads_rust \
+            --pattern "br-${version#v}-darwin_arm64.tar.gz" --dir "$RUNNER_TEMP/br"
+          tar -xzf "$RUNNER_TEMP"/br/*.tar.gz -C "$RUNNER_TEMP/br"
+          echo "$RUNNER_TEMP/br" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Install brew style's gems
+        # The first `brew style` installs them, and its install output is what
+        # test-packaging's cask lint then reads instead of the verdict.
+        run: brew install-bundler-gems --add-groups=style
+      - name: Verify
+        run: ./scripts/verify.sh
+        env:
+          # A three-core runner starves the main actor under the parallel suite,
+          # and tests that bound a child's lifetime or wait on a file event time out.
+          VBX_SWIFT_TEST_FLAGS: --no-parallel

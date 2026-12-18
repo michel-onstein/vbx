@@ -121,9 +121,45 @@ public enum ViewSurface: String, CaseIterable, Identifiable, Sendable {
 /// Observable application state for one workspace.
 @MainActor
 public final class ProjectStore: ObservableObject {
-    @Published public private(set) var issues: [Issue] = []
-    @Published public private(set) var metrics: GraphMetrics = .empty
-    @Published public private(set) var actionable: Set<String> = []
+    @Published public private(set) var issues: [Issue] = [] {
+        didSet {
+            // Stored, not derived per read: these are looked up inside row
+            // builders, so a rebuild per call is quadratic in the list.
+            // Tolerant of a duplicate id, which a multi-repository workspace
+            // can carry — the first wins, as for `beadTitles`.
+            issuesByIDStore = Dictionary(
+                issues.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            beadTitlesStore = Dictionary(
+                issues.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+            var dependents: [String: [Issue]] = [:]
+            for issue in issues {
+                for dependsOn in Set(issue.dependencies.map(\.dependsOnID)) {
+                    dependents[dependsOn, default: []].append(issue)
+                }
+            }
+            dependentsIndex = dependents
+            invalidateDerived()
+        }
+    }
+    private var issuesByIDStore: [String: Issue] = [:]
+    private var beadTitlesStore: [String: String] = [:]
+    private var dependentsIndex: [String: [Issue]] = [:]
+    private var derived = DerivedCollections()
+    /// How many times ``visibleIssues`` was computed rather than served from
+    /// the cache. Read by the tests that hold the invalidation to account.
+    var visibleIssuesComputeCount = 0
+
+    /// Collections derived from published inputs. Each input's `didSet`
+    /// clears it, so a read between changes is a lookup, not a filter and
+    /// sort. See vbx-x7b.
+    private struct DerivedCollections {
+        var visible: [Issue]?
+        var commitCounts: [String: Int]??
+    }
+
+    private func invalidateDerived() { derived = DerivedCollections() }
+    @Published public private(set) var metrics: GraphMetrics = .empty { didSet { invalidateDerived() } }
+    @Published public private(set) var actionable: Set<String> = [] { didSet { invalidateDerived() } }
     /// Beads a `defer_until` still in the future withholds from Ready.
     ///
     /// The engine's answer, read at its pinned clock in the same call as
@@ -181,6 +217,7 @@ public final class ProjectStore: ObservableObject {
     /// it narrows *within* a recipe. See BUGS.md, 2026-12-18 (vbx-53i).
     @Published public var query = IssueQuery() {
         didSet {
+            invalidateDerived()
             guard recipeIDs != nil || activeRecipe != nil else { return }
             if !query.sameIgnoringSearch(as: oldValue) { clearRecipe() }
         }
@@ -357,11 +394,11 @@ public final class ProjectStore: ObservableObject {
     // History is loaded on demand rather than with the workspace: walking the
     // object store is the most expensive thing the engine does, and most
     // sessions never open the History view at all.
-    @Published public private(set) var history: HistoryReport = .empty
+    @Published public private(set) var history: HistoryReport = .empty { didSet { invalidateDerived() } }
     @Published public private(set) var orphans: OrphanReport = .empty
     @Published public private(set) var hotspots: FileHotspots = .empty
     @Published public private(set) var feedback: CorrelationFeedbackReport = .empty
-    @Published public private(set) var historyLoaded = false
+    @Published public private(set) var historyLoaded = false { didSet { invalidateDerived() } }
 
     /// Whether this store walks git of its own accord.
     ///
@@ -419,9 +456,9 @@ public final class ProjectStore: ObservableObject {
     @Published public private(set) var siteError: String?
 
     // MARK: Repositories
-    @Published public private(set) var repos: RepoList = .empty
+    @Published public private(set) var repos: RepoList = .empty { didSet { invalidateDerived() } }
     /// Repositories the list is narrowed to. Empty means all of them.
-    @Published public var repoFilter: Set<String> = []
+    @Published public var repoFilter: Set<String> = [] { didSet { invalidateDerived() } }
 
     // MARK: Search
     //
@@ -429,16 +466,16 @@ public final class ProjectStore: ObservableObject {
     // fuzzy search in `IssueQuery` already approximates; hybrid is a
     // deliberate choice, because it reorders by things other than the words
     // you typed.
-    @Published public var searchMode: SearchMode = .text
+    @Published public var searchMode: SearchMode = .text { didSet { invalidateDerived() } }
     @Published public var searchPreset: String = "default"
     @Published public var searchWeights: SearchWeights?
     /// bv's `--search-min-score` for hybrid search: hits whose raw text
     /// similarity is below it are dropped before re-ranking. Nil — the
     /// default — is no threshold, which is what search did before it existed.
     /// Per window, like the mode and the preset beside it in the scope bar.
-    @Published public var searchMinScore: Double?
+    @Published public var searchMinScore: Double? { didSet { invalidateDerived() } }
     @Published public private(set) var searchPresets: SearchPresetList = .empty
-    @Published public private(set) var searchResults: SearchResults = .empty
+    @Published public private(set) var searchResults: SearchResults = .empty { didSet { invalidateDerived() } }
     @Published public private(set) var searchInFlight = false
 
     // MARK: Sprints
@@ -455,7 +492,7 @@ public final class ProjectStore: ObservableObject {
     /// The recipe currently applied, if any.
     @Published public private(set) var activeRecipe: Recipe?
     /// The ids that recipe selected, in its order. Nil when none is applied.
-    @Published public private(set) var recipeIDs: [String]?
+    @Published public private(set) var recipeIDs: [String]? { didSet { invalidateDerived() } }
     @Published public private(set) var recipeTruncated = false
 
     // MARK: Alerts
@@ -502,8 +539,15 @@ public final class ProjectStore: ObservableObject {
     /// means — but the search box still narrows, because searching within a
     /// recipe's results is the obvious thing to want and losing the recipe on
     /// the first keystroke is not.
+    ///
+    /// Memoised: every input is a published property whose `didSet` clears the
+    /// cache, and views read this several times per `body`.
     public var visibleIssues: [Issue] {
-        narrowToRepos(unfilteredVisibleIssues)
+        if let cached = derived.visible { return cached }
+        visibleIssuesComputeCount += 1
+        let computed = narrowToRepos(unfilteredVisibleIssues)
+        derived.visible = computed
+        return computed
     }
 
     private var unfilteredVisibleIssues: [Issue] {
@@ -559,7 +603,7 @@ public final class ProjectStore: ObservableObject {
     /// selected", which a `Set` cannot meaningfully offer.
     public var selectedIssue: Issue? {
         guard let focusedID else { return nil }
-        return issues.first { $0.id == focusedID }
+        return issuesByIDStore[focusedID]
     }
 
     /// Every selected bead, in on-screen order.
@@ -568,16 +612,14 @@ public final class ProjectStore: ObservableObject {
         return orderedSelection().compactMap { byID[$0] }
     }
 
-    public var issuesByID: [String: Issue] {
-        Dictionary(uniqueKeysWithValues: issues.map { ($0.id, $0) })
-    }
+    public var issuesByID: [String: Issue] { issuesByIDStore }
 
     /// Bead titles keyed by id, for linkifying ids mentioned in prose.
     ///
     /// Deliberately tolerant of a duplicate id — a multi-repository workspace
     /// can carry one — because a tooltip is not worth trapping over.
     public var beadTitles: [String: String] {
-        Dictionary(issues.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        beadTitlesStore
     }
 
     // MARK: - Automation entry points
@@ -644,7 +686,7 @@ public final class ProjectStore: ObservableObject {
 
     @discardableResult
     public func select(id: String) -> Bool {
-        guard issues.contains(where: { $0.id == id }) else { return false }
+        guard issuesByIDStore[id] != nil else { return false }
         // Jumping, not browsing: the position being left keeps the bead it was
         // recorded with, and the arrival is pushed as a position of its own so
         // back returns to where the jump started.
@@ -917,12 +959,17 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func reload(force: Bool = false) async -> Bool {
         guard isLoaded else { return false }
-        isLoading = true
-        defer { isLoading = false }
+        // `isLoading` is raised only once the hash says something changed: a
+        // file-watch event on an unchanged workspace publishes nothing, where
+        // flipping it true and false would re-evaluate every observing body
+        // twice for no new content. See vbx-x7b.
+        var isMarkedLoading = false
+        defer { if isMarkedLoading { isLoading = false } }
         do {
             let fresh = try await engine.reload()
-            info = fresh
-            operationError = nil
+            if info != fresh { info = fresh }
+            // Every assignment to a @Published publishes, equal or not.
+            if operationError != nil { operationError = nil }
             // Before the hash gate: a workspace can gain or lose a member
             // without its bead set changing, and the watch has to follow the
             // membership either way or the new member is never heard from.
@@ -934,6 +981,8 @@ public final class ProjectStore: ObservableObject {
                 startGitWatch()
             }
             guard fresh.changed || force else { return false }
+            isLoading = true
+            isMarkedLoading = true
 
             try await refreshAll()
             // Recipes live in the workspace, so one can be added or removed by
@@ -1490,29 +1539,51 @@ public final class ProjectStore: ObservableObject {
         writer.isAvailable && isLoaded && !isTimeTravelling && trackerUnavailableReason == nil
     }
 
-    /// The workspace `br` can be pinned to, or nil where none can.
+    /// The workspace `br` can be pinned to for writing `id`, or nil where none
+    /// can.
     ///
-    /// Only a source that sits in a `.beads` directory names a tracker
-    /// (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
+    /// In a multi-repository workspace that is the directory of the member
+    /// owning the bead (``RepoList/repo(owning:)``, by id prefix), so a write
+    /// reaches that member's tracker and no other; nil when no member owns it,
+    /// or the engine named no directory for it.
+    ///
+    /// For a single workspace, only a source that sits in a `.beads` directory
+    /// names a tracker (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
     /// not, and guessing "two levels up" would aim `br` at an unrelated
     /// directory. Every write is pinned to `<workspace>/.beads/beads.db`
     /// (``BeadWriter/childEnvironment(_:workspace:)``), so a linked worktree
     /// edits its own export rather than the main checkout's.
-    var writeWorkspace: String? {
+    func writeWorkspace(for id: Issue.ID) -> String? {
         guard trackerUnavailableReason == nil else { return nil }
-        return workspaceDirectory
+        guard repos.isWorkspace else { return workspaceDirectory }
+        guard let repo = repos.repo(owning: id), !repo.path.isEmpty else { return nil }
+        return repo.path
+    }
+
+    /// Why this bead's tracker cannot be found, or nil when it can.
+    ///
+    /// Only a multi-repository workspace has the question: a bead whose id
+    /// matches no member's prefix, or whose member the engine could not place,
+    /// stays read-only rather than have a write sent to a guess.
+    func trackerUnavailableReason(forBead id: Issue.ID) -> String? {
+        guard repos.isWorkspace else { return nil }
+        guard let repo = repos.repo(owning: id) else {
+            return "\(id) matches no repository in this workspace, so there is no tracker to write."
+        }
+        if repo.path.isEmpty {
+            return "\(id) belongs to \(repo.name), whose tracker directory is unknown."
+        }
+        return nil
     }
 
     /// Why no tracker can be pinned for writing, or nil when one can.
     ///
-    /// A multi-repository workspace has no single tracker, and the engine does
-    /// not report where each member lives, so a write could not be sent to the
-    /// member owning the bead; refusing beats writing to the wrong one.
+    /// A multi-repository workspace is judged per bead instead
+    /// (``trackerUnavailableReason(forBead:)``): each member has its own
+    /// tracker, and the engine reports where.
     var trackerUnavailableReason: String? {
         guard let source = info?.source else { return nil }
-        if repos.isWorkspace {
-            return "Editing is not available in a multi-repository workspace."
-        }
+        if repos.isWorkspace { return nil }
         if BeadWriter.workspace(forSource: source) == nil {
             return "Editing needs a .beads workspace; this was opened as a data file."
         }
@@ -1548,6 +1619,9 @@ public final class ProjectStore: ObservableObject {
     /// not to refuse the ones that are real.
     public func editingUnavailableReason(for ids: Set<Issue.ID>) -> String? {
         if let global = editingUnavailableReason { return global }
+        for id in ids.sorted() {
+            if let reason = trackerUnavailableReason(forBead: id) { return reason }
+        }
         let byID = issuesByID
         let immutable = ids.filter { byID[$0]?.status.isImmutable == true }
         guard !immutable.isEmpty else { return nil }
@@ -1619,7 +1693,11 @@ public final class ProjectStore: ObservableObject {
     /// so a bead another writer changed meanwhile is not overwritten.
     @discardableResult
     public func setPriority(_ priority: Int, for id: Issue.ID) async -> Bool {
-        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard canEditBeads else { return false }
+        guard let workspace = writeWorkspace(for: id) else {
+            operationError = trackerUnavailableReason(forBead: id)
+            return false
+        }
         do {
             try await writer.setPriority(
                 priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -1666,7 +1744,7 @@ public final class ProjectStore: ObservableObject {
     /// on disk and the list must not keep showing their old values.
     @discardableResult
     public func setPriority(_ priority: Int, for ids: Set<Issue.ID>) async -> Set<Issue.ID> {
-        guard canEditBeads, let workspace = writeWorkspace else { return ids }
+        guard canEditBeads else { return ids }
         // Refused here as well as hidden in the UI. The affordance is gated on
         // the same rule, so reaching this with a closed bead means the view was
         // stale — and a stale view must not be able to rewrite a record.
@@ -1682,6 +1760,11 @@ public final class ProjectStore: ObservableObject {
         var failed: Set<Issue.ID> = []
         var lastError: String?
         for id in ids.sorted() {
+            guard let workspace = writeWorkspace(for: id) else {
+                failed.insert(id)
+                lastError = trackerUnavailableReason(forBead: id)
+                continue
+            }
             do {
                 try await writer.setPriority(
                     priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -1713,17 +1796,30 @@ public final class ProjectStore: ObservableObject {
         _ label: String, on ids: Set<Issue.ID>, present: Bool
     ) async -> Bool {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard canEditBeads else { return false }
         guard !trimmed.isEmpty, !ids.isEmpty else { return false }
         if let reason = editingUnavailableReason(for: ids) {
             operationError = reason
             return false
         }
+        // One `br` call per tracker: a multi-repository selection spans
+        // several, and `br label` writes only the workspace it is pinned to.
+        var byWorkspace: [String: [Issue.ID]] = [:]
+        for id in ids.sorted() {
+            guard let workspace = writeWorkspace(for: id) else {
+                operationError = trackerUnavailableReason(forBead: id)
+                return false
+            }
+            byWorkspace[workspace, default: []].append(id)
+        }
         do {
-            if present {
-                try await writer.addLabel(trimmed, to: Array(ids), in: workspace)
-            } else {
-                try await writer.removeLabel(trimmed, from: Array(ids), in: workspace)
+            for workspace in byWorkspace.keys.sorted() {
+                let group = byWorkspace[workspace] ?? []
+                if present {
+                    try await writer.addLabel(trimmed, to: group, in: workspace)
+                } else {
+                    try await writer.removeLabel(trimmed, from: group, in: workspace)
+                }
             }
             await reload(force: true)
             return true
@@ -1758,7 +1854,7 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func setTitle(_ title: String, for id: Issue.ID) async -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard canEditBeads else { return false }
         // As above: the field editor does not open on a closed bead, so getting
         // here with one means the view was stale.
         if let reason = editingUnavailableReason(for: [id]) {
@@ -1767,6 +1863,7 @@ public final class ProjectStore: ObservableObject {
         }
         guard !trimmed.isEmpty else { return false }
         guard trimmed != issues.first(where: { $0.id == id })?.title else { return false }
+        guard let workspace = writeWorkspace(for: id) else { return false }
         do {
             try await writer.setTitle(
                 trimmed, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -2016,7 +2113,10 @@ public final class ProjectStore: ObservableObject {
     /// any part of that here is the drift ADR-001 exists to prevent.
     public var commitCounts: [String: Int]? {
         guard historyLoaded else { return nil }
-        return history.histories.mapValues { $0.commits.count }
+        if let cached = derived.commitCounts { return cached }
+        let counts = history.histories.mapValues { $0.commits.count }
+        derived.commitCounts = .some(counts)
+        return counts
     }
 
     /// The commit count for one bead, or nil when the report is not loaded.
@@ -2415,9 +2515,7 @@ public final class ProjectStore: ObservableObject {
 
     /// Issues that list `issue` as a dependency.
     public func dependents(of issue: Issue) -> [Issue] {
-        issues.filter { candidate in
-            candidate.dependencies.contains { $0.dependsOnID == issue.id }
-        }
+        dependentsIndex[issue.id] ?? []
     }
 
     /// A one-line health report used by the headless self-check and the

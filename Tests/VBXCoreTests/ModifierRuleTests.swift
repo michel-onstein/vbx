@@ -179,3 +179,49 @@ func helpLinesFollowTheRule() {
         #expect(listed.contains(rule.usage), "\(rule.flag) is missing from --help")
     }
 }
+
+// Regression (vbx-xthd): --as-of and --diff-since shared one slot and were
+// silently ignored by every command that did not read it, answering for the
+// present with exit 0.
+@Test(
+    "--as-of and --diff-since are refused beside a command that does not read them",
+    arguments: [
+        ("as-of", "robot-triage"), ("as-of", "robot-plan"), ("as-of", "robot-insights"),
+        ("as-of", "robot-alerts"), ("as-of", "robot-history"), ("as-of", "robot-diff"),
+        ("revision", "robot-triage"), ("diff-since", "robot-triage"),
+        ("diff-since", "robot-snapshot"), ("diff-since", "robot-history"),
+    ])
+func unhonouredRefused(flag: String, command: String) {
+    let name = flag == "revision" ? "as-of" : flag
+    #expect(
+        ModifierRules.unhonouredViolation(given: [flag, command], command: command, exporting: false)
+            == "--\(name) is not supported with --\(command)")
+}
+
+@Test("--as-of is read by --robot-snapshot and --diff-since by --robot-diff")
+func unhonouredAccepted() {
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["as-of"], command: "robot-snapshot", exporting: false) == nil)
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["revision"], command: "robot-snapshot", exporting: false) == nil)
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["diff-since"], command: "robot-diff", exporting: false) == nil)
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["as-of"], command: nil, exporting: false) == nil)
+}
+
+@Test("--robot-diff with both flags is refused for --as-of, which vbx-cli does not port")
+func diffWithBothFlagsRefused() {
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["diff-since", "as-of", "robot-diff"], command: "robot-diff", exporting: false)
+        == "--as-of is not supported with --robot-diff")
+}
+
+@Test("An export refuses --as-of and --diff-since")
+func exportRefusesRevision() {
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["as-of"], command: nil, exporting: true) == "--as-of is not supported with an export")
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["diff-since"], command: nil, exporting: true)
+        == "--diff-since is not supported with an export")
+}

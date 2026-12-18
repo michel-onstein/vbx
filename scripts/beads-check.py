@@ -84,12 +84,19 @@ def offenders(rows: list[dict], name: str, path: str) -> list[tuple[str, str, st
     exporting `source_repo_path` (it stays in the machine's own database), so
     a record written since has none to check — and demanding one made every
     such record an offender that `--fix` could never clear.
+
+    And it is judged only where it exists on this machine. A path is one
+    machine's spelling of the checkout: in CI the checkout is
+    `/home/runner/work/vbx/vbx`, and every record stamped on a developer's Mac
+    names a path that is not there (vbx-cbhs). The name still catches a
+    worktree stamp, because `br` stamps the name with the path's basename.
     """
     out = []
     for row in rows:
         repo = row.get("source_repo") or ""
         where = row.get("source_repo_path")
-        if repo != name or (where is not None and where != path):
+        elsewhere = where is not None and where != path and Path(where).exists()
+        if repo != name or elsewhere:
             out.append((row.get("id", "<no id>"), repo, where))
     return out
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
+	bvcorrelation "github.com/Dicklesworthstone/beads_viewer/pkg/correlation"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/export"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 )
@@ -79,8 +80,22 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	// The full-source readiness authority, so a bead blocked only by a
 	// tombstone is as ready in the export as it is everywhere else.
-	triage := analysis.ComputeTriageWithOptions(
-		issues, analysis.TriageOptions{Readiness: s.readinessIndex()})
+	//
+	// Like bv's --export-graph, triage waits for Phase 2, reads the pinned
+	// clock, and is given the git history where bv would have one (vbx-q83).
+	stats.WaitForPhase2()
+	release := s.pinClock(analyzer)
+	release()
+	var history *bvcorrelation.HistoryReport
+	if r.InteractiveGraph && s.triageHistoryGate() == "" {
+		history, _ = s.boundedHistory(issues, defaultHistoryLimit)
+	}
+	triage := analysis.ComputeTriageWithOptionsAndTime(
+		issues, analysis.TriageOptions{
+			WaitForPhase2: true,
+			Readiness:     s.readinessIndex(),
+			History:       history,
+		}, robotNow())
 	exporter := export.NewSQLiteExporter(pointers, deps, stats, &triage)
 	config := export.DefaultSQLiteExportConfig()
 	config.OutputDir = r.OutputDir
@@ -111,6 +126,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 			Issues:      issues,
 			Stats:       stats,
 			Triage:      &triage,
+			History:     history,
 			Title:       r.Title,
 			DataHash:    analyzer.DataHash(),
 			Path:        filepath.Join(r.OutputDir, "graph.html"),

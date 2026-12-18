@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -655,5 +656,34 @@ func TestSQLiteStoreJSONLPath(t *testing.T) {
 	}
 	if got, want := sqliteStoreJSONLPath(dir), filepath.Join(dir, "beads.jsonl"); got != want {
 		t.Errorf("metadata = %q, want %q", got, want)
+	}
+}
+
+// An unrelated delete plus add is not a rename. With RenameScore left at 0,
+// go-git paired every added file with some deleted one (vbx-1lpv).
+func TestPatchDoesNotPairUnrelatedFilesAsARename(t *testing.T) {
+	b := newRepo(t)
+	b.write(".beads/issues.jsonl", bead("t-1", "One", "open")+"\n")
+	b.write("old.go", "package old\n\nfunc Old() int {\n\treturn 1\n}\n\nfunc Other() string {\n\treturn \"some distinctive text\"\n}\n")
+	b.commit("add old", "alice")
+	if _, err := b.tree.Remove("old.go"); err != nil {
+		t.Fatal(err)
+	}
+	b.write("new.md", "# Notes\n\nNothing at all like the Go file.\n")
+	sha := b.commit("swap files", "alice")
+
+	extractor, err := openObjectStore(filepath.Join(b.dir, ".beads", "issues.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := extractor.patch(context.Background(), sha, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text, "rename from") || strings.Contains(text, "rename to") {
+		t.Fatalf("unrelated delete+add was reported as a rename:\n%s", text)
+	}
+	if !strings.Contains(text, "old.go") || !strings.Contains(text, "new.md") {
+		t.Fatalf("patch should name both files:\n%s", text)
 	}
 }

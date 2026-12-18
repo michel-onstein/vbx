@@ -215,3 +215,36 @@ func TestGitHubClientSurfacesTheAPIMessage(t *testing.T) {
 		t.Errorf("error does not carry the API message: %v", err)
 	}
 }
+
+// vbx-q83: bv 0.26's --export-graph gives the interactive graph the git
+// history when the workspace is itself a checkout, and not under a pinned
+// clock. The payload carries `history_stats` only when it had a history.
+func TestExportSiteGraphCarriesHistoryLikeBV(t *testing.T) {
+	export := func(t *testing.T, epoch string) string {
+		t.Setenv("SOURCE_DATE_EPOCH", epoch)
+		b := newRepo(t)
+		b.write(".beads/issues.jsonl", staleBeads)
+		b.commit("Add beads", "ada")
+		s, err := Open(OpenConfig{Path: b.dir, SkipPhase2: true})
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		t.Cleanup(s.Close)
+		out := filepath.Join(t.TempDir(), "site")
+		call[siteShape](t, s, "export_site", map[string]any{
+			"output_dir": out, "interactive_graph": true,
+		})
+		html, err := os.ReadFile(filepath.Join(out, "graph.html"))
+		if err != nil {
+			t.Fatalf("reading graph.html: %v", err)
+		}
+		return string(html)
+	}
+
+	if html := export(t, ""); !strings.Contains(html, "history_stats") {
+		t.Error("graph.html has no history_stats in a checkout; bv gives the graph its history")
+	}
+	if html := export(t, "1788000000"); strings.Contains(html, "history_stats") {
+		t.Error("graph.html carries history under a pinned clock; bv skips the walk there")
+	}
+}
