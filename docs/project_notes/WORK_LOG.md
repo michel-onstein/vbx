@@ -5,6 +5,11 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
+
+`BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
+`EditableCell` is editable only around `editColumn`. See BUGS.md.
+
 ## 2026-12-18 — Alerts derived from the unfiltered report (vbx-6g9)
 
 `ProjectStore.refreshAlerts` keeps `unfilteredAlerts` beside the filtered `alerts` (one read when no

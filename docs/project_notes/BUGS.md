@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A refused rename left the typed text in the Title cell (vbx-bfk)
+
+**Symptom:** double-click a title, delete it, press Return: the row showed a blank title while the
+bead and Inspector kept the real one. **Cause:** `controlTextDidEndEditing` ignored `setTitle`'s
+result; a refusal changes no bead, so nothing reloaded. Also `EditableCell.configure` left the field
+editable always, bypassing the gate in `handleDoubleClick`. **Fix:** `commitText` is `async -> Bool`
+and `Coordinator.commitEdit` resets the field from the row on refusal; the field is editable only
+between the double-click and the commit. **Regression test:** `TitleEditingTests` "A refused rename
+puts the row's title back in the field".
+
 ## 2026-12-18 — Alert menus, empty state and notifications were built from the filtered report (vbx-6g9)
 
 **Symptom:** picking Type = "Stale issue" left only that type in the menu; a severity filter with
