@@ -88,14 +88,6 @@ struct SprintView: View {
             Spacer()
             stat("\(burndown.completedIssues)/\(burndown.totalIssues)", "closed")
             stat("\(burndown.elapsedDays)/\(burndown.totalDays)", "days")
-            // Ahead-or-behind is the number people actually want, and it is
-            // absent rather than zero before the sprint starts.
-            if let ahead = burndown.aheadBy {
-                stat(
-                    ahead >= 0 ? "+\(ahead)" : "\(ahead)",
-                    ahead >= 0 ? "ahead" : "behind",
-                    tint: ahead >= 0 ? .green : .orange)
-            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
