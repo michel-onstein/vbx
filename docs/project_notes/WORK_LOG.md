@@ -5,6 +5,19 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — scripts/verify.sh is the one verify entry point, and CI runs it (vbx-cbhs)
+
+`scripts/verify.sh` runs the 19 checks of CLAUDE.md's verify block by name with
+elapsed time and status, a summary and the failed steps' logs; `--fast`, `--only`,
+`--skip`, `--linux` and `--list` select steps. The independent checks run in
+parallel while the ordered build lane (engine, `swift test`, parity) runs beside
+them. `.github/workflows/verify.yml` runs it on every pull request (Linux job
+for `--linux`, macOS job for the whole). The live-repo `--check`s that
+`test-packaging.py` repeated now run once, as their own steps, and its
+`docs/html` drift test edits a scratch copy rather than the tracked page, so it
+cannot race the live `build-docs.py --check`. The `markdown` package is pinned in
+`scripts/lib/markdown.version`, used by `verify.sh` and `release.yml`.
+
 ## 2026-12-18 — the tracked-file credential scan runs from worktrees (vbx-evpa)
 
 `test_no_tracked_file_carries_credentials` read only this checkout's gitignored

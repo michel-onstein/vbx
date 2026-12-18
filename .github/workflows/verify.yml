@@ -1,0 +1,64 @@
+# Runs scripts/verify.sh on every pull request (vbx-cbhs).
+#
+# The whole of the logic is in that script, so CI and a developer's machine run the
+# same command and cannot disagree about what "verified" means. Two jobs because the
+# checks split by what they need:
+#
+#   - linux: every step with no macOS toolchain (`verify.sh --linux`): the Python
+#     checks, markdownlint, `go test`, `gofmt` and the vendor check.
+#   - macos: `swift test`, the engine build, packaging and the parity check, which
+#     need Swift, codesign and lipo, and the parity check needs `bv` at the engine's
+#     pinned version. Both are run as the one script, so a step added to it is
+#     picked up here without editing this file.
+name: Verify
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # release-notes.py --check reads the tags and the whole history.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Engine/bridge/go.mod
+      - uses: astral-sh/setup-uv@v5
+      - name: Verify
+        run: ./scripts/verify.sh --linux
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Engine/bridge/go.mod
+      - uses: astral-sh/setup-uv@v5
+      - name: Install bv at the engine's version
+        run: |
+          # The version in Engine/bridge/go.mod, not Homebrew's: a bv of another
+          # version makes every upstream change read as a vbx bug.
+          version=$(awk '/beads_viewer/ {print $2; exit}' Engine/bridge/go.mod)
+          mkdir -p "$RUNNER_TEMP/bv"
+          gh release download "$version" --repo Dicklesworthstone/beads_viewer \
+            --pattern '*darwin_arm64*' --dir "$RUNNER_TEMP/bv"
+          tar -xzf "$RUNNER_TEMP"/bv/*.tar.gz -C "$RUNNER_TEMP/bv"
+          echo "$RUNNER_TEMP/bv" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Verify
+        run: ./scripts/verify.sh

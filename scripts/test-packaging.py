@@ -1321,10 +1321,8 @@ def test_beads_source_repo_check() -> None:
     failing check is what replaces a rule nobody can be relied on to remember.
     """
     print("\nBeads source_repo")
-    result = subprocess.run(
-        [sys.executable, str(BEADS_CHECK)], cwd=ROOT, capture_output=True, text=True)
-    check("every bead is stamped with this repo", result.returncode == 0,
-          (result.stdout + result.stderr).strip())
+    # The live-repo run is its own step in scripts/verify.sh (vbx-cbhs); it is not
+    # repeated here.
 
     # The canonical value comes from git, not a constant, so it is right from a
     # worktree too — which is where nearly every bead is now created.
@@ -1700,11 +1698,7 @@ def test_notices_check_catches_version_drift() -> None:
     its — so the version is part of what the notices attest to.
     """
     print("\nAcknowledgements")
-    result = subprocess.run([sys.executable, str(NOTICES), "--check"], cwd=ROOT,
-                            capture_output=True, text=True)
-    check("the committed notices match go.mod", result.returncode == 0,
-          (result.stdout + result.stderr).strip())
-
+    # The live-repo run is its own step in scripts/verify.sh (vbx-cbhs).
     gomod = ("module example\n\ngo 1.26.0\n\nrequire (\n"
              "\tgithub.com/Dicklesworthstone/beads_viewer v0.25.2\n"
              "\tmodernc.org/sqlite v1.58.0 // indirect\n)\n")
@@ -1750,11 +1744,7 @@ def test_docs_html_check() -> None:
     found.
     """
     print("\nGenerated docs")
-    result = subprocess.run(
-        [sys.executable, str(DOCS_BUILD), "--check"], cwd=ROOT,
-        capture_output=True, text=True)
-    check("docs/html matches docs/*.md", result.returncode == 0,
-          (result.stdout + result.stderr).strip())
+    # The live-repo run is its own step in scripts/verify.sh (vbx-cbhs).
 
     # Offline, like every other --check in the verify block. Asserted on the
     # source because a network call that happens to fail looks like a pass.
@@ -1764,18 +1754,22 @@ def test_docs_html_check() -> None:
     check("...and says so where it renders", "vendor=False" in body)
 
     # And it can actually fail: a check that cannot is worse than none.
-    page = ROOT / "docs" / "html" / "RELEASES.html"
-    original = page.read_bytes()
-    try:
-        page.write_bytes(original + b"\n<!-- drift -->\n")
+    # On a scratch copy: build-docs.py derives its root from its own location, and
+    # editing the tracked page in place would race the live `--check` that
+    # scripts/verify.sh runs in parallel (vbx-cbhs).
+    with tempfile.TemporaryDirectory() as raw:
+        scratch = Path(raw)
+        (scratch / "scripts").mkdir()
+        shutil.copy2(DOCS_BUILD, scratch / "scripts" / DOCS_BUILD.name)
+        shutil.copytree(ROOT / "docs", scratch / "docs")
+        page = scratch / "docs" / "html" / "RELEASES.html"
+        page.write_bytes(page.read_bytes() + b"\n<!-- drift -->\n")
         drifted = subprocess.run(
-            [sys.executable, str(DOCS_BUILD), "--check"], cwd=ROOT,
-            capture_output=True, text=True)
+            [sys.executable, str(scratch / "scripts" / DOCS_BUILD.name), "--check"],
+            cwd=scratch, capture_output=True, text=True)
         check("stale HTML is caught", drifted.returncode != 0)
         check("...and the stale page is named", "RELEASES.html" in drifted.stderr,
               drifted.stderr.strip())
-    finally:
-        page.write_bytes(original)
 
 
 def test_bump_regenerates_the_html() -> None:
@@ -1907,10 +1901,7 @@ def test_release_notes() -> None:
     check("the notes are read from git, not GitHub",
           "gh " not in text and "Change:" in text)
 
-    result = subprocess.run(["python3", str(NOTES), "--check"],
-                            cwd=ROOT, capture_output=True, text=True)
-    check("the committed notes are up to date", result.returncode == 0,
-          result.stderr.strip())
+    # The live-repo `--check` is its own step in scripts/verify.sh (vbx-cbhs).
 
     with tempfile.TemporaryDirectory() as raw:
         stale = Path(raw) / "stale"
