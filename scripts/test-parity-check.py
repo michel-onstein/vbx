@@ -1199,6 +1199,57 @@ def test_modifier_rules(parity) -> None:
           str(wanted - accepted))
 
 
+def test_bv_failure_is_a_difference(parity) -> None:
+    print("\nA bv that refuses or moves its subtree fails the run (vbx-7vuc)")
+    import contextlib
+    import io
+
+    def fake(directory: Path, name: str, body: str) -> str:
+        path = directory / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+        return str(path)
+
+    listing = '{"commands":[{"flag":"robot-next"}]}'
+    answer = '{"next":{"id":"a"}}'
+    entry = {"vbx": "robot-next", "bv": "robot-next", "vbx_path": "next", "bv_path": "next"}
+    saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+    with tempfile.TemporaryDirectory() as raw:
+        directory = Path(raw)
+        vbx = fake(directory, "vbx", f"case \"$1\" in --list-commands) echo '{listing}';; "
+                                      f"*) echo '{answer}';; esac\n")
+        bv_ok = fake(directory, "bv-ok", f"echo '{answer}'\n")
+        bv_fail = fake(directory, "bv-fail", "echo 'unknown flag' >&2; exit 2\n")
+        bv_moved = fake(directory, "bv-moved", "echo '{\"elsewhere\":{}}'\n")
+        try:
+            parity.COMPARISONS = [entry]
+            parity.FEEDBACK_COMPARISONS = []
+            parity.BASELINE_SAVE_COMPARISONS = []
+            parity.EXPORT_COMPARISONS = []
+            parity.HOOK_COMPARISONS = []
+            results = {}
+            for label, bv in (("ok", bv_ok), ("fail", bv_fail), ("moved", bv_moved)):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    results[label] = (parity.compare_workspace(vbx, bv, None, directory,
+                                                               "w", False), out.getvalue())
+        finally:
+            (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+    check("a bv that agrees is no difference", results["ok"][0] == (0, 0), str(results["ok"]))
+    check("a bv that exits non-zero while vbx answered is a difference",
+          results["fail"][0] == (1, 0) and "bv exited 2" in results["fail"][1],
+          str(results["fail"]))
+    check("a bv answer missing the compared subtree is a difference",
+          results["moved"][0] == (1, 0) and "bv payload has no next" in results["moved"][1],
+          str(results["moved"]))
+    check("fixture-scope skips are routine, bv failures are not",
+          parity.is_routine_skip("compared over demo only")
+          and parity.is_routine_skip("w is compared only for the commands that name it")
+          and not parity.is_routine_skip("bv is not installed"))
+
+
 def main() -> int:
     parity = load_parity()
     test_modifier_rules(parity)
@@ -1225,6 +1276,7 @@ def main() -> int:
     test_history_workspace(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
+    test_bv_failure_is_a_difference(parity)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed:")

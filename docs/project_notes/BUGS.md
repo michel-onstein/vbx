@@ -4,6 +4,19 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — Parity skipped a bv that refused or moved its subtree (vbx-7vuc)
+
+**Symptom:** a bv exiting non-zero while vbx-cli answered, or a bv payload with
+no `bv_path`, was appended to `skipped`; `exit_status` ignores skips, so the
+verify step stayed green and the skips were buried among about 6,400 routine
+scope skips.
+
+**Fix:** both cases are differences, and routine scope skips are counted, not
+listed, without `--verbose`.
+
+**Regression test:** `test_bv_failure_is_a_difference` in
+`scripts/test-parity-check.py`.
+
 ## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
 
 **Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding
