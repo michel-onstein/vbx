@@ -16,6 +16,33 @@ timestamps, and `updatedAtStamp` is nil with it. **Regression test:** `ZeroTimeT
 
 ---
 
+## 2026-12-18 — objgit --follow searched for an origin when git would not (vbx-ij3o)
+
+**Symptom:** a followed path that turned from a directory into a file printed
+`R100 dir/sub/d.txt e` and followed another file's history from there; git prints `A e` and
+`D e/inner.txt` and keeps following `e`. **Cause:** `followDiff` started the rename/copy search
+when any pair was a creation; git's `diff_might_be_rename` needs the limited diff to be exactly
+one pair. **Fix:** the search starts only for a single creation pair. **Regression test:**
+`TestFollowDoesNotSearchWhenADirectoryBecomesTheFile`, which compares objgit with real git.
+
+---
+
+## 2026-12-18 — a window's scene value froze at its first workspace (vbx-500)
+
+**Symptom:** the workspace `WindowGroup` is keyed on a path, written once after launch
+discovery. Switching a window from `/a` to `/b` with Open…, Choose Workspace… or a `vbx://`
+link left it keyed `/a`: relaunch restored `/a`, Recent ▸ a raised the window showing `/b`,
+and Recent ▸ b opened a second store on `/b`. Separately, File ▸ New Window opened by id
+alone, so its nil value was the launch window's and it reopened the most recent workspace
+instead of presenting the open panel its comment promised. **Fix:** `open(path:)` publishes
+`openedPath`, standardised as Recent Workspaces records it, and the window writes it into
+its scene value on every change; New Window passes a unique token that
+`WorkspaceWindowScene.launch(for:)` maps to presenting the panel. **Regression test:**
+`WorkspaceWindowSceneTests` (switch, recents match, failed open, launch action per value).
+SwiftUI's raise and restore are not observable headless; the tests assert the value fed to them.
+
+---
+
 ## 2026-12-18 — objgit's show printed a TREESAME merge under a pathspec (vbx-jidq)
 
 **Symptom:** `show --numstat --format= <merge> -- . ':(exclude,glob)vendor/**'` printed the
@@ -46,6 +73,8 @@ restored one column, not both. **Cause:** `refresh()` compared marker x position
 only; the rule does not move when its run grows, so the titles stayed stale. **Fix:** markers
 are compared whole and carry column identifiers. **Test:** `HiddenColumnMarkerTests`,
 "Hiding a column next to a hidden one changes what the marker restores".
+
+---
 
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 

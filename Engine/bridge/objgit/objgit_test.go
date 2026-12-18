@@ -347,6 +347,29 @@ func TestFollowsACopiedBeadsFile(t *testing.T) {
 	bvLogs(t, r, ".beads/issues.jsonl")
 }
 
+// vbx-ij3o: git starts the rename search only when the followed path's diff
+// is exactly one creation. A directory that becomes the followed file queues
+// the creation and the deletions beneath it, and git keeps following the path.
+func TestFollowDoesNotSearchWhenADirectoryBecomesTheFile(t *testing.T) {
+	r := newRepo(t)
+	body := strings.Repeat("a line that a rename search would match\n", 20)
+	r.write("dir/sub/d.txt", body)
+	r.write("e/inner.txt", "unrelated\n")
+	r.commit("ada", "Root\n", "")
+	if err := os.RemoveAll(filepath.Join(r.dir, "e")); err != nil {
+		t.Fatal(err)
+	}
+	r.write("e", body)
+	r.commit("ada", "Directory becomes a file\n", "")
+	r.write("e", body+"more\n")
+	r.commit("ada", "Edit\n", "")
+
+	args := []string{"-c", "color.ui=false", "log", "--raw", "--no-abbrev", "--follow",
+		"--format=" + headerFormat, "--", "e"}
+	gitShows(t, r, "D\te/inner.txt", args...)
+	compare(t, r.dir, "", args...)
+}
+
 func TestMergesAndEqualDatesMatchGit(t *testing.T) {
 	r := newRepo(t)
 	r.write(".beads/issues.jsonl", beadsLine("m-1", "open"))

@@ -186,6 +186,15 @@ public final class ProjectStore: ObservableObject {
     /// read but not write. Cleared by the next one that succeeds.
     @Published public private(set) var triageFeedbackError: String?
     @Published public private(set) var info: WorkspaceInfo?
+    /// The path the open workspace was opened from, standardised exactly as
+    /// ``RecentWorkspaces/record(_:)`` stores it; nil when nothing is open.
+    ///
+    /// Not derived from ``info``'s `source`: that is the file the engine read,
+    /// and cutting it back to a directory gets a chosen `.jsonl` or `.beads`
+    /// folder wrong. The window writes this into its scene value
+    /// (``WorkspaceWindowScene``), so Recent Workspaces — which offers the same
+    /// string — raises the window that shows the workspace (vbx-500).
+    @Published public private(set) var openedPath: String?
     /// Why opening a workspace failed. Written only by an open that failed:
     /// it replaces the detail pane with "Could not open workspace", which is
     /// true only when there is nothing loaded to show.
@@ -948,6 +957,7 @@ public final class ProjectStore: ObservableObject {
             // load is not somewhere the user has been, and offering it again
             // in the menu would just reproduce the error.
             recents.record(path)
+            openedPath = RecentWorkspaces.standardized(path)
             // A workspace with no repository does not offer History, and the
             // user may have been on it when they opened this one. Left alone,
             // `surface` would name a view nothing offers — hidden from every
@@ -978,6 +988,7 @@ public final class ProjectStore: ObservableObject {
             stopWatching()
             self.loadError = error.localizedDescription
             self.info = nil
+            self.openedPath = nil
             self.issues = []
             self.metrics = .empty
             self.actionable = []

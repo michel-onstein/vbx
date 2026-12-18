@@ -13,6 +13,22 @@ record still decodes. See BUGS.md.
 
 ---
 
+## 2026-12-18 — objgit --follow starts its origin search under git's condition (vbx-ij3o)
+
+`followDiff` now searches for a rename or copy only when the followed path's diff is exactly one
+creation pair, as git's `diff_might_be_rename` does. Test:
+`TestFollowDoesNotSearchWhenADirectoryBecomesTheFile`. Bug log entry added.
+
+## 2026-12-18 — a window's scene value follows its workspace (vbx-500)
+
+`ProjectStore.openedPath` is set by every successful `open(path:)`, and `WorkspaceWindow`
+writes it into its scene value, so relaunch and Recent Workspaces see the workspace the
+window actually shows. File ▸ New Window now opens a window that presents the open panel,
+as its comment said, through a per-call token (`WorkspaceWindowScene`). Test:
+`WorkspaceWindowSceneTests`.
+
+---
+
 ## 2026-12-18 — BeadTable stops churning on every update (vbx-amp5)
 
 `updateNSView` sanitises the layout once and passes it down; the header menu and the sort
