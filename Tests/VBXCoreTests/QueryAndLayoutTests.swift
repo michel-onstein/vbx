@@ -35,14 +35,17 @@ private func sample() -> [Bead] {
 
 // MARK: - Filtering
 
-@Test("The open filter excludes blocked, deferred and closed")
+@Test("The open filter keeps everything but closed and tombstone, as bv's does")
 func openFilter() {
     var issues = sample()
     issues.append(Issue(id: "e", title: "Echo", status: .blocked))
     issues.append(Issue(id: "f", title: "Foxtrot", status: .deferred))
 
+    issues.append(Issue(id: "g", title: "Golf", status: .unknown("molecule")))
+    issues.append(Issue(id: "h", title: "Hotel", status: .tombstone))
+
     let result = IssueQuery(filter: .open).apply(to: issues)
-    #expect(result.map(\Bead.id).sorted() == ["a", "b", "d"])
+    #expect(result.map(\Bead.id).sorted() == ["a", "b", "d", "e", "f", "g"])
 }
 
 @Test("The ready filter uses the engine's actionable set, not a field")

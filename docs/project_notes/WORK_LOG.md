@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
+
+`IssueFilter.open` keeps every status except closed and tombstone
+(`IssueStatus.isActive`), as bv's `!isClosedLikeStatus` does, so blocked,
+deferred, review and custom statuses no longer fall out of both Open and
+Closed. The sidebar counts follow, being computed through the same query.
+Test updated; FEATURE_PARITY.md notes it.
+
 ## 2026-12-18 — Markdown parses CRLF as single line breaks (vbx-h1mh)
 
 `MarkdownParser.parse` and `looksLikeMarkdown` split lines through one helper,
