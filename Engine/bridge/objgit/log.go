@@ -263,12 +263,11 @@ func (r *repo) followDiff(req *logRequest, oldTree, newTree *object.Tree) ([]*pa
 	if err != nil {
 		return nil, err
 	}
-	created := false
-	for _, p := range pairs {
-		if !p.one.valid() && p.two.valid() {
-			created = true
-		}
-	}
+	// diff_might_be_rename: the search starts only when the limited diff is
+	// exactly one pair and it is a creation. A directory that became the
+	// followed file queues a deletion beside the creation, and git keeps
+	// following the path.
+	created := len(pairs) == 1 && !pairs[0].one.valid() && pairs[0].two.valid()
 	if !created || oldTree == nil {
 		return pairs, nil
 	}

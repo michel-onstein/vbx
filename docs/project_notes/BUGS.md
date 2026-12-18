@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — objgit --follow searched for an origin when git would not (vbx-ij3o)
+
+**Symptom:** a followed path that turned from a directory into a file printed
+`R100 dir/sub/d.txt e` and followed another file's history from there; git prints `A e` and
+`D e/inner.txt` and keeps following `e`. **Cause:** `followDiff` started the rename/copy search
+when any pair was a creation; git's `diff_might_be_rename` needs the limited diff to be exactly
+one pair. **Fix:** the search starts only for a single creation pair. **Regression test:**
+`TestFollowDoesNotSearchWhenADirectoryBecomesTheFile`, which compares objgit with real git.
+
+---
+
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 
 **Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach

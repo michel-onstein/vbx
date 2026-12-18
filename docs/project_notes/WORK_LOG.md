@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — objgit --follow starts its origin search under git's condition (vbx-ij3o)
+
+`followDiff` now searches for a rename or copy only when the followed path's diff is exactly one
+creation pair, as git's `diff_might_be_rename` does. Test:
+`TestFollowDoesNotSearchWhenADirectoryBecomesTheFile`. Bug log entry added.
+
 ## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
 
 `Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is
