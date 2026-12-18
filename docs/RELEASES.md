@@ -7,6 +7,27 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.9 — 2026-12-18
+
+### Fixes
+
+- test: read brew style's verdict without colour (vbx-cbhs)
+- test: show brew style's own output when the cask lint fails (vbx-cbhs)
+- ci: run the Swift suite serially on the runner, and install brew style's gems first (vbx-cbhs)
+- ci: install br on the macOS runner, and keep version-bump.sh to bash 3.2 (vbx-cbhs)
+- ci: judge a bead's path only on its own machine, and download the Go modules first (vbx-cbhs)
+- docs: regenerate FEATURE_PARITY.html for the --as-of refusal (vbx-xthd)
+- docs: separate the work log entries (vbx-x7b)
+- perf(list): cache the store's derived collections (vbx-x7b)
+- docs: blank line before the vbx-q83 work log entry
+- fix(export): the Pages graph carries git history and a pinned clock, as bv's --export-graph does (vbx-q83)
+- fix(cli): refuse --as-of and --diff-since where vbx-cli ignores them (vbx-xthd)
+- feat(editing): route edits in a multi-repository workspace to the owning member (vbx-jwag)
+- build: scripts/verify.sh is the one verify entry point, run on pull requests (vbx-cbhs)
+- docs: resolve the work log merge markers (vbx-evpa)
+- fix(scripts): run the credential scan from linked worktrees (vbx-evpa)
+- fix(history): stop the patch pairing unrelated files as a rename (vbx-1lpv)
+
 ## 0.32.8 — 2026-12-18
 
 ### Fixes
