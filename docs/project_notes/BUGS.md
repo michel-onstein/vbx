@@ -4,6 +4,23 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The Title column never drew its badges (vbx-l1j)
+
+**Symptom:** comparing against an earlier revision, the banner said "3
+modified, 1 new" but no row carried a badge; in a multi-repository workspace no
+row showed its repository; the deferred moon and actionable bolt were gone.
+
+**Cause:** `BeadTable.viewFor` returns an `EditableCell` for any `editing ==
+.text` spec before the hosted path, so `IssueListView.titleCell` — the only
+place the badges were drawn — was dead code. The badge views were tested
+standalone, so nothing failed.
+
+**Fix:** the badges ride in `EditableCell` as accessories either side of the
+field, and `BeadTable`'s fingerprint includes them.
+
+**Regression test:** `TitleAccessoriesTests` renders a real `BeadTable` and
+asserts ink where the accessories belong, and that the fingerprint changes.
+
 ## 2026-11-13 — beads-check could never pass on a bead written by br 0.7.5+
 
 **Symptom:** under br 0.7.6, `scripts/test-packaging.py` failed three checks

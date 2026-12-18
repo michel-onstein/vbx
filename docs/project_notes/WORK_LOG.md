@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — The title column draws its badges again (vbx-l1j)
+
+`EditableCell` now carries a leading and a trailing accessory either side of
+its field, filled by `BeadTable.accessories`. `IssueListView.titleAccessories`
+supplies the comparison badge, repository badge, deferred moon and actionable
+bolt, and their state is in the row fingerprint. `TitleAccessoriesTests`
+renders a real `BeadTable`.
+
 ## 2026-12-18 — The logo and app icon are Loop, in the Q-Jam style
 
 Five logo concepts were drawn in Q-Jam's Orbit style and kept in
