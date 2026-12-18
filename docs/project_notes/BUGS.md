@@ -22,6 +22,37 @@ through `terminationHandler`, terminates (then kills) a child after 60 s with
 **Regression tests:** `BeadWriterTests` — `runnerDrainsBothPipes` (300 KB on
 stderr), `runnerTimesOutAHungChild`, `runnerStopsOnCancellation`.
 
+## 2026-12-18 — a fetched tag made release-notes --check fail on a branch (vbx-kgpj)
+
+**Symptom:** after `git fetch` brought the tag of another PR's merge,
+`release-notes.py --check` failed on a feature branch and told the session to
+regenerate `docs/RELEASES.md` — a file only the release bot's commit should edit.
+
+**Cause:** `releases()` listed every tag in the repository, not those reachable
+from `HEAD`.
+
+**Fix:** `git for-each-ref --merged HEAD` (one process, messages included).
+
+**Regression test:** `test-packaging.py`, "Release notes": a tag on a side branch
+leaves `--check` passing and unlisted.
+
+**Prevention:** a generated file must be derived from the tree it lives in.
+
+---
+
+## 2026-12-18 — Parity skipped a bv that refused or moved its subtree (vbx-7vuc)
+
+**Symptom:** a bv exiting non-zero while vbx-cli answered, or a bv payload with
+no `bv_path`, was appended to `skipped`; `exit_status` ignores skips, so the
+verify step stayed green and the skips were buried among about 6,400 routine
+scope skips.
+
+**Fix:** both cases are differences, and routine scope skips are counted, not
+listed, without `--verbose`.
+
+**Regression test:** `test_bv_failure_is_a_difference` in
+`scripts/test-parity-check.py`.
+
 ## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
 
 **Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding
