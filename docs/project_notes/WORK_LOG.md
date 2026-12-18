@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — search and history walks coalesce instead of dropping calls (vbx-pvb)
+
+`ProjectStore.runEngineSearch` and `loadHistory` rerun when called mid-flight;
+`isUsingEngineSearch` needs `searchResults.query` to match the text. Tests in
+`CoalescedRerunTests.swift` use the `searchOverride` / `historyOverride` seams.
+
 ## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
 
 `IssueQuery.fuzzyScore` matches the description by substring only; the doc

@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a search or history refresh asked for mid-flight was dropped (vbx-pvb)
+
+**Symptom:** typing "auth" then "auth token" in hybrid mode before the first
+round trip returned left the list ranked for "auth" under "auth token". A
+`refresh: true` walk requested by a commit landing mid-walk was likewise lost.
+**Cause:** `runEngineSearch` returned at `guard !searchInFlight` and
+`loadHistory` at `guard !historyLoading`, recording nothing, and
+`isUsingEngineSearch` never compared `searchResults.query` with the text.
+**Fix:** both record a pending rerun and the running call loops until nothing
+is pending; `isUsingEngineSearch` requires the results' query to equal the
+text. **Regression tests:** `CoalescedRerunTests.swift`.
+
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was
