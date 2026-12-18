@@ -12,6 +12,13 @@ edit the commit-count column emptied and the History view showed "not loaded"
 until the next commit. It now starts the walk in the background; stale comment
 corrected. Test: `reloadRestartsTheWalk` in `HistoryViewTests`.
 
+## 2026-12-18 — parity-check compares nested paths again (vbx-9z25)
+
+`scripts/parity-check.py` scopes `path`, `source`, `version` and the other
+path/build-identity volatile keys to the top level, so file paths in correlated
+commits and orphan windows are compared. All 17 workspaces still match against
+bv 0.26.0.
+
 ## 2026-12-18 — release-notes.py normalises the origin URL (vbx-b90a)
 
 `repo_url()` now goes through `normalise_remote`, which strips a user name and
