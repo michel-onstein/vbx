@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — The app pins br to the workspace it shows (vbx-m0d)
+
+`BeadWriter.childEnvironment` pins `BEADS_DB` beside the shown export and
+drops `BEADS_DIR`; `ProjectStore.trackerUnavailableReason` disables editing for
+a data file or a multi-repository workspace. See BUGS.md.
+
 ## 2026-12-18 — The title column draws its badges again (vbx-l1j)
 
 `EditableCell` now carries a leading and a trailing accessory either side of

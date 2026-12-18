@@ -4,6 +4,26 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The app's br writes landed in the main checkout from a worktree (vbx-m0d)
+
+**Symptom:** opening `<repo>/.claude/worktrees/topic` and changing a priority
+appeared to lose the edit; the primary checkout held an uncommitted change.
+
+**Cause:** `BeadWriter.run` set only the working directory. `br` resolves its
+workspace through git's common dir, so an unpinned write from a linked worktree
+goes to the primary checkout and exits 0. An inherited `BEADS_DB` redirected
+every window too, and `workspaceDirectory` guessed "two levels up" for a data
+file opened directly.
+
+**Fix:** every `br` runs with `BEADS_DB` pinned to `<workspace>/.beads/beads.db`
+(`br` builds it from the export when absent) and `BEADS_DIR` scrubbed.
+Editing is disabled, with a reason, for a bare data file and for a
+multi-repository workspace, where the engine does not report member paths.
+
+**Regression test:** `worktreeEditLandsInTheWorktree` edits a bead through the
+real `br` in a linked worktree and asserts the change is in that worktree's
+export and absent from the primary's; `BeadWriterTests` pins the environment.
+
 ## 2026-12-18 — The Title column never drew its badges (vbx-l1j)
 
 **Symptom:** comparing against an earlier revision, the banner said "3
