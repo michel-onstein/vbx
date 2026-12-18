@@ -7,6 +7,20 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.5 — 2026-12-18
+
+### Fixes
+
+- fix(parity): hold the harness test to vbx-tgb's beads.db-only history fixture (vbx-tgb)
+- Log vbx-be9 in the work and bug logs, and drop a stray sed backup
+- fix(engine): show br edits still in beads.db's write-ahead log (vbx-i76)
+- fix(editing): report operation failures in a banner, not as a failed open (vbx-ajn)
+- fix(history): walk beads.db-only workspaces and refuse --as-of on history commands (vbx-tgb)
+- Give linked bead ids their pointer and tooltip again on macOS 27
+- fix(editing): pin the app's br writes to the workspace on screen (vbx-m0d)
+- fix(list): draw the title column's badges again (vbx-l1j)
+- fix(edit): show br 0.7.5+ sync conflicts and never retry them (vbx-be9)
+
 ## 0.32.4 — 2026-12-18
 
 ### Fixes
