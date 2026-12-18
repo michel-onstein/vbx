@@ -283,7 +283,8 @@ them.
   is in the verify block, which is what makes forgetting a build failure instead
   of silent drift. **Since br 0.7.5 the export no longer carries `source_repo_path`** — it
   stays in the local database — so the check judges the path only where a record still shows
-  one, and a record br re-exports drops the field in the diff; that is br, not a clobber. The
+  one, and only where that path exists on this machine (CI checks out elsewhere), and a
+  record br re-exports drops the field in the diff; that is br, not a clobber. The
   real fix is upstream in `beads_rust`. See ADR-018.
 - **Never call bv's `workspace.LoadAllFromConfig` or `AggregateLoader`.** In
   v0.25.2 and v0.26.0 they run `br update --help` and `bd export` unconditionally, which the

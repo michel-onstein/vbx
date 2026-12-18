@@ -1353,6 +1353,21 @@ def test_beads_source_repo_check() -> None:
         check("...and the offending repo is named",
               "some-topic-branch" in drifted.stderr, drifted.stderr.strip())
 
+        # A path is judged only on the machine it names (vbx-cbhs): CI checks out
+        # under /home/runner, and a record stamped on a developer's Mac must not
+        # fail there. A path that exists here and is not this checkout still does.
+        other = Path(raw) / "other"
+        other.mkdir()
+        for label, where, code in (
+                ("a path on another machine is not judged", "/nowhere/else/repo", 0),
+                ("...but another checkout on this one is", str(other), 1)):
+            (scratch / ".beads" / "issues.jsonl").write_text(
+                json.dumps({"id": "scr-1", "title": "stamped", "source_repo": "repo",
+                            "source_repo_path": where}) + "\n")
+            ran = subprocess.run(
+                [sys.executable, str(target)], cwd=scratch, capture_output=True, text=True)
+            check(label, ran.returncode == code, (ran.stdout + ran.stderr).strip())
+
 
 def jsonl_field(path: Path, issue: str, key: str) -> object:
     for line in path.read_text().splitlines():

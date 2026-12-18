@@ -4,6 +4,21 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — the first CI run failed two checks that pass on a Mac (vbx-cbhs)
+
+**Symptom:** the first `verify.yml` run failed `beads` (125 of 215 records
+"stamped with another repository") and `test-parity-check` ("bv's rules were
+read from its source"). **Cause:** `beads-check.py` judged `source_repo_path`
+against the runner's checkout, `/home/runner/work/vbx/vbx`, so every record
+stamped on a Mac failed; and the parity harness's tests run `go list` on bv's
+module in parallel with `go test`, before anything has downloaded it. **Fix:**
+a path is judged only where it exists on this machine (the name still catches a
+worktree stamp), and both jobs run `go mod download` first. **Regression test:**
+`test_beads_source_repo_check` in `test-packaging.py` ("a path on another machine
+is not judged").
+
+---
+
 ## 2026-12-18 — --as-of and --diff-since answered for the present (vbx-xthd)
 
 **Symptom:** `vbx-cli --robot-triage --as-of v1.0` (and plan, insights, alerts…)

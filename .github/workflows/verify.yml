@@ -35,6 +35,11 @@ jobs:
         with:
           go-version-file: Engine/bridge/go.mod
       - uses: astral-sh/setup-uv@v5
+      # The parity harness's own tests read bv's source through `go list`, and
+      # run alongside `go test`, so the module must be in the cache first.
+      - name: Download the Go modules
+        run: go mod download
+        working-directory: Engine/bridge
       - name: Verify
         run: ./scripts/verify.sh --linux
 
@@ -48,6 +53,11 @@ jobs:
         with:
           go-version-file: Engine/bridge/go.mod
       - uses: astral-sh/setup-uv@v5
+      # The parity harness's own tests read bv's source through `go list`, and
+      # run alongside `go test`, so the module must be in the cache first.
+      - name: Download the Go modules
+        run: go mod download
+        working-directory: Engine/bridge
       - name: Install bv at the engine's version
         run: |
           # The version in Engine/bridge/go.mod, not Homebrew's: a bv of another
