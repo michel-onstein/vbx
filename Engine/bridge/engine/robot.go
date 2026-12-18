@@ -588,6 +588,12 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 	if v.analyzer == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
+	// bv computes the graph's statistics synchronously, so every node carries
+	// its PageRank. Phase 2 runs in the background here: exported before it
+	// finishes, a node has none (vbx-h61l).
+	if v.stats != nil {
+		v.stats.WaitForPhase2()
+	}
 
 	format := export.GraphExportFormat(strings.ToLower(strings.TrimSpace(r.Format)))
 	switch format {

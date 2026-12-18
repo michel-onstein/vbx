@@ -69,3 +69,35 @@ func TestUnknownLabelGraphKeepsTheDataHash(t *testing.T) {
 		t.Errorf("filters_applied = %v, want the label", got.FiltersApplied)
 	}
 }
+
+// The graph export waits for Phase 2, so every node carries its PageRank.
+// Regression (vbx-h61l): the export read the statistics while Phase 2 was
+// still running in the background, and a parity run under load saw nodes
+// with no pagerank where bv's had one. Opening and exporting at once, many
+// times over, is what made the race show.
+func TestGraphExportCarriesPageRankOnEveryNode(t *testing.T) {
+	type nodeShape struct {
+		Adjacency *struct {
+			Nodes []struct {
+				ID       string   `json:"id"`
+				PageRank *float64 `json:"pagerank"`
+			} `json:"nodes"`
+		} `json:"adjacency"`
+	}
+	for i := 0; i < 40; i++ {
+		s := openDemoFull(t)
+		got := call[nodeShape](t, s, "graph_export", nil)
+		if got.Adjacency == nil || len(got.Adjacency.Nodes) == 0 {
+			t.Fatal("no adjacency nodes")
+		}
+		withRank := 0
+		for _, n := range got.Adjacency.Nodes {
+			if n.PageRank != nil {
+				withRank++
+			}
+		}
+		if withRank == 0 {
+			t.Fatalf("run %d: no node carries a pagerank, Phase 2 was not awaited", i)
+		}
+	}
+}

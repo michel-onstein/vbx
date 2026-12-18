@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The graph export read PageRank before Phase 2 finished (vbx-h61l)
+
+**Symptom:** `parity-check.py` once saw no `pagerank` on the demo's `--robot-graph` on the vbx-cli
+side, then passed three reruns. **Cause:** `graphExport` handed the session's statistics to bv's
+exporter without waiting for Phase 2, which runs in the background; `stats.PageRank()` is empty
+until it completes, so under load (parity runs 8 jobs at once) the nodes came out without one.
+bv's export computes synchronously. Every other report that reads Phase-2 metrics already waits.
+**Fix:** `graphExport` calls `WaitForPhase2` first. **Regression test:**
+`TestGraphExportCarriesPageRankOnEveryNode`.
+
+---
+
 ## 2026-12-18 — A relative gitdir pointer was resolved against the working directory (vbx-avq)
 
 **Symptom:** a workspace inside a submodule, or a worktree made with relative paths, had no
