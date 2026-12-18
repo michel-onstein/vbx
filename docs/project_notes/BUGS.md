@@ -4,6 +4,21 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — objgit ignored diff.renameLimit and diff.algorithm (vbx-6xk2)
+
+**Symptom:** with a local `diff.renameLimit=1`, `show --name-status` printed three `R095` where
+git prints three `D` and three `A`; with `diff.algorithm=histogram`, `show --numstat` printed
+`15\t15` where git prints `25\t25`. **Cause:** `rename.go` fixed the limit at git's default of
+1000, and `linediff.go` is always Myers; `open` read only `core.quotePath` and `diff.renames`.
+**Fix:** `diff.renameLimit` is read and applied as git's `too_many_rename_candidates` (unlimited
+at zero, the `-C -C` degrade for `--follow`); a non-Myers `diff.algorithm` refuses `--numstat`
+command lines, and a value git rejects fails `log` and `show`. **Regression test:**
+`TestRenameLimitMatchesGit`, `TestFollowUnderARenameLimitMatchesGit`,
+`TestDiffAlgorithmRefusesLineCounts`, `TestRejectedDiffConfigFailsAsGitDoes`, all against real
+git.
+
+---
+
 ## 2026-12-18 — Go's zero time decoded as a year-1 date (vbx-fb7q)
 
 **Symptom:** a record without `created_at` / `updated_at` showed a year-1 date in the Created and

@@ -49,6 +49,9 @@ func (r *repo) show(ctx context.Context, args []string, stdout io.Writer) error 
 	if rev == "" || !hasFormat {
 		return unsupported("show %s", strings.Join(args, " "))
 	}
+	if err := r.configForDiff("show", diffFormat); err != nil {
+		return err
+	}
 
 	if quiet {
 		if diffFormat != "" || pathArgs != nil || format == "" {

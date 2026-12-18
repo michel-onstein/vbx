@@ -809,3 +809,175 @@ func TestUnknownCommitEncodingIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// refused asserts Run refuses a command line as unsupported, writing nothing.
+func refused(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	var out bytes.Buffer
+	err := Run(context.Background(), dir, args, nil, &out)
+	exit, ok := err.(*ExitError)
+	if !ok || exit.Code != 129 || !strings.Contains(exit.Stderr, "unsupported") {
+		t.Errorf("git %q: want an unsupported refusal, got %v", args, err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("git %q: wrote %q before refusing", args, out.String())
+	}
+}
+
+// vbx-6xk2: diff.renameLimit caps the inexact rename search at limit²
+// destination-source pairs. It was fixed at git's default of 1000, so a
+// repository that lowered it got renames where git prints deletions and
+// additions.
+func TestRenameLimitMatchesGit(t *testing.T) {
+	r := newRepo(t)
+	body := strings.Repeat("a line every one of these files shares\n", 20)
+	r.write(".beads/issues.jsonl", beadsLine("l-1", "open"))
+	for _, name := range []string{"a", "b", "c"} {
+		r.write(name+".txt", name+" starts here\n"+body)
+	}
+	r.commit("ada", "Root\n", "")
+	// Three inexact renames under new basenames, so neither the exact nor
+	// the basename pass finds them: 3 × 3 candidates.
+	for _, name := range []string{"a", "b", "c"} {
+		r.mv(name+".txt", "moved/"+name+"2.txt")
+		r.write("moved/"+name+"2.txt", name+" starts here, edited\n"+body)
+	}
+	r.write(".beads/issues.jsonl", beadsLine("l-1", "closed"))
+	r.commit("ada", "Move three\n", "")
+
+	nameStatus := []string{"log", "--name-status", "--format=%s"}
+	for _, limit := range []string{"", "1", "2", "3", "0", "-1", "1k", "0x2"} {
+		if limit != "" {
+			r.git("config", "diff.renameLimit", limit)
+		}
+		switch limit {
+		case "1", "2", "0x2":
+			gitShows(t, r, "D\ta.txt", nameStatus...)
+		default:
+			gitShows(t, r, "\ta.txt\tmoved/a2.txt", nameStatus...)
+		}
+		compare(t, r.dir, "", nameStatus...)
+		compare(t, r.dir, "", "log", "--numstat", "--format=%s")
+		bvLogs(t, r, ".beads/issues.jsonl")
+	}
+}
+
+// vbx-6xk2: --follow searches the whole parent tree for copies (git's -C
+// -C). Over the limit, git first drops the sources the commit left
+// unchanged, and gives up only when the rest still bust it.
+func TestFollowUnderARenameLimitMatchesGit(t *testing.T) {
+	for _, alsoModify := range []bool{false, true} {
+		r := newRepo(t)
+		others := ""
+		for i := 3; i <= 8; i++ {
+			others += beadsLine(fmt.Sprintf("f-%d", i), "open")
+		}
+		r.write(".beads/beads.jsonl", beadsLine("f-1", "open")+beadsLine("f-2", "open")+others)
+		r.write("x.txt", "x\n")
+		r.write("y.txt", "y\n")
+		r.commit("ada", "Root\n", "")
+		r.mv(".beads/beads.jsonl", ".beads/issues.jsonl")
+		r.write(".beads/issues.jsonl", beadsLine("f-1", "closed")+beadsLine("f-2", "open")+others)
+		if alsoModify {
+			r.write("x.txt", "x, modified\n")
+		}
+		r.commit("ada", "Migrate\n", "")
+		r.write(".beads/issues.jsonl", beadsLine("f-1", "closed")+beadsLine("f-2", "closed")+others)
+		r.commit("ada", "Close\n", "")
+		r.git("config", "diff.renameLimit", "1")
+
+		follow := []string{"log", "--raw", "--follow", "--format=%s", "--", ".beads/issues.jsonl"}
+		if alsoModify {
+			// A deletion and a modification: two sources even without the
+			// unchanged ones, over a limit of one.
+			if out := r.git(follow...); strings.Contains(out, ".beads/beads.jsonl") {
+				t.Fatalf("git followed past the limit; the scenario no longer tests it:\n%s", out)
+			}
+		} else {
+			gitShows(t, r, "\t.beads/beads.jsonl\t.beads/issues.jsonl", follow...)
+		}
+		compare(t, r.dir, "", "log", "--raw", "--no-abbrev", "--follow", "--format=%s", "--",
+			".beads/issues.jsonl")
+		bvLogs(t, r, ".beads/issues.jsonl")
+	}
+}
+
+// vbx-6xk2: objgit's line diff is xdiff's Myers, so under another
+// diff.algorithm its --numstat would be a count git does not print. Those
+// command lines are refused; the ones that never diff lines are answered.
+func TestDiffAlgorithmRefusesLineCounts(t *testing.T) {
+	r := newRepo(t)
+	lines := func(s string) string { return strings.Join(strings.Split(s, ""), "\n") + "\n" }
+	r.write(".beads/issues.jsonl", beadsLine("d-1", "open"))
+	r.write("f.txt", lines("bbcxcdccbcaabx"))
+	r.commit("ada", "Root\n", "")
+	r.write("f.txt", lines("bxcxccbdaabx"))
+	r.write(".beads/issues.jsonl", beadsLine("d-1", "closed"))
+	r.commit("ada", "Edit\n", "")
+	numstat := []string{"show", "--numstat", "--format=", "HEAD"}
+	myers := r.git(numstat...)
+	compare(t, r.dir, "", numstat...)
+
+	for _, alg := range []string{"histogram", "patience", "minimal", "Histogram"} {
+		r.git("config", "diff.algorithm", alg)
+		if alg == "histogram" || alg == "patience" {
+			if r.git(numstat...) == myers {
+				t.Fatalf("%s counts the same lines as myers; the scenario no longer tests it", alg)
+			}
+		}
+		refused(t, r.dir, numstat...)
+		refused(t, r.dir, "log", "--numstat", "--format=%s")
+		refused(t, r.dir, "-c", "color.ui=false", "log", "--no-walk=unsorted", "--numstat",
+			"--format="+headerFormat, "HEAD")
+		compare(t, r.dir, "", "show", "--name-status", "--format=", "HEAD")
+		compare(t, r.dir, "", "log", "--name-status", "--format=%s")
+		compare(t, r.dir, "", "show", "-s", "--format=%aI", "HEAD")
+		compare(t, r.dir, "", "rev-parse", "HEAD")
+	}
+
+	for _, alg := range []string{"myers", "Default"} {
+		r.git("config", "diff.algorithm", alg)
+		bvLogs(t, r, ".beads/issues.jsonl")
+	}
+}
+
+// vbx-6xk2: a diff setting git rejects fails git log and git show whatever
+// they were asked, and leaves the commands that do not read it alone.
+func TestRejectedDiffConfigFailsAsGitDoes(t *testing.T) {
+	for _, setting := range [][2]string{
+		{"diff.algorithm", "bogus"},
+		{"diff.renameLimit", "lots"},
+		{"diff.renameLimit", "3g"},
+	} {
+		r := newRepo(t)
+		r.write("a.txt", "a\n")
+		r.commit("ada", "Root\n", "")
+		r.git("config", setting[0], setting[1])
+		for _, args := range [][]string{
+			{"log", "--format=%H"},
+			{"log", "--name-status", "--format=%H"},
+			{"show", "-s", "--format=%H", "HEAD"},
+			{"show", "--name-status", "--format=", "HEAD"},
+			{"rev-parse", "HEAD"},
+			{"cat-file", "-s", "HEAD:a.txt"},
+		} {
+			compare(t, r.dir, "", args...)
+		}
+	}
+}
+
+func TestGitInt(t *testing.T) {
+	for in, want := range map[string]int{
+		"1000": 1000, "0": 0, "-1": -1, "+7": 7, " 12 ": 12,
+		"1k": 1024, "2M": 2 << 20, "1g": 1 << 30, "0x10": 16, "010": 8,
+	} {
+		if got, ok := gitInt(in); !ok || got != want {
+			t.Errorf("gitInt(%q) = %d, %v; want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "lots", "1_000", "0b1", "0o7", "3g", "1kk", "1.5"} {
+		if got, ok := gitInt(in); ok {
+			t.Errorf("gitInt(%q) = %d; want a rejection", in, got)
+		}
+	}
+}

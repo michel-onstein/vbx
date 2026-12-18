@@ -10,8 +10,9 @@ import (
 // Rename and copy detection, ported from git's diffcore-rename.c and
 // diffcore-delta.c so that a commit pairs the same files git pairs. Every
 // number here is git's: the score scale, the 50 % default threshold, the 75 %
-// bar for a same-basename match, four candidates kept per destination, and
-// the chunk hash similarity is estimated with.
+// bar for a same-basename match, four candidates kept per destination, the
+// default rename limit (diff.renameLimit overrides it), and the chunk hash
+// similarity is estimated with.
 
 const (
 	maxScore                  = 60000
@@ -42,8 +43,11 @@ type renameSrc struct {
 	// exists starts at one, which is what turns a later pairing into a copy.
 	used    int
 	deleted bool
-	spans   []span
-	size    int // -1 until read
+	// unmodified marks a source from the old tree that the commit left
+	// alone: one of opts.sources, which only a copy can come from.
+	unmodified bool
+	spans      []span
+	size       int // -1 until read
 }
 
 type renameDst struct {
@@ -79,7 +83,7 @@ func (r *repo) detectRenames(queue []*pair, opts renameOptions) ([]*pair, error)
 	}
 	if opts.copies {
 		for _, s := range opts.sources {
-			srcs = append(srcs, &renameSrc{side: s, used: 1, size: -1})
+			srcs = append(srcs, &renameSrc{side: s, used: 1, size: -1, unmodified: true})
 		}
 		// Sources are registered in path order whatever their origin.
 		sort.SliceStable(srcs, func(i, j int) bool { return srcs[i].side.path < srcs[j].side.path })
@@ -205,9 +209,12 @@ func (r *repo) detectRenames(queue []*pair, opts renameOptions) ([]*pair, error)
 	if len(unmatched) == 0 || len(live) == 0 {
 		return finishRenames(queue, srcs, dstOf), nil
 	}
-	if len(unmatched)*len(live) > defaultRenameLimit*defaultRenameLimit {
-		// Too many candidates: git gives up on inexact detection.
+	skipUnmodified := false
+	switch r.tooManyRenameCandidates(len(unmatched), live, srcs, opts.copies) {
+	case giveUp:
 		return finishRenames(queue, srcs, dstOf), nil
+	case dropUnmodified:
+		skipUnmodified = true
 	}
 
 	// The candidate matrix: the best four sources for each destination.
@@ -238,6 +245,9 @@ func (r *repo) detectRenames(queue []*pair, opts renameOptions) ([]*pair, error)
 			row[k].dst = -1
 		}
 		for _, si := range live {
+			if skipUnmodified && srcs[si].unmodified {
+				continue
+			}
 			score, err := r.similarity(srcs[si], dsts[di], defaultRenameScore)
 			if err != nil {
 				return nil, err
@@ -281,6 +291,42 @@ func (r *repo) detectRenames(queue []*pair, opts renameOptions) ([]*pair, error)
 		pass(true)
 	}
 	return finishRenames(queue, srcs, dstOf), nil
+}
+
+// The outcomes of tooManyRenameCandidates.
+const (
+	withinLimit    = iota
+	giveUp         // inexact detection is skipped
+	dropUnmodified // -C -C degraded to -C: unmodified sources are skipped
+)
+
+// tooManyRenameCandidates is diffcore-rename.c's too_many_rename_candidates,
+// against diff.renameLimit: the inexact search runs only while destinations
+// × sources stays within the limit's square. A copy search over the whole
+// old tree (--follow's find_copies_harder) that would bust the limit first
+// drops the sources the commit did not touch, and gives up only when that
+// is not enough.
+func (r *repo) tooManyRenameCandidates(dsts int, live []int, srcs []*renameSrc, copies bool) int {
+	limit := int64(r.renameLimit)
+	if limit <= 0 {
+		return withinLimit // unlimited
+	}
+	if int64(dsts)*int64(len(live)) <= limit*limit {
+		return withinLimit
+	}
+	if !copies {
+		return giveUp
+	}
+	limited := 0
+	for _, i := range live {
+		if !srcs[i].unmodified {
+			limited++
+		}
+	}
+	if int64(dsts)*int64(limited) <= limit*limit {
+		return dropUnmodified
+	}
+	return giveUp
 }
 
 // finishRenames builds the output queue: each paired destination becomes a

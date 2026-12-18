@@ -136,6 +136,9 @@ func (r *repo) log(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := r.configForDiff("log", req.diffFormat); err != nil {
+		return err
+	}
 	if req.limit == 0 {
 		return nil
 	}

@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — objgit honours diff.renameLimit and refuses other diff algorithms (vbx-6xk2)
+
+The rename limit comes from the repository's `diff.renameLimit`, with git's degrade for
+`--follow`'s copy search; under `diff.algorithm` other than Myers, `--numstat` is refused rather
+than answered with Myers counts. ADR-027's list of differences from git updated. See BUGS.md.
+
+---
+
 ## 2026-12-18 — Go's zero time is an absent date (vbx-fb7q)
 
 `Issue`, `Comment` and `Dependency` decode bv's `0001-01-01T00:00:00Z` as nil, and
