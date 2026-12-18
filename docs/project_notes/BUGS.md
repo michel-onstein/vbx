@@ -4,6 +4,15 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The generated docs site linked to pages it never rendered (vbx-4hmx)
+
+**Symptom:** nine links in `docs/html/` (`project_notes/BUGS.html`, `WORK_LOG.html`,
+`DECISIONS.html` x7) pointed at pages that do not exist. **Cause:** `build-docs.py` renders only
+`docs/*.md`, but `rewrite_links` turned every relative `.md` href into `.html`; `--check` compared
+bytes, so it passed. **Fix:** a link to a rendered page becomes `.html`; any other Markdown link
+stays Markdown, re-rooted with `../`. `--check` now fails on a relative href whose target is
+missing. **Regression test:** `scripts/test-build-docs.py`.
+
 ## 2026-12-18 — The graph export read PageRank before Phase 2 finished (vbx-h61l)
 
 **Symptom:** `parity-check.py` once saw no `pagerank` on the demo's `--robot-graph` on the vbx-cli

@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Docs site has no dead links (vbx-4hmx)
+
+`build-docs.py` now points links at unrendered Markdown (`../project_notes/X.md`) instead of a
+non-existent `.html`, and `--check` fails on any relative href whose target is missing. Site
+regenerated. Tests: `scripts/test-build-docs.py`.
+
 ## 2026-12-18 — Graph export waits for Phase 2 (vbx-h61l)
 
 The one-off parity miss (no `pagerank` on the demo's `--robot-graph`) was a race in the engine,
