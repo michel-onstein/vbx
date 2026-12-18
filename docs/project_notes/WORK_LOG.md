@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — workspace switch resets sprint, search and site state (vbx-thv)
+
+`open` clears the alert label filter, sprint data and selection, search results and site export on
+a switch, and the failed-open branch clears the reports it left. Sprints load on open and reload;
+loaders drop an answer for a workspace that has since changed. See BUGS.md.
+
+---
+
 ## 2026-12-18 — objgit converts encoded commits to UTF-8 (vbx-b5lq)
 
 Commits carrying an `encoding` header are re-encoded to UTF-8 for `%an`, `%ae`, `%s` and `%b`,
