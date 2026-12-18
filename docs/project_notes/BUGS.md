@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a deleted bead stayed in Spotlight, and windows clobbered each other (vbx-kbr)
+
+**Symptom:** a deleted or tombstoned bead stayed findable and did nothing when opened; one
+window switching workspace deleted the shared domain, including another window's items; the
+same id in two workspaces overwrote itself; every reload awaited a full re-index. **Cause:**
+`indexSearchableItems` upserts and never removes, one domain was shared by every window's own
+indexer, and items were keyed by bare bead id. **Fix:** see WORK_LOG.md, 2026-12-18 (vbx-kbr).
+**Regression tests:** `spotlightPlan`, `spotlightWorkspacesDoNotCollide`, `spotlightSelects`.
+
+---
+
 ## 2026-12-18 — the first CI run failed two checks that pass on a Mac (vbx-cbhs)
 
 **Symptom:** the first `verify.yml` run failed `beads` (125 of 215 records

@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Spotlight: a domain per workspace, vanished beads removed (vbx-kbr)
+
+`SpotlightIndexer` is one process-wide actor. Each workspace has its own domain, and an item's
+identifier is the workspace plus the bead id, so two workspaces holding one id no longer
+overwrite each other and one window switching workspace no longer clears another's items. A
+reload deletes the identifiers that vanished (`SpotlightIndexer.plan`); a domain not yet seen
+this run is cleared first. Indexing runs in a detached, chained task, off the load path. An
+activation for another workspace opens that workspace's window (`SpotlightRouter`) instead of
+switching the receiving one. Tests in `AutomationTests.swift`.
+
+---
+
 ## 2026-12-18 — the store caches its derived collections (vbx-x7b)
 
 `issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,

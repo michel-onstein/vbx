@@ -59,6 +59,7 @@ struct WorkspaceWindow: View {
     @Binding var path: String?
 
     @StateObject private var store = ProjectStore()
+    @Environment(\.openWindow) private var openWindow
     @State private var showingExportWizard = false
     @State private var showingReportExport = false
 
@@ -92,8 +93,19 @@ struct WorkspaceWindow: View {
                 Task { await store.open(url: url) }
             }
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                guard let info = activity.userInfo else { return }
-                _ = store.openSpotlightItem(info)
+                guard let info = activity.userInfo,
+                    let target = SpotlightIndexer.target(from: info)
+                else { return }
+                if store.openSpotlightItem(info) { return }
+                // Another workspace's bead: hand it to the window holding that
+                // workspace — `openWindow(value:)` focuses the existing one —
+                // rather than switching this window away from its own.
+                SpotlightRouter.pending = target
+                openWindow(value: workspaceRoot(of: target.workspace))
+                NotificationCenter.default.post(name: SpotlightRouter.didRequest, object: nil)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: SpotlightRouter.didRequest)) { _ in
+                store.claimPendingSpotlightItem()
             }
             .sheet(isPresented: $showingExportWizard) {
                 ExportWizard().environmentObject(store)
