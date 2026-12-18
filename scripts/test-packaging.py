@@ -1246,10 +1246,15 @@ def commit_bead(directory: Path, subject: str) -> None:
 
 
 def run_bump(directory: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    # A scratch repository has no PR for `gh` to read, so its lookup fails; under
+    # GITHUB_ACTIONS that now refuses the bump (vbx-kauk). These runs exercise
+    # the local default, so the variable is dropped — the CI refusal has its own
+    # test, with a stub `gh`.
+    env = {**os.environ, **GIT_ENV}
+    env.pop("GITHUB_ACTIONS", None)
     return subprocess.run(
         [str(directory / "scripts" / "version-bump.sh"), *args],
-        cwd=directory, capture_output=True, text=True,
-        env={**os.environ, **GIT_ENV})
+        cwd=directory, capture_output=True, text=True, env=env)
 
 
 def test_version_bump() -> None:
@@ -1284,6 +1289,32 @@ def test_version_bump() -> None:
               "no-labels" in result.stdout or "no-pr-reference" in result.stdout)
         check("a dry run creates no tag",
               subprocess.run(["git", "tag"], cwd=first, capture_output=True,
+                             text=True).stdout.strip() == "")
+
+        # A `gh` that fails is not a PR without labels (vbx-kauk): the default
+        # names the failure, and under GITHUB_ACTIONS nothing is tagged.
+        stub = Path(raw) / "stub"
+        stub.mkdir()
+        fake = stub / "gh"
+        fake.write_text("#!/bin/sh\necho 'HTTP 401' >&2\nexit 1\n")
+        fake.chmod(0o755)
+        failing = Path(raw) / "failing"
+        bump_repo(failing)
+        commit(failing, "Land a labelled change (#7)")
+        stub_env = {**os.environ, **GIT_ENV, "PATH": f"{stub}:{os.environ['PATH']}"}
+        stub_env.pop("GITHUB_ACTIONS", None)
+        local = subprocess.run([str(failing / "scripts" / "version-bump.sh"), "--dry-run"],
+                               cwd=failing, capture_output=True, text=True, env=stub_env)
+        check("a failing gh is reported as gh-failed, not no-labels",
+              "gh-failed" in local.stdout and "no-labels" not in local.stdout,
+              local.stdout.strip())
+        ci = subprocess.run([str(failing / "scripts" / "version-bump.sh")],
+                            cwd=failing, capture_output=True, text=True,
+                            env={**stub_env, "GITHUB_ACTIONS": "true"})
+        check("under GITHUB_ACTIONS a failed lookup fails the bump",
+              ci.returncode != 0 and "refusing to tag" in ci.stderr, ci.stderr.strip())
+        check("...and tags nothing",
+              subprocess.run(["git", "tag"], cwd=failing, capture_output=True,
                              text=True).stdout.strip() == "")
 
         again = Path(raw) / "again"

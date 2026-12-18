@@ -4,6 +4,66 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a failed gh label lookup was reported as an unlabelled PR (vbx-kauk)
+
+**Symptom:** `version-bump.sh` ran `gh pr view … || true`, so an expired token, rate limit or
+outage read as "no labels" and a `semver:minor` PR was tagged as a patch. **Fix:** gh's exit
+status is checked; a failure reports `gh-failed`, and under `GITHUB_ACTIONS` the bump fails
+rather than tag a guess. **Regression test:** `test-packaging.py`, "Version bump", with a
+failing `gh` stub on the PATH.
+
+---
+
+## 2026-12-18 — view-switcher tooltips shifted outside git (vbx-lo3)
+
+**Symptom:** in a workspace with no git repository every segment after the missing History one
+carried its neighbour's tooltip. **Cause:** tooltips were a static table over
+`ViewSurface.allCases`, applied by segment index to a picker iterating
+`store.availableSurfaces`. **Fix:** `ContentView.surfaceTooltips(for:)` is built from the
+picker's own list. **Regression test:** `tooltipsFollowThePickersList`.
+
+---
+
+## 2026-12-18 — a deleted bead stayed in Spotlight, and windows clobbered each other (vbx-kbr)
+
+**Symptom:** a deleted or tombstoned bead stayed findable and did nothing when opened; one
+window switching workspace deleted the shared domain, including another window's items; the
+same id in two workspaces overwrote itself; every reload awaited a full re-index. **Cause:**
+`indexSearchableItems` upserts and never removes, one domain was shared by every window's own
+indexer, and items were keyed by bare bead id. **Fix:** see WORK_LOG.md, 2026-12-18 (vbx-kbr).
+**Regression tests:** `spotlightPlan`, `spotlightWorkspacesDoNotCollide`, `spotlightSelects`.
+
+---
+
+## 2026-12-18 — CRLF bead prose read every line break as a blank line (vbx-h1mh)
+
+**Symptom:** a description with CRLF endings rendered each numbered-list item as
+"1.", never recognised a table, double-spaced fenced code and split soft-wrapped
+paragraphs. **Cause:** `components(separatedBy: .newlines)` splits `\r` and `\n`
+separately, so `"a\r\nb"` became `["a", "", "b"]`. **Fix:** the three sites share
+`MarkdownParser.splitLines`, which splits on `Character.isNewline` (Swift treats
+`\r\n` as one Character) and keeps empty lines. **Regression tests:**
+`crlfNumberedList`, `crlfTable`, `crlfFence` and `crlfParagraph` in
+`MarkdownTests.swift`.
+
+## 2026-12-18 — the graph kept drawing the old filter, and sat at the left edge (vbx-rjp)
+
+**Symptom:** switching from one label filter to another with the same number of
+beads left the graph drawing the first filter's nodes; a graph narrower than the
+pane sat at the left edge; a slow layout from an earlier search could land after
+a newer one. **Cause:** `GraphView.layoutKey` was counts plus filter text, so
+equal-sized sets were equal keys; `rebuild()` wrote its result without checking
+cancellation; and `centred` ran in `onAppear` while the layout was still empty,
+with nothing calling it afterwards. **Fix:** the key is `GraphLayoutKey`, a hash
+of the visible ids and edges; a cancelled rebuild returns before writing; the
+camera is centred through `GraphCamera.centred` when the first layout lands (or
+the pane is first measured) and on Reset view. **Regression test:**
+`Graph gestures` — "The layout key follows the visible ids and edges" and
+"Reset view centres through the camera". The cancellation guard is
+timing-dependent and has no test.
+
+---
+
 ## 2026-12-18 — the first CI run failed two checks that pass on a Mac (vbx-cbhs)
 
 **Symptom:** the first `verify.yml` run failed `beads` (125 of 215 records

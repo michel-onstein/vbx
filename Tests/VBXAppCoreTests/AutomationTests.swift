@@ -77,10 +77,13 @@ func urlOpensWorkspace() async throws {
 
 // MARK: - Spotlight
 
-@Test("A Spotlight activation resolves to its bead")
+@Test("A Spotlight activation resolves to its workspace and bead")
 func spotlightActivation() {
-    let userInfo: [AnyHashable: Any] = [CSSearchableItemActivityIdentifier: "vbx-3"]
-    #expect(SpotlightIndexer.beadID(from: userInfo) == "vbx-3")
+    let id = SpotlightIndexer.identifier(workspace: "/w/.beads/issues.jsonl", id: "vbx-3")
+    let userInfo: [AnyHashable: Any] = [CSSearchableItemActivityIdentifier: id]
+    let target = SpotlightIndexer.target(from: userInfo)
+    #expect(target?.workspace == "/w/.beads/issues.jsonl")
+    #expect(target?.id == "vbx-3")
 }
 
 @Test(
@@ -88,10 +91,31 @@ func spotlightActivation() {
     arguments: [
         [:] as [AnyHashable: Any],
         [CSSearchableItemActivityIdentifier: ""],
+        [CSSearchableItemActivityIdentifier: "vbx-3"],
         ["some-other-key": "vbx-3"],
     ])
 func spotlightActivationWithoutID(userInfo: [AnyHashable: Any]) {
-    #expect(SpotlightIndexer.beadID(from: userInfo) == nil)
+    #expect(SpotlightIndexer.target(from: userInfo) == nil)
+}
+
+@Test("The same bead id in two workspaces is two Spotlight items in two domains")
+func spotlightWorkspacesDoNotCollide() {
+    #expect(
+        SpotlightIndexer.identifier(workspace: "/a", id: "x-1")
+            != SpotlightIndexer.identifier(workspace: "/b", id: "x-1"))
+    #expect(SpotlightIndexer.domain(for: "/a") != SpotlightIndexer.domain(for: "/b"))
+    #expect(SpotlightIndexer.domain(for: "/a") == SpotlightIndexer.domain(for: "/a"))
+}
+
+@Test("A reload removes the ids that vanished, and clears a domain it has not seen")
+func spotlightPlan() {
+    // vbx-kbr: indexSearchableItems upserts, so a deleted bead stayed findable.
+    #expect(
+        SpotlightIndexer.plan(previous: ["a", "b", "c"], current: ["a", "c", "d"])
+            == .init(clearDomain: false, remove: ["b"]))
+    #expect(
+        SpotlightIndexer.plan(previous: nil, current: ["a"])
+            == .init(clearDomain: true, remove: []))
 }
 
 @MainActor
@@ -100,10 +124,17 @@ func spotlightSelects() async {
     let store = ProjectStore()
     await store.open(path: fixturePath)
 
-    #expect(store.openSpotlightItem([CSSearchableItemActivityIdentifier: "vbx-3"]))
+    let source = store.info?.source ?? ""
+    func activation(_ workspace: String, _ id: String) -> [AnyHashable: Any] {
+        [CSSearchableItemActivityIdentifier: SpotlightIndexer.identifier(workspace: workspace, id: id)]
+    }
+    #expect(store.openSpotlightItem(activation(source, "vbx-3")))
     #expect(store.focusedID == "vbx-3")
     // An id the workspace does not hold leaves the selection alone.
-    #expect(!store.openSpotlightItem([CSSearchableItemActivityIdentifier: "ghost-1"]))
+    #expect(!store.openSpotlightItem(activation(source, "ghost-1")))
+    #expect(store.focusedID == "vbx-3")
+    // Another workspace's bead is not this window's to open.
+    #expect(!store.openSpotlightItem(activation("/elsewhere", "vbx-1")))
     #expect(store.focusedID == "vbx-3")
 
     await store.close()

@@ -45,7 +45,7 @@ public enum MarkdownParser {
             paragraph.removeAll()
         }
 
-        let lines = source.components(separatedBy: .newlines)
+        let lines = splitLines(source)
         var index = 0
 
         while index < lines.count {
@@ -321,13 +321,21 @@ public enum MarkdownParser {
     /// `data_hash` and `issue_id`, so single underscores are *not* treated as
     /// emphasis — mangling a field name is worse than leaving one italic
     /// unrendered. Only unambiguous constructs count.
+    /// Splits on line breaks, keeping empty lines. `Character.isNewline`
+    /// treats `\r\n` as one Character, so CRLF text is one break, not two
+    /// (`components(separatedBy: .newlines)` splits `\r` and `\n` apart and
+    /// reads every CRLF as a blank line).
+    static func splitLines(_ source: String) -> [String] {
+        source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+    }
+
     public static func looksLikeMarkdown(_ source: String) -> Bool {
         guard !source.isEmpty else { return false }
 
         if source.contains("```") { return true }
         if source.contains("`") { return true }
 
-        for rawLine in source.components(separatedBy: .newlines) {
+        for rawLine in splitLines(source) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if parseHeading(line) != nil { return true }
             if bulletItem(line) != nil { return true }
@@ -341,7 +349,7 @@ public enum MarkdownParser {
 
         // A pipe only signals a table when a delimiter row follows it, so
         // prose containing a stray pipe stays plain text.
-        let lines = source.components(separatedBy: .newlines)
+        let lines = splitLines(source)
         for index in lines.indices.dropLast() where lines[index].contains("|") {
             if tableHead(header: lines[index], delimiter: lines[index + 1]) != nil { return true }
         }
