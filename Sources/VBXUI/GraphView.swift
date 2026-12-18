@@ -124,6 +124,9 @@ struct GraphView: View {
     @State private var camera = GraphCamera()
     @State private var hovered: String?
     @State private var isLaidOut = false
+    /// Set until a non-empty layout has been centred in a measured pane, so the
+    /// camera is centred whichever of the two (layout, pane) arrives last.
+    @State private var needsCentring = true
 
     // Both continuous gestures are applied as increments — the change since the
     // last event — rather than recomputed from a camera captured at the start.
@@ -200,12 +203,15 @@ struct GraphView: View {
                     }
                     .onAppear {
                         paneSize = geo.size
-                        camera = camera.centred(content: layout.size, in: geo.size)
+                        centreIfNeeded()
                     }
                     // The buttons sit outside this reader and zoom about the
                     // middle of the pane, so the size has to be carried out to
                     // them.
-                    .onChange(of: geo.size) { _, size in paneSize = size }
+                    .onChange(of: geo.size) { _, size in
+                        paneSize = size
+                        centreIfNeeded()
+                    }
             }
 
             controls
@@ -225,9 +231,11 @@ struct GraphView: View {
         }
     }
 
-    /// Recompute only when the visible set or edges actually change.
-    private var layoutKey: String {
-        "\(store.visibleIssues.count)-\(store.edges.count)-\(store.query.filter.rawValue)-\(store.query.searchText)"
+    /// Recompute only when the visible set or edges actually change — keyed on
+    /// the ids and edges themselves, so two filters of equal size do not look
+    /// alike.
+    private var layoutKey: Int {
+        GraphLayoutKey.make(ids: store.visibleIssues.map(\.id), edges: store.edges)
     }
 
     private func rebuild() async {
@@ -238,8 +246,20 @@ struct GraphView: View {
         let result = await Task.detached(priority: .userInitiated) {
             GraphLayoutEngine.layout(nodes: ids, edges: edges)
         }.value
+        // A superseded `.task(id:)` is cancelled, but the detached work still
+        // finishes; its result must not overwrite the newer layout.
+        guard !Task.isCancelled else { return }
         layout = result
         isLaidOut = true
+        centreIfNeeded()
+    }
+
+    /// Centres the camera once, when a non-empty layout and a measured pane
+    /// are both there.
+    private func centreIfNeeded() {
+        guard needsCentring, layout.size.width > 0, paneSize.width > 0 else { return }
+        camera = camera.centred(content: layout.size, in: paneSize)
+        needsCentring = false
     }
 
     /// Where a pinch is happening, in the canvas's own coordinates.
@@ -273,7 +293,7 @@ struct GraphView: View {
                     Image(systemName: "plus.magnifyingglass")
                 }
                 .help("Zoom in — or pinch on a trackpad")
-                Button { camera = GraphCamera() } label: {
+                Button { camera = GraphCamera().centred(content: layout.size, in: paneSize) } label: {
                     Image(systemName: "arrow.counterclockwise")
                 }
                 .help("Reset view")
@@ -329,5 +349,17 @@ struct GraphLegend: View {
             Circle().fill(color).frame(width: 9, height: 9)
             Text(label).font(.caption2)
         }
+    }
+}
+
+/// The identity of what a graph layout was computed from: the visible ids and
+/// the edges, in order. A count would call "label A, 5 beads" and "label B,
+/// 5 beads" the same graph.
+enum GraphLayoutKey {
+    static func make(ids: [String], edges: [GraphEdge]) -> Int {
+        var hasher = Hasher()
+        hasher.combine(ids)
+        hasher.combine(edges)
+        return hasher.finalize()
     }
 }

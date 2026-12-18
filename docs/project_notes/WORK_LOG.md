@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — graph layout keyed on the visible set, centred on landing (vbx-rjp)
+
+`GraphView` rebuilds on a hash of the visible ids and edges (`GraphLayoutKey`)
+instead of counts, drops a cancelled rebuild's result, and centres the camera
+through `GraphCamera` when a layout first lands and on Reset view. See BUGS.md.
+
 ## 2026-12-18 — the store caches its derived collections (vbx-x7b)
 
 `issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,
