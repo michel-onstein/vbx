@@ -12,6 +12,20 @@ the uncommitted mark, the edit refusal, the title accessories and a
 `drawnContext` carrying the store-side inputs), not a joined string of five
 fields. Tests: `RowFingerprintTests`, one case per input.
 
+## 2026-12-18 — ignore bv's state under every fixture (vbx-akjv)
+
+`.gitignore` now ignores `**/.bv/semantic/` and `**/.bv/baseline.json`, so the
+gate leaves `git status` clean; `Fixture.copy` already drops the same two paths.
+Test: `FixtureStateIgnoreTests` in `scripts/test-hooks.py`.
+
+## 2026-12-18 — terminal keys scoped to their own window (vbx-8xw)
+
+`TerminalKeyCatcher`'s coordinator now keeps its view and handles a key only
+when `event.window` is the view's window (`TerminalKeyCatcher.owns`), as
+`GraphScrollCatcher` already did. Before, with two workspaces open, another
+window's monitor could apply `j`, `b` or `o` to its own store and swallow the
+key. Regression test: `TerminalKeyWindowTests`.
+
 ## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
 
 `IssueQuery.fuzzyScore` matches the description by substring only; the doc

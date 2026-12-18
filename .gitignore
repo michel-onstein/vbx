@@ -30,8 +30,13 @@ __pycache__/
 # a saved baseline, drift configuration. The index is a rebuildable cache and
 # the baseline is a local reference point, so neither belongs in the repository
 # — but `.bv/recipes.yaml` is shared configuration and is deliberately kept.
-.bv/semantic/
-.bv/baseline.json
+# Written at the root of a workspace *and* in each fixture's, so the patterns
+# are `**/`-prefixed: a slash anywhere but the end anchors a gitignore pattern
+# to this directory, which is how `Fixtures/search/.bv/semantic` stayed
+# untracked-but-committable and blocked removing a worktree (vbx-akjv).
+# `Fixtures/dropped-workspace/.bv/workspace.yaml` is tracked and unaffected.
+**/.bv/semantic/
+**/.bv/baseline.json
 
 # Signing configuration. Every value in it identifies an Apple developer
 # account — the Team ID, the certificate names that embed it, the notary

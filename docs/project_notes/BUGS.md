@@ -15,6 +15,16 @@ inputs (`drawnContext`). **Prevention:** a new `IssueRow` field is fingerprinted
 automatically; a store-side input goes in `DrawnContext`. **Regression test:**
 `RowFingerprintTests`.
 
+## 2026-12-18 — bv's fixture index was untracked-but-committable (vbx-akjv)
+
+**Symptom:** a full gate left `Fixtures/search/.bv/` and `Fixtures/dropped/.bv/`
+untracked, so a worktree could not be removed without `--force`. **Cause:**
+`.bv/semantic/` and `.bv/baseline.json` contain a slash, which anchors a
+gitignore pattern to the root, so only the root `.bv` was covered.
+**Fix:** `**/`-prefixed patterns; they match the state `Fixture.copy` drops, and
+the tracked `Fixtures/dropped-workspace/.bv/workspace.yaml` stays visible.
+**Regression test:** `FixtureStateIgnoreTests` in `scripts/test-hooks.py`.
+
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was
