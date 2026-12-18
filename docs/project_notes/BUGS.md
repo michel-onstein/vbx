@@ -4,6 +4,21 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — History failed on a beads.db-only workspace (vbx-tgb)
+
+**Symptom:** `--robot-history` and the other history commands reported "finding
+beads file" on a workspace holding only a `beads.db`, where bv 0.26 walks it;
+`--as-of` on those commands silently answered for the present.
+
+**Cause:** `historyPlace` required a JSONL in the working tree, and
+vbx-cli mapped `--as-of` only to the revision `--robot-snapshot` and
+`--robot-diff` read.
+
+**Fix:** bv 0.26's fallback to `metadata.json`'s `jsonl_export` or
+`issues.jsonl`; `--as-of` is refused for the history commands. Locked in by
+`TestHistoryWalksABeadsDBOnlyWorkspace` and the `history (beads.db only)`
+parity fixture.
+
 ## 2026-12-18 — The Title column never drew its badges (vbx-l1j)
 
 **Symptom:** comparing against an earlier revision, the banner said "3

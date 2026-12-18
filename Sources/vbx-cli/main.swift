@@ -208,6 +208,15 @@ func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> Str
     return nil
 }
 
+/// The commands that read git history through the correlator. bv 0.26 passes
+/// `--as-of` to each as the revision it walks from; vbx-cli does not, and
+/// refuses the flag rather than answer for the present.
+let correlationCommands: Set<String> = [
+    "robot-history", "robot-causality", "robot-related", "robot-impact-network",
+    "robot-orphans", "robot-file-beads", "robot-file-hotspots", "robot-file-relations",
+    "robot-impact",
+]
+
 let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
@@ -896,6 +905,14 @@ func parseArguments() throws -> Options {
             // not, and silently exporting the present would be wrong.
             throw UsageError(message: "--as-of is not supported with an export")
         }
+    }
+    if options.revision != nil, let command = options.command,
+        correlationCommands.contains(command)
+    {
+        // bv 0.26 walks the history from the revision and loads the beads as
+        // they were there. vbx-cli's correlator walks from HEAD, so answering
+        // would describe the present as if it were that revision (vbx-tgb).
+        throw UsageError(message: "--as-of is not supported with --\(command)")
     }
     // Checked only beside a query, as bv checks it: without --search the flag
     // means nothing, and bv ignores it rather than failing.

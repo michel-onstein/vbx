@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Correlation follows bv 0.26 (vbx-tgb)
+
+`historyPlace` now falls back as bv 0.26's `resolveCorrelationBeadsPath` does:
+with no JSONL in the working tree but a `beads.db` or `metadata.json`, the
+history walks `jsonl_export` or `issues.jsonl`, as git recorded it. The
+parity harness gained `history (beads.db only)`, run against bv 0.26.0 over
+every history command. `--as-of` is not ported to the correlator: vbx-cli
+refuses it with the nine history commands (as it does with an export) instead
+of answering for the present. Porting it needs the historical source
+authority and objgit's revision-bearing `log` shapes, proven against git.
+
 ## 2026-12-18 — The title column draws its badges again (vbx-l1j)
 
 `EditableCell` now carries a leading and a trailing accessory either side of
