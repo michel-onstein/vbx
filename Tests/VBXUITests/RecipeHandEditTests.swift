@@ -88,6 +88,14 @@ struct RecipeHandEditTests {
         await store.applyRecipe(named: "actionable")
         let target = try #require(store.recipeIDs?.first)
         let surface = store.surface
+        // The bead watch is live in a test store, so without this the close
+        // fires a reload of its own. That one takes the engine's "changed"
+        // and the explicit reload below then finds nothing new and returns
+        // at the hash gate — before the watch's reload has re-applied the
+        // recipe — so the assertions raced it and flaked under a full
+        // parallel run. With the watch stopped, the reload below is the only
+        // one, and it is the hash-gated path a real `br` edit takes.
+        store.stopWatching()
 
         _ = try await BeadWriter.run([br, "close", target], in: directory.path)
         await store.reload()
