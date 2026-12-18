@@ -27,6 +27,9 @@ struct IssueListView: View {
     @AppStorage("issueListLayout")
     private var layout = BeadTableLayout()
 
+    /// The table `BeadTable` makes, handed to the hidden-column markers.
+    @State private var tableReference = TableReference()
+
     /// Every column, declared once.
     ///
     /// Previously a column was declared three times — the `TableColumn`, its
@@ -171,6 +174,7 @@ struct IssueListView: View {
         BeadTable(
             rows: rows,
             specs: Self.specs,
+            tableReference: tableReference,
             selection: $store.selection,
             sort: $store.query.sort,
             layout: $layout,
@@ -206,8 +210,8 @@ struct IssueListView: View {
         // double-click. Drawn over the table because a styled divider is not
         // something a table gives you — see HiddenColumnMarkers.
         .overlay {
-            HiddenColumnMarkers(layout: layout) { titles in
-                unhide(titled: titles)
+            HiddenColumnMarkers(layout: layout, table: tableReference) { ids in
+                unhide(ids)
             }
         }
         // Hiding the column being sorted by would otherwise leave the list in
@@ -238,12 +242,9 @@ struct IssueListView: View {
     }
 
     /// Brings back the run of columns behind one marker.
-    private func unhide(titled titles: [String]) {
+    private func unhide(_ ids: [String]) {
         var updated = layout
-        for title in titles {
-            guard let spec = Self.specs.first(where: { $0.title == title }) else { continue }
-            updated.hidden.remove(spec.id)
-        }
+        for id in ids { updated.hidden.remove(id) }
         layout = updated
     }
 
