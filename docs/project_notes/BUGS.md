@@ -31,6 +31,10 @@ starves the main actor. CI now passes `--no-parallel` through
 `VBX_SWIFT_TEST_FLAGS`, which `verify.sh` hands to `swift test`. And the
 runner's first `brew style` installs its gems, so the cask lint read the
 install log instead of the verdict; the job installs them first.
+The verdict was still missed after that: on the runner Homebrew colours "no
+offenses" even into a pipe, so `no offenses detected` never matched. The test
+strips ANSI escapes before matching, and fails as it did on CI under
+`HOMEBREW_COLOR=1` without that.
 
 ---
 

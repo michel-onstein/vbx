@@ -2062,11 +2062,14 @@ def test_cask_lint() -> None:
         return
     result = subprocess.run([str(RELEASE), "--lint-cask"],
                             capture_output=True, text=True, cwd=ROOT)
+    # The verdict is read without colour: on CI, Homebrew colours "no offenses"
+    # even into a pipe, and the escape codes split the phrase (vbx-cbhs).
+    stdout = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
     # The detail is brew style's own output, not the tail of the run: the tail is
     # release.sh's closing advice, which said nothing about why CI's lint failed.
-    said = result.stdout.split("==> brew style", 1)[-1].split("\nLinted ", 1)[0]
+    said = stdout.split("==> brew style", 1)[-1].split("\nLinted ", 1)[0]
     check("the cask passes brew style",
-          result.returncode == 0 and "no offenses detected" in result.stdout,
+          result.returncode == 0 and "no offenses detected" in stdout,
           f"exit {result.returncode}: {said.strip()[-600:]} {result.stderr.strip()[-600:]}")
 
 
