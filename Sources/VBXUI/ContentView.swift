@@ -91,8 +91,15 @@ public struct ContentView: View {
     /// `displayName`. The shortcut rides along because the enum already carries
     /// it, and naming it teaches the key at the moment someone is reaching for
     /// the mouse instead.
-    static let surfaceTooltips: [String] = ViewSurface.allCases.map { surface in
-        "\(surface.displayName) (⌘\(surface.keyEquivalent.character))"
+    ///
+    /// Takes the list the picker iterates (`store.availableSurfaces`), not
+    /// `allCases`: tooltips are applied by segment index, so a surface the
+    /// picker drops (History outside git) would shift every later tooltip onto
+    /// its neighbour.
+    static func surfaceTooltips(for surfaces: [ViewSurface]) -> [String] {
+        surfaces.map { surface in
+            "\(surface.displayName) (⌘\(surface.keyEquivalent.character))"
+        }
     }
 
     @ToolbarContentBuilder
@@ -133,7 +140,7 @@ public struct ContentView: View {
             // picker does not reach the segments — see ``SegmentTooltips`` —
             // and with `.iconOnly` the glyph is otherwise the only clue what a
             // segment does.
-            .background { SegmentTooltips(tooltips: Self.surfaceTooltips) }
+            .background { SegmentTooltips(tooltips: Self.surfaceTooltips(for: store.availableSurfaces)) }
         }
 
         // Drives `query`, which only `visibleIssues` reads, so on a surface

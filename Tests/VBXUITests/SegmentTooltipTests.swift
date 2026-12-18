@@ -17,7 +17,7 @@ struct SegmentTooltipTests {
 
     @Test("Every view has a distinct tooltip naming it")
     func tooltipsAreDistinctAndNameTheView() {
-        let tooltips = ContentView.surfaceTooltips
+        let tooltips = ContentView.surfaceTooltips(for: ViewSurface.allCases)
 
         #expect(tooltips.count == ViewSurface.allCases.count)
         #expect(Set(tooltips).count == tooltips.count, "two segments share a tooltip")
@@ -43,11 +43,32 @@ struct SegmentTooltipTests {
         let control = NSSegmentedControl()
         control.segmentCount = ViewSurface.allCases.count
 
-        SegmentTooltipView.apply(ContentView.surfaceTooltips, to: control)
+        let tooltips = ContentView.surfaceTooltips(for: ViewSurface.allCases)
+        SegmentTooltipView.apply(tooltips, to: control)
 
         for index in 0..<control.segmentCount {
             #expect(
-                control.toolTip(forSegment: index) == ContentView.surfaceTooltips[index],
+                control.toolTip(forSegment: index) == tooltips[index],
+                "segment \(index) carries \(control.toolTip(forSegment: index) ?? "nil")")
+        }
+    }
+
+    @Test("A picker without History keeps each tooltip on its own segment")
+    func tooltipsFollowThePickersList() {
+        // Regression (vbx-lo3): outside git the picker drops History, but the
+        // tooltips were built from allCases and applied by index, so every
+        // segment after History carried its neighbour's tooltip.
+        let surfaces = ViewSurface.allCases.filter { $0 != .history }
+        #expect(surfaces.count == ViewSurface.allCases.count - 1)
+        let tooltips = ContentView.surfaceTooltips(for: surfaces)
+
+        let control = NSSegmentedControl()
+        control.segmentCount = surfaces.count
+        SegmentTooltipView.apply(tooltips, to: control)
+
+        for (index, surface) in surfaces.enumerated() {
+            #expect(
+                control.toolTip(forSegment: index)?.hasPrefix(surface.displayName) == true,
                 "segment \(index) carries \(control.toolTip(forSegment: index) ?? "nil")")
         }
     }

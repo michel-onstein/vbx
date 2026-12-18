@@ -522,7 +522,7 @@ public final class ProjectStore: ObservableObject {
     /// running, and nothing observable from outside says so otherwise.
     var isWatchingGit: Bool { gitWatcher.isWatching }
     private let notifier = AlertNotifier()
-    private let spotlight = SpotlightIndexer()
+    private var spotlightTask: Task<Void, Never>?
     private var triageNeedsRefresh = false
     /// Unblocks lists already reported by the plan and triage, so the inspector
     /// can show the count immediately instead of flashing 0 while an async
@@ -645,16 +645,39 @@ public final class ProjectStore: ObservableObject {
     }
 
     /// Handles a Spotlight activation.
+    ///
+    /// Only for a bead of *this* window's workspace: an activation names its
+    /// workspace, and the app routes one for another to the window holding it
+    /// (``SpotlightRouter``).
     @discardableResult
     public func openSpotlightItem(_ userInfo: [AnyHashable: Any]) -> Bool {
-        guard let id = SpotlightIndexer.beadID(from: userInfo) else { return false }
-        return select(id: id)
+        guard let target = SpotlightIndexer.target(from: userInfo),
+            target.workspace == info?.source
+        else { return false }
+        return select(id: target.id)
     }
 
-    /// Publishes the loaded beads to Spotlight.
-    public func updateSpotlightIndex() async {
+    /// Selects the bead of a pending Spotlight activation if it is for this
+    /// workspace, and clears it. Returns whether it did.
+    @discardableResult
+    public func claimPendingSpotlightItem() -> Bool {
+        guard let target = SpotlightRouter.pending, target.workspace == info?.source
+        else { return false }
+        SpotlightRouter.pending = nil
+        return select(id: target.id)
+    }
+
+    /// Publishes the loaded beads to Spotlight, off the load path: the reload
+    /// does not wait for the index, only for its own place in the queue.
+    public func updateSpotlightIndex() {
         guard let info else { return }
-        await spotlight.index(issues, workspace: info.source)
+        let issues = issues
+        let source = info.source
+        let previous = spotlightTask
+        spotlightTask = Task.detached(priority: .utility) {
+            await previous?.value
+            await SpotlightIndexer.shared.index(issues, workspace: source)
+        }
     }
 
     /// Selects `id` alone, if the workspace holds it. Returns whether it did.
@@ -1276,8 +1299,9 @@ public final class ProjectStore: ObservableObject {
         labelAttention = await fetch(.labelAttention) { try await engine.labelAttention() } ?? .empty
         repos = await fetch(.repos) { try await engine.repos() } ?? .empty
         // Spotlight is refreshed on every load so a deleted bead stops being
-        // findable; the indexer replaces rather than merges for that reason.
-        await updateSpotlightIndex()
+        // findable; the indexer removes what vanished, in the background.
+        updateSpotlightIndex()
+        claimPendingSpotlightItem()
         // Alerts are cheap once the analysis exists, and they are the one
         // thing a user wants to see without asking.
         await refreshAlerts()

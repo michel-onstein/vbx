@@ -135,8 +135,14 @@ pr_level() {
     echo "patch gh-absent"
     return
   fi
-  labels="$(gh pr view "$number" --json labels \
-    --jq '.labels[].name' 2>/dev/null || true)"
+  # The exit status is what tells a failed lookup (expired token, rate limit,
+  # outage, wrong repository) from a PR that really carries no labels; folding
+  # both into empty output cut a semver:minor PR as a patch (vbx-kauk).
+  if ! labels="$(gh pr view "$number" --json labels \
+    --jq '.labels[].name' 2>/dev/null)"; then
+    echo "patch gh-failed"
+    return
+  fi
   if [[ -z "$labels" ]]; then
     echo "patch no-labels"
     return
@@ -187,6 +193,12 @@ for entry in "${COMMITS[@]}"; do
     read -r level why <<<"$(pr_level "$number")"
   fi
   say "  $level  ($why)  $subject"
+  # pr_level runs in a subshell, so it can only report; the decision to stop is
+  # made here. In CI a failed lookup must not tag a guess; locally (a fork, no
+  # network) the patch default stands, with the reason named above.
+  if [[ "$why" == gh-failed && -n "${GITHUB_ACTIONS:-}" ]]; then
+    fail "could not read the labels of PR #$number from gh; refusing to tag a guess"
+  fi
   CHANGES+=("Change: $level: $subject")
   if [[ "$(rank "$level")" -gt "$(rank "$LEVEL")" ]]; then LEVEL="$level"; fi
 done
