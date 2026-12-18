@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a user name in origin leaked into release-notes PR links (vbx-b90a)
+
+**Symptom:** on a credential-pinned clone (`https://<user>@github.com/…`),
+`release-notes.py --check` and test-packaging's RELEASES.md check failed
+although the committed file was right: `<user>@` was written into every PR link.
+
+**Fix:** `normalise_remote` drops userinfo and `.git`, and maps ssh forms to
+https. **Regression test:** test-packaging.py feeds seven URL shapes and asserts
+identical links.
+
+---
+
 ## 2026-12-18 — a fetched tag made release-notes --check fail on a branch (vbx-kgpj)
 
 **Symptom:** after `git fetch` brought the tag of another PR's merge,

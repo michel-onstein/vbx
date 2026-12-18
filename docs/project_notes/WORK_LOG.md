@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — release-notes.py normalises the origin URL (vbx-b90a)
+
+`repo_url()` now goes through `normalise_remote`, which strips a user name and
+`.git` and maps ssh forms to https, so `--check` passes on credential-pinned
+clones. Test in `scripts/test-packaging.py`.
+
+---
+
 ## 2026-12-18 — release-notes.py reads only tags merged into HEAD (vbx-kgpj)
 
 `releases()` lists `refs/tags/<semver>` with one

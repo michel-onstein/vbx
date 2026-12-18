@@ -83,8 +83,22 @@ def repo_url() -> str:
         remote = git("remote", "get-url", "origin").strip()
     except subprocess.CalledProcessError:
         return ""
-    remote = re.sub(r"^git@github\.com:", "https://github.com/", remote)
-    return re.sub(r"\.git$", "", remote)
+    return normalise_remote(remote)
+
+
+def normalise_remote(remote: str) -> str:
+    """An origin URL as the https form with no user name and no `.git`.
+
+    A credential-pinned clone has `https://<user>@github.com/…`, and the user
+    name would otherwise land in every PR link, so the same history rendered
+    differently on that machine (vbx-b90a). The ssh forms map to https.
+    """
+    remote = remote.strip()
+    ssh = re.match(r"^(?:ssh://)?[^@/]+@([^:/]+)[:/](.+)$", remote)
+    if ssh and not remote.startswith(("http://", "https://")):
+        remote = f"https://{ssh.group(1)}/{ssh.group(2)}"
+    remote = re.sub(r"^(https?://)[^/@]*@", r"\1", remote)
+    return re.sub(r"\.git$", "", remote).rstrip("/")
 
 
 def releases() -> list[tuple[str, str, list[tuple[str, str]]]]:

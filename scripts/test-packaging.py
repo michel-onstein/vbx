@@ -1773,6 +1773,24 @@ def test_release_notes() -> None:
         check("a hand-edited file is caught", result.returncode != 0)
         check("...and says how to fix it", "release-notes.py" in result.stderr)
 
+    # Regression (vbx-b90a): a credential-pinned origin carries a user name,
+    # which leaked into every PR link and failed --check on that machine.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("release_notes", NOTES)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    want = "https://github.com/acme/widget"
+    for shape in ("https://github.com/acme/widget",
+                  "https://github.com/acme/widget.git",
+                  "https://someone@github.com/acme/widget",
+                  "https://someone@github.com/acme/widget.git",
+                  "https://user:token@github.com/acme/widget.git",
+                  "git@github.com:acme/widget.git",
+                  "ssh://git@github.com/acme/widget.git"):
+        check(f"origin {shape} links as {want}",
+              module.normalise_remote(shape) == want,
+              module.normalise_remote(shape))
+
     # Regression (vbx-kgpj): CI tags nearly every merge, and a fetch brings the
     # tag of a PR this branch does not contain. Listing every tag made --check
     # demand a regeneration the branch must not commit.
