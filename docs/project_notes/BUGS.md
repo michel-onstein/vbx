@@ -16,6 +16,24 @@ identical links.
 
 ---
 
+## 2026-12-18 — br ran on the main thread and could deadlock or hang forever (vbx-b11)
+
+**Symptom:** the app froze for the life of every `br` call — up to about 34 s
+on one edit in the br 0.7.4 recovery case, and N back-to-back spawns for a
+priority change over N beads. A `br` hung on a lock froze it with no way out.
+
+**Cause:** `BeadWriter.run` sat in a `@MainActor` class with no suspension
+point: it read stdout to EOF, then stderr, then `waitUntilExit()`. A child
+filling the stderr pipe (about 64 KB) while stdout was open deadlocked both
+processes, and nothing bounded the wait.
+
+**Fix:** the runner is `nonisolated`, drains both pipes concurrently, waits
+through `terminationHandler`, terminates (then kills) a child after 60 s with
+`WriteError.timedOut`, and stops it when the calling task is cancelled.
+
+**Regression tests:** `BeadWriterTests` — `runnerDrainsBothPipes` (300 KB on
+stderr), `runnerTimesOutAHungChild`, `runnerStopsOnCancellation`.
+
 ## 2026-12-18 — a fetched tag made release-notes --check fail on a branch (vbx-kgpj)
 
 **Symptom:** after `git fetch` brought the tag of another PR's merge,

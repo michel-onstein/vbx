@@ -13,6 +13,14 @@ clones. Test in `scripts/test-packaging.py`.
 
 ---
 
+## 2026-12-18 — br runs off the main actor, with both pipes drained and a timeout (vbx-b11)
+
+`BeadWriter.run` is `nonisolated`: it drains stdout and stderr concurrently,
+waits through `terminationHandler`, and terminates a child after 60 s with a
+`WriteError.timedOut` the user sees; cancelling the task stops the child too.
+Three tests cover a child writing 300 KB to stderr, one that never exits, and
+cancellation. The unrelated Keychain round-trip test fails in this sandbox.
+
 ## 2026-12-18 — release-notes.py reads only tags merged into HEAD (vbx-kgpj)
 
 `releases()` lists `refs/tags/<semver>` with one
