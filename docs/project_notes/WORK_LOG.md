@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — objgit show and log share one TREESAME rule (vbx-jidq)
+
+`repo.hiddenByPaths` decides when a merge prints nothing under a pathspec; `log` and `showDiff`
+both call it, so `show` no longer prints a first-parent diff git would suppress. Differential
+test `TestShowOfAMergeTreesameUnderAPathspecMatchesGit` runs the merge shape against real git.
+
+---
+
 ## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
 
 `Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is

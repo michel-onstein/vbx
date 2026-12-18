@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — objgit's show printed a TREESAME merge under a pathspec (vbx-jidq)
+
+**Symptom:** `show --numstat --format= <merge> -- . ':(exclude,glob)vendor/**'` printed the
+first-parent diff where git prints nothing, for a merge that matches its second parent on the
+pathspec. **Cause:** the TREESAME rule lived only in `log`; `showDiff` never asked it. Latent: no
+caller reached it. **Fix:** `hiddenByPaths` is the one rule, used by `log --no-walk` and `show`.
+**Regression test:** `TestShowOfAMergeTreesameUnderAPathspecMatchesGit`.
+
+---
+
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 
 **Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach
