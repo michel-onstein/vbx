@@ -7,6 +7,18 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.13 — 2026-12-18
+
+### Fixes
+
+- fix(alerts): build menus, empty state and notifications from the unfiltered report (vbx-6g9)
+- fix(history): honour diff.renameLimit and refuse --numstat under other diff algorithms (vbx-6xk2)
+- fix(docs): the generated docs site no longer links to pages it never renders (vbx-4hmx)
+- fix(settings): keep the Settings toggles across launches and windows (vbx-nmm)
+- fix(engine): the graph export waits for Phase 2 so every node carries its PageRank (vbx-h61l)
+- fix(sprint): drop the ahead/behind stat the engine does not supply (vbx-kpri)
+- fix(workspace): follow a relative gitdir pointer so the git watch installs (vbx-avq)
+
 ## 0.32.12 — 2026-12-18
 
 ### Fixes
