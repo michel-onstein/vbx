@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Parity case: search matches a bead's external_ref (vbx-7phe)
+
+`scripts/parity-check.py` compares `--robot-search gh-4242` and `4242` (text) and `gh-4242` (hybrid)
+on `Fixtures/readiness`, where `rdy-1` is the only bead carrying that `external_ref` and the token is in
+no title, description or label, so the hit comes from the external reference alone (bv 0.26 indexes it).
+No fixture change, so no `ReadinessFixtureTests` count moved. Matches bv v0.26.0.
+
 ## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
 
 `vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
