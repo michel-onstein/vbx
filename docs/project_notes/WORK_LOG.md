@@ -5,6 +5,65 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
+
+The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the
+engine's new `head_revisions` call — every `HEAD` the marks and the history walk
+depend on, resolved, nothing else read — and returns when the list equals the one
+the last refresh was built for. An index rewrite, fetch, gc or a commit in another
+worktree no longer re-decodes every bead at `HEAD` nor re-walks the history. Tests:
+`GitEventHeadTests` (Swift), `TestHeadRevisions*` (Go).
+
+## 2026-12-18 — six vbx-cli numeric flags refuse a bad value, with bv's exit 1 (vbx-c7ga)
+
+`--forecast-agents`, `--agents`, `--min-confidence`, `--suggest-confidence`,
+`--robot-max-results` and `--robot-min-confidence` go through `intValue` and its
+new `doubleValue` twin. Both now exit **1** with cobra's own line with no "Error:"
+label (`UsageError.bare`) — bv 0.26.0's status, read by running it, not the 2
+the file header had assumed; so `--graph-depth` and the other `intValue` flags
+change from 2 to 1 as well. `parity-check.py` compares one refused value per
+flag.
+
+## 2026-12-18 — build-engine.sh skips an unchanged engine (vbx-c3x9)
+
+`build-engine.sh` keys the archive on a digest of every file under
+`Engine/bridge`, `go version`, the slice set, the deployment target and the
+linker flag (`Engine/build/libvbxgo.stamp`). With the stamp, archive and header
+all present and matching it neither relinks nor touches `BeadsEngine.swift`, so
+`swift test` no longer recompiles `VBXEngine` on a docs-only change. The ABI and
+deployment-target assertions and the `--check` smoke test still run every time.
+`test-packaging.py` covers no change/no touch, a source change, the universal
+switch and a missing header.
+
+## 2026-12-18 — objgit treats a shallow clone's boundary as a root (vbx-pdig)
+
+`firstParent` returns nil for a parent whose object is absent, so `log` and
+`show` diff the boundary commit against the empty tree as git does. Test:
+`TestShallowCloneBoundaryIsARoot`, a differential run on a `--depth 2` clone.
+
+## 2026-12-18 — every vbx-cli flag takes `--flag=value` (vbx-k5ng)
+
+`parseArguments` splits the inline value off every `--` argument, as bv's pflag
+does, and every value flag reads it through `value(_:)`. A flag that takes no
+value (commands, `--json`, `--pretty`, `--no-hooks` and the rest, named in
+`isBooleanFlag`) accepts `=true`/`=false` by Go's `ParseBool`; `=false` leaves it
+as if not given. `parity-check.py` compares a string, a numeric and a boolean
+flag in the `=` spelling (`MODIFIER_RUNS`).
+
+## 2026-12-18 — panic envelope returned from the C ABI (vbx-gwsb)
+
+`vbx_open`, `vbx_call` and `vbx_probe` now run through `guarded`
+(`Engine/bridge/cbridge/bridge.go`), so a recovered panic reaches Swift as an
+error envelope with the stack. The triage-history, git-command and preview
+goroutines recover into their result channels. First cbridge tests added.
+
+## 2026-12-18 — objgit's log --follow survives control-character paths (vbx-nhg1)
+
+`followDiff` now lists the parent tree with one recursive walk over
+`Tree.Entries` (`unchangedSides`), replacing `Tree.Files()` and `gitlinks`:
+no path validation, no blob read per file, one pass instead of two. Test:
+`TestFollowSurvivesControlCharacterPaths`.
+
 ## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
 
 The Swift side no longer decodes and re-encodes the engine's `data`:

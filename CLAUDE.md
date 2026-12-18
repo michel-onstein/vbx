@@ -147,6 +147,9 @@ them.
   the engine's `git_watch_paths` names each member's `.git` — a separate list
   from `watch_paths`, because a commit needs the marks recomputed, which the
   hash-gated reload would skip. See BUGS.md, 2026-10-01 (vbx-d1c).
+  **A `.git` event acts only when a `HEAD` moved**: `gitDidChange` compares the
+  engine's `head_revisions` with the list its last refresh was built for, so an
+  index rewrite does not re-walk the history (vbx-s58).
 - **The graph's camera is ``GraphCamera``, and nothing recomputes its
   arithmetic.** Drawing, hit-testing, the zoom buttons and both trackpad
   gestures go through the one value — a click that lands on the node that *was*
@@ -322,7 +325,8 @@ them.
   as bv does. See ADR-027.
 - **Where a vbx-cli modifier applies is declared once, in `ModifierRules`**
   (VBXCore) — bv's `modifierRules`, in bv's order, with bv's message and
-  **exit 1** (bv's status for these, not the 2 of an unparseable value).
+  **exit 1** — bv's status for these, as for a flag value it cannot parse
+  (vbx-c7ga); vbx-cli's own usage errors default to 2.
   Adding a modifier flag to vbx-cli means adding its rule there; `--help` is
   printed from the table, and `test-parity-check.py` fails when a bv modifier
   vbx-cli parses has no rule, a rule differs from bv's source, or a rule has

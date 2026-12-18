@@ -513,6 +513,24 @@ func TestQuotedPathsMatchGit(t *testing.T) {
 	bvLogs(t, r, ".beads/issues.jsonl")
 }
 
+// vbx-nhg1: the followed file created in a non-root commit makes --follow
+// search the parent tree, and go-git's Tree.Files() refuses a control
+// character in any path there, which failed the whole log.
+func TestFollowSurvivesControlCharacterPaths(t *testing.T) {
+	r := newRepo(t)
+	r.write("tab\tname", "x\n")
+	r.write("new\nline", "y\n")
+	r.write("dir/Icon\r", "z\n")
+	r.write("plain.txt", "p\n")
+	r.commit("ada", "Root\n", "")
+	r.write(".beads/issues.jsonl", beadsLine("q-1", "open"))
+	r.commit("ada", "Beads arrive\n", "")
+	r.write(".beads/issues.jsonl", beadsLine("q-1", "closed"))
+	r.commit("ada", "Close\n", "")
+
+	bvLogs(t, r, ".beads/issues.jsonl")
+}
+
 func TestRefusesWhatItDoesNotEmulate(t *testing.T) {
 	r := newRepo(t)
 	r.write("a.txt", "a\n")
@@ -648,4 +666,36 @@ func TestLineCountsMatchGit(t *testing.T) {
 				n, size, vocabulary, edits, added, deleted, wantAdded, wantDeleted)
 		}
 	}
+}
+
+// A shallow clone's boundary commit has a parent whose object is absent. git
+// grafts it to a root and diffs it against the empty tree; objgit used to fail
+// the whole log or show with "object not found". (vbx-pdig)
+func TestShallowCloneBoundaryIsARoot(t *testing.T) {
+	r := newRepo(t)
+	r.write(".beads/issues.jsonl", beadsLine("b-1", "open"))
+	r.write("f1.txt", "one\n")
+	r.commit("ada", "First\n", "")
+	r.write("f2.txt", "two\n")
+	r.commit("ada", "Second\n", "")
+	r.write("f3.txt", "three\n")
+	r.commit("ada", "Third\n", "")
+	r.write(".beads/issues.jsonl", beadsLine("b-1", "closed"))
+	r.commit("ada", "Fourth\n", "")
+
+	clone := filepath.Join(t.TempDir(), "shallow")
+	cmd := exec.Command("git", "clone", "-q", "--depth", "2", "file://"+r.dir, clone)
+	cmd.Env = gitEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("shallow clone: %v\n%s", err, out)
+	}
+	sc := &testRepo{t: t, dir: clone}
+	boundary := strings.Fields(sc.git("rev-list", "--max-count=2", "HEAD"))[1]
+	gitShows(t, sc, "f1.txt", "show", "--name-status", "--format=", boundary)
+
+	compare(t, clone, "", "show", "--name-status", "--format=", boundary)
+	compare(t, clone, "", "show", "--numstat", "--format=", boundary)
+	compare(t, clone, "", "log", "--name-status", "--format="+headerFormat)
+	compare(t, clone, "", "log", "--numstat", "--format="+walkFormat)
+	bvLogs(t, sc, ".beads/issues.jsonl")
 }

@@ -592,6 +592,12 @@ for `HEAD` in a workspace session reads each member's beads from its own object 
 at its own `HEAD`, namespaced as the loader namespaces them, and reports the records of
 a member with no history as `unknown_ids` rather than leaving them to read as added.
 
+Most events in a `.git` directory move no `HEAD` — `git status` rewriting the index, a
+fetch, gc, a commit in another worktree of the same repository — so an event first asks
+the engine's `head_revisions`, which resolves every `HEAD` the marks and the history walk
+depend on and reads nothing else. Only when that list differs from the one the last
+refresh was built for are the marks recomputed and the history re-walked (vbx-s58).
+
 ### 8.3 Sandboxing
 
 `vbx` ships **sandboxed** with:
@@ -1044,7 +1050,7 @@ surface self-documenting and the parity suite exhaustive:
 `recipes` · `by_label` · `by_assignee` · `capabilities` · `schema` · `docs`
 
 Plus `vbx`-local methods that are not robot commands: `open`, `close`, `reload`, `data_hash`,
-`parse_warnings`, `snapshot_at`, `export_report`, `export_graph`, `export_site`.
+`parse_warnings`, `snapshot_at`, `head_revisions`, `export_report`, `export_graph`, `export_site`.
 
 ---
 

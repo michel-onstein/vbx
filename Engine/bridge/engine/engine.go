@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -601,6 +602,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.revisions(req)
 	case "snapshot_at":
 		return s.snapshotAt(req)
+	case "head_revisions":
+		return s.headRevisions()
 	case "diff":
 		return s.diffSince(req)
 	case "commit_patch":
@@ -1067,8 +1070,17 @@ func (s *Session) triageHistory(issues []model.Issue) (*bvcorrelation.HistoryRep
 	}
 	done := make(chan outcome, 1)
 	go func() {
+		// A panic on this goroutine would take the host app down: recover
+		// is per goroutine, and the caller's does not reach here.
+		var result outcome
+		defer func() {
+			if r := recover(); r != nil {
+				result = outcome{nil, fmt.Errorf("engine panic: %v\n%s", r, debug.Stack())}
+			}
+			done <- result
+		}()
 		report, err := s.triageReport(issues)
-		done <- outcome{report, err}
+		result = outcome{report, err}
 	}()
 
 	select {

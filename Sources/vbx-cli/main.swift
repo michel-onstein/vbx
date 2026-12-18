@@ -17,7 +17,8 @@ import Foundation
 //     arguments were wrong — except after --robot-drift prints its verdict,
 //     where 1 is critical drift and 2 a warning, as bv's --check-drift exits,
 //     and a modifier given without the flag it modifies, which bv refuses
-//     with 1 (``ModifierRules``).
+//     with 1 (``ModifierRules``), as it does a numeric flag's value that does
+//     not parse (``intValue``, ``doubleValue``).
 
 // MARK: - Robot command table
 
@@ -132,6 +133,12 @@ struct RobotCommand {
 struct UsageError: Error {
     let message: String
     var status: Int32 = 2
+    /// cobra's own flag-parse line carries no "Error: " (``intValue``); the
+    /// rest of bv's refusals do.
+    var bare = false
+
+    /// What reaches stderr.
+    var line: String { bare ? message : "Error: \(message)" }
 }
 
 /// bv's --history-limit, which only the history and causality commands take.
@@ -167,12 +174,35 @@ func parsePercentOrFraction(_ raw: String, flag: String) throws -> Int {
     return percent
 }
 
-/// An integer flag's value, refused as a usage error when it is not one.
+/// An integer flag's value, refused when it is not one. bv's flags are pflag
+/// `Int`s, so its parse failure is cobra's: the line below, on stderr, and
+/// **exit 1** — not the 2 of an argument vbx-cli itself rejects (`ModifierRules`
+/// is 1 for the same reason). The text is Go's `strconv.ParseInt` error.
 func intValue(_ raw: String, flag: String) throws -> Int {
-    guard let value = Int(raw.trimmingCharacters(in: .whitespaces)) else {
-        throw UsageError(message: "invalid argument \"\(raw)\" for \(flag)")
+    guard let value = Int(raw) else {
+        let digits = raw.drop { $0 == "-" || $0 == "+" }
+        let overflow = !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
+        throw UsageError(message: flagParseMessage(
+            raw, flag: flag, call: "ParseInt", reason: overflow ? "value out of range" : "invalid syntax"),
+            status: 1, bare: true)
     }
     return value
+}
+
+/// A float flag's value (pflag `Float64`), refused as `intValue` refuses an
+/// integer. Go's `ParseFloat` takes `inf` and `nan` and Swift's `Double` does
+/// too, so the two accept the same spellings.
+func doubleValue(_ raw: String, flag: String) throws -> Double {
+    guard let value = Double(raw) else {
+        throw UsageError(message: flagParseMessage(
+            raw, flag: flag, call: "ParseFloat", reason: "invalid syntax"), status: 1, bare: true)
+    }
+    return value
+}
+
+/// cobra's line for a flag value pflag could not parse.
+private func flagParseMessage(_ raw: String, flag: String, call: String, reason: String) -> String {
+    "invalid argument \"\(raw)\" for \"\(flag)\" flag: strconv.\(call): parsing \"\(raw)\": \(reason)"
 }
 
 func requireID(_ options: Options, for flag: String) throws -> String {
@@ -722,6 +752,21 @@ func helpSpelling(_ flag: String) -> String? {
     }
 }
 
+/// Whether `arg` is a flag that takes no value: a command, or a switch.
+func isBooleanFlag(_ arg: String) -> Bool {
+    switch arg {
+    case "--export-include-graph", "--no-hooks", "--json", "--toon", "--pretty",
+        "--list-commands", "--help", "--related-include-closed", "--feedback-reset",
+        "--feedback-show":
+        return true
+    case "--robot-not-ready-labels", "--robot-by-label", "--robot-by-assignee",
+        "--robot-max-results", "--robot-min-confidence":
+        return false
+    default:
+        return arg.hasPrefix("--robot-")
+    }
+}
+
 func parseArguments() throws -> Options {
     var options = Options()
     let args = Array(CommandLine.arguments.dropFirst())
@@ -752,16 +797,25 @@ func parseArguments() throws -> Options {
 
     while index < args.count {
         var arg = args[index]
-        // pflag's `--flag=value` spelling, for the report flags: bv's
-        // `--export-include-graph` is a boolean that takes its value only that
-        // way, and `--export-template=` is how an empty template is written.
-        // `--id-pattern=REGEX` too, since a pattern is easier quoted whole.
+        // pflag's `--flag=value` spelling, which bv accepts for every flag:
+        // `--format=toon`, `--path=/repo`, `--export-template=` (an empty
+        // template) and `--id-pattern=REGEX` all arrive as one argument.
         var inline: String?
-        if arg.hasPrefix("--export") || arg.hasPrefix("--id-pattern="),
-            let equals = arg.firstIndex(of: "=")
-        {
+        if arg.hasPrefix("--"), let equals = arg.firstIndex(of: "=") {
             inline = String(arg[arg.index(after: equals)...])
             arg = String(arg[..<equals])
+        }
+        // A flag that takes no value accepts `=true`/`=false` as pflag does
+        // for a boolean, and `=false` leaves it off, as if it were not given.
+        if let given = inline, isBooleanFlag(arg), arg != "--export-include-graph" {
+            guard let parsed = parseGoBool(given) else {
+                throw UsageError(message: "invalid argument \"\(given)\" for \(arg)")
+            }
+            inline = nil
+            if !parsed {
+                index += 1
+                continue
+            }
         }
         func value(_ flag: String) throws -> String {
             if let inline { return inline }
@@ -784,86 +838,86 @@ func parseArguments() throws -> Options {
                 options.exportIncludeGraph = true
             }
         case "--no-hooks": options.noHooks = true
-        case "--path": options.path = try next(arg)
-        case "--workspace": options.workspace = try next(arg)
-        case "--format", "-f": options.format = try next(arg).lowercased()
+        case "--path": options.path = try value(arg)
+        case "--workspace": options.workspace = try value(arg)
+        case "--format", "-f": options.format = try value(arg).lowercased()
         case "--json": options.format = "json"
         case "--toon": options.format = "toon"
-        case "--id": options.id = try next(arg)
-        case "--file": options.file = try next(arg)
+        case "--id": options.id = try value(arg)
+        case "--file": options.file = try value(arg)
         case "--files":
-            options.files = try next(arg).split(separator: ",").map(String.init)
-        case "--label": options.label = try next(arg)
-        case "--recipe": options.recipe = try next(arg)
-        case "--diff-since", "--as-of", "--revision": options.revision = try next(arg)
-        case "--search": options.query = try next(arg)
-        case "--search-mode": options.searchMode = try next(arg)
-        case "--search-preset": options.searchPreset = try next(arg)
-        case "--search-min-score": options.searchMinScoreText = try next(arg)
-        case "--suggest-type": options.suggestType = try next(arg)
-        case "--severity": options.severity = try next(arg)
-        case "--alert-type": options.alertType = try next(arg)
-        case "--alert-label": options.alertLabel = try next(arg)
-        case "--capacity-label": options.capacityLabel = try next(arg)
-        case "--forecast-label": options.forecastLabel = try next(arg)
-        case "--forecast-sprint": options.forecastSprint = try next(arg)
-        case "--forecast-agents": options.forecastAgents = Int(try next(arg)) ?? 1
-        case "--graph-format": options.graphFormat = try next(arg)
-        case "--agents": options.agents = Int(try next(arg)) ?? 1
-        case "--graph-root": options.graphRoot = try next(arg)
-        case "--graph-depth": options.graphDepth = try intValue(try next(arg), flag: arg)
-        case "--search-limit": options.searchLimit = try intValue(try next(arg), flag: arg)
-        case "--suggest-bead": options.suggestBead = try next(arg)
-        case "--min-confidence": options.minConfidence = Double(try next(arg))
-        case "--suggest-confidence": options.suggestConfidence = Double(try next(arg))
-        case "--history-limit": options.historyLimit = try intValue(try next(arg), flag: arg)
-        case "--history-since": options.historySince = try next(arg)
-        case "--hotspots-limit": options.hotspotsLimit = try intValue(try next(arg), flag: arg)
+            options.files = try value(arg).split(separator: ",").map(String.init)
+        case "--label": options.label = try value(arg)
+        case "--recipe": options.recipe = try value(arg)
+        case "--diff-since", "--as-of", "--revision": options.revision = try value(arg)
+        case "--search": options.query = try value(arg)
+        case "--search-mode": options.searchMode = try value(arg)
+        case "--search-preset": options.searchPreset = try value(arg)
+        case "--search-min-score": options.searchMinScoreText = try value(arg)
+        case "--suggest-type": options.suggestType = try value(arg)
+        case "--severity": options.severity = try value(arg)
+        case "--alert-type": options.alertType = try value(arg)
+        case "--alert-label": options.alertLabel = try value(arg)
+        case "--capacity-label": options.capacityLabel = try value(arg)
+        case "--forecast-label": options.forecastLabel = try value(arg)
+        case "--forecast-sprint": options.forecastSprint = try value(arg)
+        case "--forecast-agents": options.forecastAgents = try intValue(try value(arg), flag: arg)
+        case "--graph-format": options.graphFormat = try value(arg)
+        case "--agents": options.agents = try intValue(try value(arg), flag: arg)
+        case "--graph-root": options.graphRoot = try value(arg)
+        case "--graph-depth": options.graphDepth = try intValue(try value(arg), flag: arg)
+        case "--search-limit": options.searchLimit = try intValue(try value(arg), flag: arg)
+        case "--suggest-bead": options.suggestBead = try value(arg)
+        case "--min-confidence": options.minConfidence = try doubleValue(try value(arg), flag: arg)
+        case "--suggest-confidence": options.suggestConfidence = try doubleValue(try value(arg), flag: arg)
+        case "--history-limit": options.historyLimit = try intValue(try value(arg), flag: arg)
+        case "--history-since": options.historySince = try value(arg)
+        case "--hotspots-limit": options.hotspotsLimit = try intValue(try value(arg), flag: arg)
         case "--relations-threshold":
-            let raw = try next(arg)
+            let raw = try value(arg)
             guard let value = Double(raw) else {
                 throw UsageError(message: "invalid argument \"\(raw)\" for \(arg)")
             }
             options.relationsThreshold = value
-        case "--relations-limit": options.relationsLimit = try intValue(try next(arg), flag: arg)
-        case "--file-beads-limit": options.fileBeadsLimit = try intValue(try next(arg), flag: arg)
-        case "--network-depth": options.networkDepth = try intValue(try next(arg), flag: arg)
+        case "--relations-limit": options.relationsLimit = try intValue(try value(arg), flag: arg)
+        case "--file-beads-limit": options.fileBeadsLimit = try intValue(try value(arg), flag: arg)
+        case "--network-depth": options.networkDepth = try intValue(try value(arg), flag: arg)
         case "--related-min-relevance":
             options.relatedMinRelevance = try parsePercentOrFraction(
-                try next(arg), flag: "related-min-relevance")
+                try value(arg), flag: "related-min-relevance")
         case "--related-max-results":
-            options.relatedMaxResults = try intValue(try next(arg), flag: arg)
+            options.relatedMaxResults = try intValue(try value(arg), flag: arg)
         case "--related-include-closed": options.relatedIncludeClosed = true
-        case "--orphans-min-score": options.orphansMinScore = try intValue(try next(arg), flag: arg)
+        case "--orphans-min-score": options.orphansMinScore = try intValue(try value(arg), flag: arg)
         case "--id-pattern": options.idPatterns.append(try value(arg))
         // Modifiers spelled like commands, so they are matched before the
         // `--robot-` prefix below would take them for one.
-        case "--robot-not-ready-labels": options.notReadyLabels = try next(arg)
-        case "--robot-by-label": options.byLabel = try next(arg)
-        case "--robot-by-assignee": options.byAssignee = try next(arg)
-        case "--robot-max-results": options.maxResults = Int(try next(arg))
-        case "--robot-min-confidence": options.robotMinConfidence = Double(try next(arg))
+        case "--robot-not-ready-labels": options.notReadyLabels = try value(arg)
+        case "--robot-by-label": options.byLabel = try value(arg)
+        case "--robot-by-assignee": options.byAssignee = try value(arg)
+        case "--robot-max-results": options.maxResults = try intValue(try value(arg), flag: arg)
+        case "--robot-min-confidence": options.robotMinConfidence = try doubleValue(try value(arg), flag: arg)
         case "--pretty": options.pretty = true
         case "--list-commands": options.listCommands = true
         case "--help", "-h": options.showHelp = true
         case "--feedback-accept", "--feedback-ignore":
             try select(arg)
             // bv's spelling: the id is the flag's value, not --id.
-            let value = try next(arg)
-            guard !value.isEmpty, !value.hasPrefix("-") else {
+            let bead = try value(arg)
+            guard !bead.isEmpty, !bead.hasPrefix("-") else {
                 throw UsageError(message: "\(arg) requires a bead id")
             }
-            options.id = value
+            options.id = bead
         case "--feedback-reset", "--feedback-show":
             try select(arg)
         case "--save-baseline":
             try select(arg)
             // bv reads an empty value as the flag not given.
-            let value = try next(arg)
-            guard !value.isEmpty else {
+            let description = try value(arg)
+            guard !description.isEmpty else {
                 throw UsageError(message: "--save-baseline requires a description")
             }
-            options.baselineDescription = value
+            options.baselineDescription = description
         default:
             if arg.hasPrefix("--robot-") {
                 try select(arg)
@@ -1220,7 +1274,7 @@ func run() async -> Int32 {
     do {
         options = try parseArguments()
     } catch let error as UsageError {
-        complain("Error: \(error.message)")
+        complain(error.line)
         complain("Run vbx-cli --help for the command list.")
         return error.status
     } catch {
@@ -1287,7 +1341,7 @@ func run() async -> Int32 {
     do {
         request = try command.payload(options)
     } catch let error as UsageError {
-        complain("Error: \(error.message)")
+        complain(error.line)
         return error.status
     } catch {
         complain("Error: \(error)")

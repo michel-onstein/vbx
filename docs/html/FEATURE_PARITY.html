@@ -379,8 +379,8 @@ triage feedback — ignore both, as bv does.</p>
 <p>A modifier given without a flag it modifies is refused as bv refuses it
 (vbx-uao): <code>--history-limit</code> beside <code>--robot-orphans</code> is bv's <code>--history-limit
 requires one of --robot-history, --bead-history or --robot-causality</code>, and exit
-1 — bv's <code>modifierRules</code>, whose exit status is 1, not the 2 of a value it cannot
-parse. <code>vbx-cli</code> holds bv's rules for every modifier it parses in one table,
+1 — bv's <code>modifierRules</code>, whose exit status is 1, the same as for a value it
+cannot parse (vbx-c7ga). <code>vbx-cli</code> holds bv's rules for every modifier it parses in one table,
 <code>ModifierRules</code>, in bv's order (bv names the first rule broken), and prints its
 <code>--help</code> from the same table. <code>test-parity-check.py</code> reads the table against
 bv's own source at the go.mod version, and the harness compares one refusal per

@@ -4,6 +4,63 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — six numeric flags took a bad value as the default or nothing (vbx-c7ga)
+
+**Symptom:** `--robot-priority --robot-max-results ten` returned the unbounded
+list, `--agents four` simulated one agent, `--min-confidence high` applied no
+threshold; all exit 0, where bv fails the parse. **Cause:** a bare `Int(...)` /
+`Double(...)` with `?? 1` or nil. **Fix:** `intValue` and `doubleValue`, which
+refuse as bv does: exit 1 (bv's flag-parse failure is `os.Exit(1)`, not 2) and
+cobra's `invalid argument "x" for "--f" flag: strconv.ParseInt: ...` line.
+**Regression test:** the "numeric flag's value that does not parse" entries in
+`scripts/parity-check.py` (an integer and a float flag, six in all).
+
+## 2026-12-18 — objgit failed log and show at a shallow clone's boundary (vbx-pdig)
+
+**Symptom:** in a `git clone --depth` checkout (CI's usual shape) every `log`
+or `show` with a diff format that reached the boundary commit returned
+`object not found` and no output, so history was unavailable. **Cause:** the
+walk skips a parent whose object is absent, but `firstParent` then read it
+with `CommitObject` and failed; go-git applies no shallow grafts, where git
+treats the boundary as a root. **Fix:** an absent first parent is no parent, so
+the boundary is diffed against the empty tree. **Regression test:**
+`TestShallowCloneBoundaryIsARoot` in `objgit_test.go`, against real git on a
+`--depth 2` clone.
+
+## 2026-12-18 — `--format=toon`, `--label=x` and `--robot-triage=true` were unknown flags (vbx-k5ng)
+
+**Symptom:** a script written for bv failed on its first `--flag=value` with
+`unknown flag`, exit 2. **Cause:** the inline-value split applied only to
+`--export*` and `--id-pattern=`. **Fix:** it applies to every `--` argument; a
+flag with no value takes `=true`/`=false` as pflag does. **Regression test:**
+the `=` runs in `MODIFIER_RUNS` in `scripts/parity-check.py` (vbx-cli against
+bv 0.26.0; `vbx-cli` is an executable, so its argument parsing has no unit
+test target).
+
+## 2026-12-18 — a recovered engine panic returned nil, and three goroutines did not recover (vbx-gwsb)
+
+**Symptom:** none observed; found by audit. `vbx_open` and `vbx_call`
+recovered a panic into a local `err` but returned through an unnamed result, so
+the `engine panic` envelope was built and discarded and Swift saw only "no
+response"; `vbx_probe` had no recover; and the triage history, `gitCmd.Start`
+and preview goroutines had none, so a panic there killed the host app.
+**Fix:** the exported functions run through `guarded`, whose named results let
+the deferred recover set the envelope; each goroutine recovers into the error
+it already reports. **Regression tests:** `TestGuardedReturnsPanicEnvelope`
+(`cbridge/bridge_test.go`) and `TestStartRecoversRunnerPanic`
+(`correlation/vbx_gitcmd_panic_test.go`).
+
+## 2026-12-18 — objgit's log --follow failed on a control character in any path (vbx-nhg1)
+
+**Symptom:** with the beads file created in a non-root commit and a path such as
+`tab\tname` or `Icon\r` anywhere in the repository, `log --follow` returned
+`invalid path ...: contains control character` and no output, so the history
+report failed; git prints the history. **Cause:** the rename search listed the
+parent tree with go-git's `Tree.Files()`, whose walker validates every path.
+**Fix:** one manual walk over `Tree.Entries` (`unchangedSides`), which also
+drops the blob read per file and the second `gitlinks` walk. **Regression
+test:** `TestFollowSurvivesControlCharacterPaths` in `objgit_test.go`.
+
 ## 2026-12-18 — vbx-cli printed Foundation's JSON, not the engine's (vbx-kp8c)
 
 **Symptom:** `vbx-cli --robot-priority` gave different bytes on each run of an
