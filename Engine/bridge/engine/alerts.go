@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -26,18 +27,40 @@ import (
 // baseline delta — staleness, blocking cascades — still fire. Without a
 // baseline you get the issue-derived alerts; with one, you also get the deltas.
 
+// errNoProjectDir is why a report or write that lives under the project
+// directory is unavailable: the session has no such directory.
+var errNoProjectDir = errors.New(
+	"the opened data file is not inside a .beads directory, so it has no project directory")
+
 // projectDir is the directory the workspace's `.bv` configuration lives in.
 //
 // The source is the beads file, so the project root is its grandparent:
-// `<project>/.beads/issues.jsonl`.
+// `<project>/.beads/issues.jsonl`. A workspace's source is
+// `<root>/.bv/workspace.yaml`, whose grandparent is the root as well. A data
+// file opened from anywhere else — `exports/issues.jsonl` — has no project
+// directory: its grandparent is somebody else's directory, and recipes, a
+// baseline, a search index or sprints read from or written there would belong
+// to another workspace. "" means none; callers report errNoProjectDir.
 func (s *Session) projectDir() string {
 	s.mu.RLock()
-	source := s.source
+	source, kind := s.source, s.kind
 	s.mu.RUnlock()
+	return projectDirOf(source, kind)
+}
+
+func projectDirOf(source, kind string) string {
 	if source == "" {
 		return ""
 	}
-	return filepath.Dir(filepath.Dir(source))
+	parent := filepath.Dir(source)
+	want := ".beads"
+	if kind == "workspace" {
+		want = ".bv"
+	}
+	if filepath.Base(parent) != want {
+		return ""
+	}
+	return filepath.Dir(parent)
 }
 
 // currentBaselineStats summarises an analysis set the way a baseline does.
@@ -177,7 +200,7 @@ func (s *Session) alerts(req []byte) ([]byte, error) {
 func (s *Session) computeDrift(v robotView) (*drift.Result, bool, map[string]any, error) {
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, false, nil, fmt.Errorf("session has no source")
+		return nil, false, nil, errNoProjectDir
 	}
 
 	config, err := drift.LoadConfig(dir)
@@ -326,7 +349,7 @@ func (s *Session) driftPayload(req []byte) ([]byte, error) {
 	}
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 	path := baseline.DefaultPath(dir)
 	if !baseline.Exists(path) {
@@ -419,7 +442,7 @@ func (s *Session) saveBaseline(req []byte) ([]byte, error) {
 
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 
 	whole := s.wholeView()
@@ -466,7 +489,7 @@ func (s *Session) saveBaseline(req []byte) ([]byte, error) {
 func (s *Session) baselineInfo() ([]byte, error) {
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 	path := baseline.DefaultPath(dir)
 

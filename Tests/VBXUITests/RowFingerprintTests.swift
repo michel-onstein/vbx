@@ -24,7 +24,7 @@ struct RowFingerprintTests {
             canSort: { _ in true },
             content: { _, _ in AnyView(EmptyView()) },
             editableText: { _, row in row.issue.title },
-            commitText: { _, _, _ in },
+            commitText: { _, _, _ in false },
             valueMenu: { _, _ in nil },
             rowMenu: { _ in nil },
             editRefusal: { _ in refusal },
