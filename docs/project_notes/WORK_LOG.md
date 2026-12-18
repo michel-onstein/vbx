@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Inspector shows due date and external reference (vbx-5cy)
+
+`InspectorView` header gains "Due <date>" and "External ref <ref>" lines. `Fixtures/readiness` rdy-1 now
+carries `due_at`, a conflicting `due_date` and an `external_ref`, so a test locks in the loader's `due_at`
+preference. FEATURE_PARITY.md has the row. Not done: the search parity case matching on an `external_ref`
+(`scripts/parity-check.py` was held by another pass) — to be filed as a follow-up.
+
 ## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
 
 `BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
