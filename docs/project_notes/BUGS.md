@@ -13,6 +13,7 @@ outside entry satisfies, and children were `store.dependents(of:)` — any depen
 not. **Fix:** `TreeOutline` (VBXAppCore) promotes one cycle member to a root, flagged with a cycle
 icon, and takes children from visible beads with a blocking dependency (`blockingDependencies`, the
 one copy of the rule). **Regression tests:** `TreeOutlineTests`.
+
 ## 2026-12-18 — A directly opened data file took its grandparent as the project directory (vbx-1ueu)
 
 **Symptom:** opening `/Users/x/exports/issues.jsonl` read and wrote recipes, the baseline, the search
