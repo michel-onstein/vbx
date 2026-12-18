@@ -15,6 +15,21 @@ so `dependents(of:)`, `selectedIssue` and `select(id:)` are lookups instead of s
 no-op `reload()` no longer raises `isLoading` or reassigns `info` and `operationError`, so it
 publishes nothing. `DerivedCollectionCacheTests` holds each input's invalidation and the
 no-publication reload. Not done: the sidebar's four `IssueQuery.apply` count calls.
+## 2026-12-18 — --as-of and --diff-since are refused where vbx-cli ignores them (vbx-xthd)
+
+`--diff-since`, `--as-of` and `--revision` shared one slot, `options.revision`,
+which only `--robot-snapshot` and `--robot-diff` read; every other command
+answered for the present with exit 0, and `--robot-diff --diff-since A --as-of B`
+diffed against B alone. The slots are now `diffSince` (`--diff-since`) and `asOf`
+(`--as-of`, `--revision`), and `ModifierRules.unhonoured` names the one command
+that reads each: elsewhere, or beside an export, the flag is refused
+(`--as-of is not supported with --robot-triage`), replacing the hand checks in
+`parseArguments`. **Chosen: refuse, not port** — `--robot-diff` with both flags is
+refused for `--as-of` (porting is vbx-nvs7). Tests: `ModifierRuleTests`
+(`unhonouredRefused` and three more) and a `vbx_refuses` comparison per case in
+`parity-check.py`, held by `test-parity-check.py`.
+
+---
 
 ## 2026-12-18 — editing routes to the member that owns the bead (vbx-jwag)
 
@@ -54,6 +69,16 @@ then the primary through `--git-common-dir`). Test:
 `objectStoreExtractor.patch` sets `RenameScore: 50`, so an unrelated delete plus add
 reads as D and A, as git prints it. Using objgit's own `diffTrees`/`detectRenames`
 instead (go-git's detector is JGit's, not git's) remains a possible refinement.
+
+## 2026-12-18 — the Pages export graph carries history and a pinned clock (vbx-q83)
+
+`export_site` with `interactive_graph` now does what bv 0.26's `--export-graph`
+does: triage waits for Phase 2, reads the pinned clock (`robotNow()`), and is
+given the git history (500 commits, bv's graph limit) — the same history is
+passed to `graph.html`, which then shows `history_stats`. The history is gated
+like triage's: none under `SOURCE_DATE_EPOCH`, none unless the workspace
+directory itself holds `.git`. Test: `TestExportSiteGraphCarriesHistoryLikeBV`.
+A byte comparison against bv's payload was not added.
 
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 

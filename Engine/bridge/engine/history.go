@@ -615,8 +615,8 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 // report over the triage's issues, in bv's own type, which is what its
 // scorer takes. The copy and the original share every JSON field name, so a
 // round trip through JSON converts one to the other.
-func (s *Session) triageReport(issues []model.Issue) (*bvcorrelation.HistoryReport, error) {
-	report, _, err := s.historyReport(issues, correlation.CorrelatorOptions{Limit: triageHistoryLimit}, false, false)
+func (s *Session) triageReport(issues []model.Issue, limit int) (*bvcorrelation.HistoryReport, error) {
+	report, _, err := s.historyReport(issues, correlation.CorrelatorOptions{Limit: limit}, false, false)
 	if err != nil {
 		return nil, err
 	}
