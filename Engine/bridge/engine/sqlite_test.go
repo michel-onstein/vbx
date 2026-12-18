@@ -485,3 +485,144 @@ func TestWALMayHoldCommits(t *testing.T) {
 		t.Error("a -wal with frames reported as empty")
 	}
 }
+
+// loadStore builds a store from stmts and loads it.
+func loadStore(t *testing.T, stmts ...string) ([]model.Issue, int, []string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "beads.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("exec %q: %v", stmt, err)
+		}
+	}
+	db.Close()
+	issues, stats, dropped, err := LoadSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return issues, stats.Errors, dropped
+}
+
+const readErrIssues = `CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT, status TEXT, priority INTEGER)`
+
+// A dependencies table whose columns cannot be read is a read error, not "no
+// dependencies": the latter reads every blocked bead as ready (vbx-ak4z).
+func TestLoadSQLiteReportsAnUnreadableDependenciesTable(t *testing.T) {
+	_, errs, dropped := loadStore(t, readErrIssues,
+		`INSERT INTO issues (id,title,status) VALUES ('a','A','open')`,
+		`CREATE TABLE dependencies (src TEXT, dst TEXT)`)
+	if errs != 1 || len(dropped) != 1 || !strings.Contains(dropped[0], "missing issue_id or depends_on_id") {
+		t.Fatalf("errors=%d dropped=%v", errs, dropped)
+	}
+}
+
+// An absent optional table is a store with none of that data, which bv
+// accepts without a warning.
+func TestLoadSQLiteAcceptsAbsentRelatedTables(t *testing.T) {
+	issues, errs, dropped := loadStore(t, readErrIssues,
+		`INSERT INTO issues (id,title,status) VALUES ('a','A','open')`)
+	if len(issues) != 1 || errs != 0 || len(dropped) != 0 {
+		t.Fatalf("issues=%d errors=%d dropped=%v", len(issues), errs, dropped)
+	}
+}
+
+// A related table whose query fails (a column renamed) is counted and
+// warned of, not returned as empty.
+func TestLoadSQLiteReportsARelatedQueryThatFails(t *testing.T) {
+	issues, errs, dropped := loadStore(t, readErrIssues,
+		`INSERT INTO issues (id,title,status) VALUES ('a','A','open')`,
+		`CREATE TABLE comments (id TEXT, issue_id TEXT, author TEXT, body TEXT, created_at TEXT)`,
+		`CREATE TABLE labels (issue_id TEXT, name TEXT)`)
+	if errs != 2 || len(dropped) != 2 || len(issues) != 1 {
+		t.Fatalf("issues=%d errors=%d dropped=%v", len(issues), errs, dropped)
+	}
+	if !strings.Contains(dropped[0], "labels") || !strings.Contains(dropped[1], "comments") {
+		t.Fatalf("warnings %v", dropped)
+	}
+}
+
+// bv reads the dependency type from dependency_type first, then type, then
+// takes it as empty (which blocks).
+func TestLoadSQLiteSelectsTheDependencyTypeColumnAsBvDoes(t *testing.T) {
+	for _, tc := range []struct {
+		name, schema, insert, want string
+	}{
+		{"dependency_type", `CREATE TABLE dependencies (issue_id TEXT, depends_on_id TEXT, dependency_type TEXT)`,
+			`INSERT INTO dependencies VALUES ('a','b','related')`, "related"},
+		{"type", `CREATE TABLE dependencies (issue_id TEXT, depends_on_id TEXT, type TEXT)`,
+			`INSERT INTO dependencies VALUES ('a','b','parent-child')`, "parent-child"},
+		{"neither", `CREATE TABLE dependencies (issue_id TEXT, depends_on_id TEXT)`,
+			`INSERT INTO dependencies VALUES ('a','b')`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			issues, errs, _ := loadStore(t, readErrIssues,
+				`INSERT INTO issues (id,title,status) VALUES ('a','A','open')`,
+				`INSERT INTO issues (id,title,status) VALUES ('b','B','open')`,
+				tc.schema, tc.insert)
+			var a *model.Issue
+			for i := range issues {
+				if issues[i].ID == "a" {
+					a = &issues[i]
+				}
+			}
+			if errs != 0 || a == nil || len(a.Dependencies) != 1 || string(a.Dependencies[0].Type) != tc.want {
+				t.Fatalf("errors=%d deps=%+v", errs, a)
+			}
+		})
+	}
+}
+
+// bv's COALESCE(priority, 3): NULL or an absent column is P3, never P0.
+func TestLoadSQLiteDefaultsAMissingPriorityToThree(t *testing.T) {
+	issues, _, _ := loadStore(t, readErrIssues,
+		`INSERT INTO issues (id,title,status,priority) VALUES ('n','N','open',NULL)`,
+		`INSERT INTO issues (id,title,status,priority) VALUES ('z','Z','open',0)`)
+	got := map[string]int{}
+	for _, it := range issues {
+		got[it.ID] = it.Priority
+	}
+	if got["n"] != 3 || got["z"] != 0 {
+		t.Fatalf("priorities %v", got)
+	}
+	issues, _, _ = loadStore(t,
+		`CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT, status TEXT)`,
+		`INSERT INTO issues (id,title,status) VALUES ('a','A','open')`)
+	if len(issues) != 1 || issues[0].Priority != 3 {
+		t.Fatalf("absent priority column: %+v", issues)
+	}
+}
+
+// bv reads the inline labels JSON column and the compaction columns, and
+// table labels only fill an issue that has no inline labels.
+func TestLoadSQLiteReadsInlineLabelsAndCompactionColumns(t *testing.T) {
+	issues, errs, _ := loadStore(t,
+		`CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT, status TEXT, labels TEXT,
+			compacted_at TEXT, compacted_at_commit TEXT)`,
+		`INSERT INTO issues VALUES ('a','A','open','["x","y"]','2026-01-02T03:04:05Z','abc123')`,
+		`INSERT INTO issues VALUES ('b','B','open',NULL,NULL,NULL)`,
+		`CREATE TABLE labels (issue_id TEXT, label TEXT)`,
+		`INSERT INTO labels VALUES ('a','ignored')`,
+		`INSERT INTO labels VALUES ('b','tbl')`)
+	by := map[string]model.Issue{}
+	for _, it := range issues {
+		by[it.ID] = it
+	}
+	a, b := by["a"], by["b"]
+	if errs != 0 || strings.Join(a.Labels, ",") != "x,y" || strings.Join(b.Labels, ",") != "tbl" {
+		t.Fatalf("errors=%d a=%v b=%v", errs, a.Labels, b.Labels)
+	}
+	if a.CompactedAt == nil || a.CompactedAtCommit == nil || *a.CompactedAtCommit != "abc123" || b.CompactedAt != nil {
+		t.Fatalf("compaction: %+v %+v", a.CompactedAt, a.CompactedAtCommit)
+	}
+	// A malformed inline array is a read error but keeps the labels it can.
+	issues, errs, dropped := loadStore(t,
+		`CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT, status TEXT, labels TEXT)`,
+		`INSERT INTO issues VALUES ('a','A','open','[x, y')`)
+	if errs != 1 || len(dropped) != 1 || strings.Join(issues[0].Labels, ",") != "x,y" {
+		t.Fatalf("errors=%d dropped=%v labels=%v", errs, dropped, issues[0].Labels)
+	}
+}

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -118,18 +119,30 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 		"status", "priority", "issue_type", "assignee", "estimated_minutes",
 		"created_at", "updated_at", "closed_at", "due_at", "defer_until",
 		"external_ref", "source_repo", "compaction_level", "original_size",
-		"tombstone",
+		"tombstone", "compacted_at", "compacted_at_commit", "labels",
 	}
 	// br's deadline column is due_at; older stores call it due_date. Like bv
 	// 0.26, a present due_at is authoritative even where a row leaves it NULL.
 	if !cols["due_at"] && cols["due_date"] {
 		want = append(want, "due_date")
 	}
-	var selected []string
+	var selected, exprs []string
 	for _, c := range want {
 		if cols[c] {
 			selected = append(selected, c)
+			exprs = append(exprs, c)
 		}
+	}
+	// bv's COALESCE(priority, 3): a NULL or absent priority is P3, not P0.
+	if cols["priority"] {
+		for i, c := range selected {
+			if c == "priority" {
+				exprs[i] = "COALESCE(priority, 3)"
+			}
+		}
+	} else {
+		selected = append(selected, "priority")
+		exprs = append(exprs, "3")
 	}
 	if !cols["id"] || !cols["title"] {
 		return nil, stats, nil, fmt.Errorf("%s issues table lacks id/title", path)
@@ -146,7 +159,7 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 	if cols["updated_at"] {
 		orderBy = "ORDER BY updated_at DESC, id"
 	}
-	q := fmt.Sprintf("SELECT %s FROM issues %s", strings.Join(selected, ", "), orderBy)
+	q := fmt.Sprintf("SELECT %s FROM issues %s", strings.Join(exprs, ", "), orderBy)
 
 	rows, err := db.Query(q)
 	if err != nil {
@@ -154,9 +167,13 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 	}
 	defer rows.Close()
 
-	labels := loadLabels(db)
-	deps := loadDependencies(db)
-	comments := loadComments(db)
+	// Related-table read failures are counted as bv counts them (ReadErrors)
+	// and make the load incomplete: zero dependencies from a failed read would
+	// otherwise read every blocked bead as ready (vbx-ak4z).
+	var rr readReport
+	labels := loadLabels(db, &rr)
+	deps := loadDependencies(db, &rr)
+	comments := loadComments(db, &rr)
 
 	seen := map[string]bool{}
 	for rows.Next() {
@@ -175,8 +192,13 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 			if !v.Valid {
 				continue
 			}
+			if col == "labels" {
+				it.Labels = parseInlineLabels(v.String, it.ID, &rr)
+				continue
+			}
 			assignIssueField(&it, col, v.String)
 		}
+		inline := len(it.Labels) > 0
 		if it.Status == "" {
 			it.Status = model.StatusOpen
 		}
@@ -195,7 +217,10 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 			continue
 		}
 		seen[it.ID] = true
-		it.Labels = labels[it.ID]
+		// Like bv, table labels fill only an issue with no inline labels.
+		if !inline {
+			it.Labels = labels[it.ID]
+		}
 		it.Dependencies = deps[it.ID]
 		it.Comments = comments[it.ID]
 		issues = append(issues, it)
@@ -204,7 +229,44 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 		return nil, stats, nil, err
 	}
 	stats.Valid = len(issues)
+	stats.Errors += rr.errors
+	dropped = append(dropped, rr.warnings...)
 	return issues, stats, dropped, nil
+}
+
+// readReport counts failed related-record reads, bv's LoadReport.ReadErrors,
+// separately from the rows dropped for validation.
+type readReport struct {
+	errors   int
+	warnings []string
+}
+
+func (r *readReport) fail(format string, args ...any) {
+	r.errors++
+	r.warnings = append(r.warnings, fmt.Sprintf(format, args...))
+}
+
+// parseInlineLabels reads the issues.labels JSON column as bv's
+// parseSQLiteLabels does: a malformed array is a read error, and the labels
+// are then taken from a tolerant comma split.
+func parseInlineLabels(raw, issueID string, rr *readReport) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" || raw == "[]" {
+		return nil
+	}
+	var labels []string
+	if err := json.Unmarshal([]byte(raw), &labels); err != nil {
+		rr.fail("parsing labels for %q: %v", issueID, err)
+		raw = strings.TrimSuffix(strings.TrimPrefix(raw, "["), "]")
+		labels = nil
+		for _, item := range strings.Split(raw, ",") {
+			item = strings.Trim(strings.TrimSpace(item), `"`)
+			if item != "" {
+				labels = append(labels, item)
+			}
+		}
+	}
+	return labels
 }
 
 // sqliteReadOnlyDSN is bv 0.26's DSN (internal/datasource/sqlite.go): read
@@ -310,6 +372,13 @@ func assignIssueField(it *model.Issue, col, v string) {
 		if t, ok := parseTime(v); ok {
 			it.DeferUntil = &t
 		}
+	case "compacted_at":
+		if t, ok := parseTime(v); ok {
+			it.CompactedAt = &t
+		}
+	case "compacted_at_commit":
+		s := v
+		it.CompactedAtCommit = &s
 	case "tombstone":
 		if atoiSafe(v) != 0 {
 			it.Status = model.StatusTombstone
@@ -358,35 +427,86 @@ func parseTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func loadLabels(db querier) map[string][]string {
+// tableExists reports whether name is a table or view. A failed inspection
+// is a read error and the table is then treated as absent, as bv does.
+func tableExists(db querier, name string, rr *readReport) bool {
+	cols, err := tableColumns(db, name)
+	if err != nil {
+		rr.fail("inspecting %s table: %v", name, err)
+		return false
+	}
+	return len(cols) > 0
+}
+
+func loadLabels(db querier, rr *readReport) map[string][]string {
 	out := map[string][]string{}
+	if !tableExists(db, "labels", rr) {
+		return out
+	}
 	rows, err := db.Query("SELECT issue_id, label FROM labels")
 	if err != nil {
+		rr.fail("reading labels: %v", err)
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, label sql.NullString
-		if rows.Scan(&id, &label) != nil {
+		if err := rows.Scan(&id, &label); err != nil {
+			rr.fail("reading label for %q: %v", id.String, err)
 			continue
 		}
 		if id.Valid && label.Valid && label.String != "" {
 			out[id.String] = append(out[id.String], label.String)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rr.fail("iterating labels: %v", err)
+	}
 	return out
 }
 
-func loadDependencies(db querier) map[string][]*model.Dependency {
-	out := map[string][]*model.Dependency{}
-	rows, err := db.Query("SELECT issue_id, depends_on_id, type FROM dependencies")
+// dependencyTypeExpr is bv's: dependency_type, then type, then ” (which
+// keeps bv's legacy blocking meaning). "" with a nil error means the table is
+// absent, which bv accepts as a store with no dependencies.
+func dependencyTypeExpr(db querier, rr *readReport) string {
+	cols, err := tableColumns(db, "dependencies")
 	if err != nil {
+		rr.fail("inspecting dependency table: %v", err)
+		return ""
+	}
+	if len(cols) == 0 {
+		return ""
+	}
+	if !cols["issue_id"] || !cols["depends_on_id"] {
+		rr.fail("dependency table is missing issue_id or depends_on_id")
+		return ""
+	}
+	switch {
+	case cols["dependency_type"]:
+		return "dependency_type"
+	case cols["type"]:
+		return "type"
+	default:
+		return "''"
+	}
+}
+
+func loadDependencies(db querier, rr *readReport) map[string][]*model.Dependency {
+	out := map[string][]*model.Dependency{}
+	expr := dependencyTypeExpr(db, rr)
+	if expr == "" {
+		return out
+	}
+	rows, err := db.Query(fmt.Sprintf("SELECT issue_id, depends_on_id, %s FROM dependencies", expr))
+	if err != nil {
+		rr.fail("reading dependencies: %v", err)
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var issueID, dependsOn, typ sql.NullString
-		if rows.Scan(&issueID, &dependsOn, &typ) != nil {
+		if err := rows.Scan(&issueID, &dependsOn, &typ); err != nil {
+			rr.fail("reading dependency for %q: %v", issueID.String, err)
 			continue
 		}
 		if !issueID.Valid || !dependsOn.Valid || dependsOn.String == "" {
@@ -400,20 +520,28 @@ func loadDependencies(db querier) map[string][]*model.Dependency {
 			Type:        model.DependencyType(typ.String),
 		})
 	}
+	if err := rows.Err(); err != nil {
+		rr.fail("iterating dependencies: %v", err)
+	}
 	return out
 }
 
-func loadComments(db querier) map[string][]*model.Comment {
+func loadComments(db querier, rr *readReport) map[string][]*model.Comment {
 	out := map[string][]*model.Comment{}
+	if !tableExists(db, "comments", rr) {
+		return out
+	}
 	// bv 0.26's order, so an issue's comments list as bv lists them.
 	rows, err := db.Query("SELECT id, issue_id, author, text, created_at FROM comments ORDER BY issue_id, created_at, id")
 	if err != nil {
+		rr.fail("reading comments: %v", err)
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, issueID, author, text, created sql.NullString
-		if rows.Scan(&id, &issueID, &author, &text, &created) != nil {
+		if err := rows.Scan(&id, &issueID, &author, &text, &created); err != nil {
+			rr.fail("reading comment for %q: %v", issueID.String, err)
 			continue
 		}
 		if !issueID.Valid {
@@ -429,6 +557,9 @@ func loadComments(db querier) map[string][]*model.Comment {
 			c.CreatedAt = t
 		}
 		out[issueID.String] = append(out[issueID.String], c)
+	}
+	if err := rows.Err(); err != nil {
+		rr.fail("iterating comments: %v", err)
 	}
 	return out
 }

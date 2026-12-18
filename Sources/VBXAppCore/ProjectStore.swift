@@ -169,7 +169,22 @@ public final class ProjectStore: ObservableObject {
             recordNavigation()
         }
     }
-    @Published public var query = IssueQuery()
+    /// The hand-set filter, labels, assignees, sort and search.
+    ///
+    /// An edit to anything but the search text ends an active recipe. A recipe
+    /// replaces the filter and the sort wholesale — ``visibleIssues`` ignores
+    /// them while one is applied — so a hand edit left beside it would move a
+    /// highlight or a header chevron and change nothing in the list. Clearing
+    /// here, rather than in each caller, is what lets the sidebar, the terminal
+    /// keys, the table header and every "show in list" button write `query`
+    /// directly and still be right. The search text is the exception because
+    /// it narrows *within* a recipe. See BUGS.md, 2026-12-18 (vbx-53i).
+    @Published public var query = IssueQuery() {
+        didSet {
+            guard recipeIDs != nil || activeRecipe != nil else { return }
+            if !query.sameIgnoringSearch(as: oldValue) { clearRecipe() }
+        }
+    }
 
     // MARK: Navigation history
     //
@@ -277,6 +292,14 @@ public final class ProjectStore: ObservableObject {
     /// cannot be had by clearing the reason alone.
     var swallowsInjectedFailures = false
 
+    /// Answers a hybrid search in place of the engine: the seam a test slows
+    /// a search down through, to change the query while it is in flight.
+    var searchOverride: (@MainActor (String) async -> SearchResults)?
+
+    /// Answers a history walk in place of the engine (the argument is
+    /// `refresh`), for the same reason as ``searchOverride``.
+    var historyOverride: (@MainActor (Bool) async throws -> HistoryReport)?
+
     /// The one way the store reads a report it displays.
     ///
     /// Publishes the outcome under `report` — the failure on a throw, nothing
@@ -356,6 +379,14 @@ public final class ProjectStore: ObservableObject {
     /// Bumped by every open. A walk carries the generation it started under and
     /// publishes nothing if that is no longer the current one.
     private var historyGeneration = 0
+    /// A refresh asked for while a walk was running. The walk reads the
+    /// repository once, so a commit that lands mid-walk is not in its report;
+    /// the request is kept and the walk runs again when this one finishes,
+    /// rather than being dropped at the `historyLoading` guard.
+    private var historyRefreshPending = false
+    /// A search asked for while one was running: the inputs changed, so the
+    /// running search is answering a stale question. See ``runEngineSearch()``.
+    private var searchRerunPending = false
     @Published public private(set) var historyLoading = false
     /// Why history is unavailable — most often "not a git repository".
     @Published public private(set) var historyError: String?
@@ -900,6 +931,7 @@ public final class ProjectStore: ObservableObject {
             // an edit on disk — the same reason the beads themselves are
             // re-read here.
             await loadRecipes()
+            await reapplyActiveRecipe()
             if !skipPhase2 { await computePhase2() }
             // Every correlation attribution was computed against the old bead
             // set, so the report is stale. It is marked unloaded and a walk
@@ -1225,26 +1257,44 @@ public final class ProjectStore: ObservableObject {
     /// Only used in hybrid mode. The plain path stays on `IssueQuery`'s fuzzy
     /// ranking, which is synchronous and needs no index — searching should not
     /// wait on a round trip while someone is still typing.
+    ///
+    /// **Coalesces.** A call arriving while a search is in flight records that
+    /// the inputs changed and returns; the running call loops until the inputs
+    /// it searched are the current ones. Dropping the call instead left the
+    /// list ranked for "auth" under a box reading "auth token".
     public func runEngineSearch() async {
-        let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isLoaded, searchMode == .hybrid, !text.isEmpty else {
-            searchResults = .empty
+        guard !searchInFlight else {
+            searchRerunPending = true
             return
         }
-        guard !searchInFlight else { return }
-
         searchInFlight = true
         defer { searchInFlight = false }
-        // A failure leaves the list on the fuzzy ranking, which is still a
-        // ranking — so the scope bar says hybrid is unavailable, or the list
-        // would quietly be ordered by something other than what was chosen.
-        searchResults =
-            await fetch(.search) {
-                try await engine.search(
-                    text, mode: searchMode, limit: 50,
-                    preset: searchWeights == nil ? searchPreset : nil,
-                    weights: searchWeights, minScore: searchMinScore)
-            } ?? .empty
+
+        repeat {
+            searchRerunPending = false
+            let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isLoaded, searchMode == .hybrid, !text.isEmpty else {
+                searchResults = .empty
+                continue
+            }
+            // A failure leaves the list on the fuzzy ranking, which is still a
+            // ranking — so the scope bar says hybrid is unavailable, or the list
+            // would quietly be ordered by something other than what was chosen.
+            let results: SearchResults
+            if let searchOverride {
+                results = await searchOverride(text)
+            } else {
+                results =
+                    await fetch(.search) {
+                        try await engine.search(
+                            text, mode: searchMode, limit: 50,
+                            preset: searchWeights == nil ? searchPreset : nil,
+                            weights: searchWeights, minScore: searchMinScore)
+                    } ?? .empty
+            }
+            // An answer to a question that has since changed is not published.
+            if !searchRerunPending { searchResults = results }
+        } while searchRerunPending
     }
 
     /// True when the list should show engine-ranked results.
@@ -1253,9 +1303,11 @@ public final class ProjectStore: ObservableObject {
     /// answer to what was asked, and falling back to the fuzzy ranking would
     /// show beads the threshold just excluded.
     public var isUsingEngineSearch: Bool {
-        searchMode == .hybrid && !query.searchText.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        ).isEmpty && (!searchResults.isEmpty || searchThresholdExcludedAll != nil)
+        let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The results must be for the text in the box: a ranking for "auth"
+        // kept under "auth token" is the wrong answer, not a slow one.
+        return searchMode == .hybrid && !text.isEmpty && searchResults.query == text
+            && (!searchResults.isEmpty || searchThresholdExcludedAll != nil)
     }
 
     /// The threshold, when it is the reason hybrid search found nothing.
@@ -1324,9 +1376,7 @@ public final class ProjectStore: ObservableObject {
         guard isLoaded else { return }
         do {
             let applied = try await engine.applyRecipe(named: name)
-            activeRecipe = applied.recipe
-            recipeIDs = applied.issueIDs
-            recipeTruncated = applied.truncated
+            adopt(applied)
             // A recipe that asks for the graph gets it; the rest leave the
             // current surface alone rather than yanking the user elsewhere.
             if applied.recipe.view.impliedSurface == "graph" { surface = .graph }
@@ -1343,6 +1393,30 @@ public final class ProjectStore: ObservableObject {
             operationError = error.localizedDescription
             clearRecipe()
         }
+    }
+
+    /// Re-runs the active recipe against the beads just reloaded.
+    ///
+    /// The engine evaluates a recipe once, into a list of ids, so without this
+    /// the list keeps the ids it selected at the time: a bead closed by `br`
+    /// stays in an "actionable" list until the recipe is clicked again. The
+    /// surface and the selection are left alone — a reload is not the user
+    /// choosing the recipe again. A recipe that no longer applies (removed
+    /// from the workspace's recipe file) is cleared and the reason reported.
+    func reapplyActiveRecipe() async {
+        guard let name = activeRecipe?.name else { return }
+        do {
+            adopt(try await engine.applyRecipe(named: name))
+        } catch {
+            operationError = error.localizedDescription
+            clearRecipe()
+        }
+    }
+
+    private func adopt(_ applied: AppliedRecipe) {
+        activeRecipe = applied.recipe
+        recipeIDs = applied.issueIDs
+        recipeTruncated = applied.truncated
     }
 
     /// Drops every filter that named something in the previous workspace.
@@ -1682,18 +1756,14 @@ public final class ProjectStore: ObservableObject {
     /// One gesture in both directions, so the pill reads as a toggle rather
     /// than two different commands depending on state.
     ///
-    /// An active recipe is cleared. A recipe owns the filter and the sort
-    /// wholesale — `applyRecipe(named:)` writes `query` outright — so a filter
-    /// the user has since edited by hand is no longer the recipe's. Leaving it
-    /// active would keep the sidebar claiming a recipe that no longer
-    /// describes what is on screen.
+    /// An active recipe is cleared, by `query`'s observer — as for every
+    /// other hand edit of the filter.
     public func toggleLabelFilter(_ label: String) {
         if query.labels.contains(label) {
             query.labels.remove(label)
         } else {
             query.labels.insert(label)
         }
-        if activeRecipe != nil { clearRecipe() }
     }
 
     /// Returns to the ordinary filter and sort.
@@ -1985,15 +2055,35 @@ public final class ProjectStore: ObservableObject {
     /// second workspace during the first one's walk publishes a report into a
     /// store that has moved on, and the user sees another project's commits.
     private func loadHistory(refresh: Bool, generation: Int) async {
-        guard isLoaded, !historyLoading else { return }
+        guard isLoaded else { return }
+        guard !historyLoading else {
+            if refresh { historyRefreshPending = true }
+            return
+        }
         guard refresh || !historyLoaded else { return }
 
         historyLoading = true
-        historyError = nil
         defer { historyLoading = false }
 
+        var refresh = refresh
+        repeat {
+            historyRefreshPending = false
+            await walkHistory(refresh: refresh, generation: generation)
+            // Only for the workspace that asked: a newer open starts its own.
+            refresh = true
+        } while historyRefreshPending && generation == historyGeneration && isLoaded
+        historyRefreshPending = false
+    }
+
+    private func walkHistory(refresh: Bool, generation: Int) async {
+        historyError = nil
         do {
-            let report = try await engine.history(refresh: refresh)
+            let report: HistoryReport
+            if let historyOverride {
+                report = try await historyOverride(refresh)
+            } else {
+                report = try await engine.history(refresh: refresh)
+            }
             guard generation == historyGeneration else { return }
             history = report
             // These read the same cached report, so they are cheap once the

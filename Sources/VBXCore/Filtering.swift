@@ -273,6 +273,15 @@ public struct IssueQuery: Sendable {
         self.sort = sort
     }
 
+    /// Whether the two differ in the search text at most.
+    ///
+    /// The search text narrows within an applied recipe; everything else here
+    /// is what a recipe replaces, so a change to it ends the recipe.
+    public func sameIgnoringSearch(as other: IssueQuery) -> Bool {
+        filter == other.filter && labels == other.labels
+            && assignees == other.assignees && sort == other.sort
+    }
+
     /// - Parameters:
     ///   - actionable: ids the engine reports as actionable. Required for
     ///     `.ready`, because readiness is a graph property, not a field.

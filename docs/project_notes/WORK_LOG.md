@@ -5,6 +5,59 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
+
+The Swift side no longer decodes and re-encodes the engine's `data`:
+`EngineEnvelope` (new, `Sources/VBXEngine/EngineEnvelope.swift`) slices it out
+of the envelope verbatim, replacing `AnyCodable`/`JSONValueBox`. vbx-cli prints
+those bytes, and its TOON path sends them through `BeadsEngine.toon`, the
+engine's `toon` method now taking `output_format` to restamp in place;
+`RobotEnvelope` is gone. `parity-check.py` gained a byte-stability check
+(`BYTE_STABLE_COMMANDS`, run twice each, JSON and TOON). `--pretty` still
+reformats through Foundation, sorted.
+
+## 2026-12-18 — a hand edit of the query ends the recipe; reload re-applies it (vbx-53i)
+
+`ProjectStore.query` clears an active recipe in its `didSet` when the filter,
+labels, assignees or sort change (search still narrows within it), so the
+sidebar, terminal keys, header sort and "show in list" buttons need no recipe
+handling. `reload()` re-runs the active recipe through the engine. Tests:
+`RecipeHandEditTests.swift`, one per scenario in the bead.
+
+## 2026-12-18 — beads.db related-table read failures are reported (vbx-ak4z)
+
+The SQLite loader counts a failed label, dependency or comment read as a read
+error with a warning, so the load is incomplete rather than empty. It also takes
+bv's dependency type column, `COALESCE(priority, 3)`, inline `labels` and the
+compaction columns. A table that is absent stays silent, as in bv.
+
+## 2026-12-18 — search and history walks coalesce instead of dropping calls (vbx-pvb)
+
+`ProjectStore.runEngineSearch` and `loadHistory` rerun when called mid-flight;
+`isUsingEngineSearch` needs `searchResults.query` to match the text. Tests in
+`CoalescedRerunTests.swift` use the `searchOverride` / `historyOverride` seams.
+
+## 2026-12-18 — every drawn input is in BeadTable's row fingerprint (vbx-x7e)
+
+The fingerprint is now one `Hashable` `RowFingerprint` (the whole `IssueRow`,
+the uncommitted mark, the edit refusal, the title accessories and a
+`drawnContext` carrying the store-side inputs), not a joined string of five
+fields. Tests: `RowFingerprintTests`, one case per input.
+
+## 2026-12-18 — ignore bv's state under every fixture (vbx-akjv)
+
+`.gitignore` now ignores `**/.bv/semantic/` and `**/.bv/baseline.json`, so the
+gate leaves `git status` clean; `Fixture.copy` already drops the same two paths.
+Test: `FixtureStateIgnoreTests` in `scripts/test-hooks.py`.
+
+## 2026-12-18 — terminal keys scoped to their own window (vbx-8xw)
+
+`TerminalKeyCatcher`'s coordinator now keeps its view and handles a key only
+when `event.window` is the view's window (`TerminalKeyCatcher.owns`), as
+`GraphScrollCatcher` already did. Before, with two workspaces open, another
+window's monitor could apply `j`, `b` or `o` to its own store and swallow the
+key. Regression test: `TerminalKeyWindowTests`.
+
 ## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
 
 `IssueQuery.fuzzyScore` matches the description by substring only; the doc

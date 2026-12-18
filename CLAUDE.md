@@ -63,6 +63,14 @@ them.
   blocker counts as resolved. The session's `records` (the `issues` payload)
   keep the tombstone; its `issues` (the analysis set) do not. Pick the one you
   mean. See ADR-021.
+- **An engine payload is never re-serialised in Swift.** `EngineEnvelope`
+  slices `data` out of the envelope as the engine's bytes; decode it once,
+  into the type you want, and print or forward it as it came. A trip through
+  `JSONSerialization` reorders keys per process, writes `/` as `\/` and `0.1`
+  as `0.10000000000000001` — and `json.loads` in the parity check cannot see
+  any of it, which is why it holds some commands byte-stable. To re-encode a
+  payload as TOON, hand its bytes to `BeadsEngine.toon`. See BUGS.md,
+  2026-12-18 (vbx-kp8c).
 - **An empty dependency type blocks**, matching bv's rule for rows written
   before the typed system. Since bv v0.25.0, `""`, `blocks`,
   `conditional-blocks` and `waits-for` block — not `parent-child`, `related`,

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -229,5 +231,46 @@ func TestTOONMethodRejectsAnEmptyRequest(t *testing.T) {
 		if _, err := s.Call("toon", req); err == nil {
 			t.Errorf("expected an error for %q", req)
 		}
+	}
+}
+
+// vbx-kp8c: vbx-cli hands the engine's payload bytes straight to the TOON
+// method, so restamping output_format happens here, in place, rather than on a
+// dictionary rebuilt in Swift that loses the engine's key order.
+func TestTOONMethodRestampsOutputFormatInPlace(t *testing.T) {
+	s := openFixture(t)
+	type result struct {
+		TOON string `json:"toon"`
+	}
+	stamped := call[result](t, s, "toon", map[string]any{
+		"value":         json.RawMessage(`{"z":1,"output_format":"json","a":"x/y"}`),
+		"output_format": "toon",
+	})
+	if want := "z: 1\noutput_format: toon\na: x/y"; stamped.TOON != want {
+		t.Errorf("stamped TOON = %q, want %q", stamped.TOON, want)
+	}
+
+	// No envelope, nothing invented: an object without the key, and a list.
+	bare := call[result](t, s, "toon", map[string]any{
+		"value":         json.RawMessage(`{"ids":["a"]}`),
+		"output_format": "toon",
+	})
+	if strings.Contains(bare.TOON, "output_format") {
+		t.Errorf("output_format was invented: %q", bare.TOON)
+	}
+	list := call[result](t, s, "toon", map[string]any{
+		"value":         json.RawMessage(`[1,2]`),
+		"output_format": "toon",
+	})
+	if strings.Contains(list.TOON, "output_format") {
+		t.Errorf("output_format was invented on a list: %q", list.TOON)
+	}
+
+	// Without the option the payload's own stamp is left alone.
+	plain := call[result](t, s, "toon", map[string]any{
+		"value": json.RawMessage(`{"output_format":"json"}`),
+	})
+	if plain.TOON != "output_format: json" {
+		t.Errorf("unstamped TOON = %q", plain.TOON)
 	}
 }

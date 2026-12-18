@@ -1271,6 +1271,25 @@ def test_bv_failure_is_a_difference(parity) -> None:
           and not parity.is_routine_skip("bv is not installed"))
 
 
+def test_byte_stability(parity) -> None:
+    print("\nvbx-cli's bytes, which json.loads cannot see (vbx-kp8c)")
+    args = ["--robot-priority"]
+    same = (0, '{"a":"x/y","g":0.1}', "")
+    check("identical runs are no difference", parity.byte_differences(same, same, args) == [])
+    reordered = (0, '{"g":0.1,"a":"x/y"}', "")
+    differences = parity.byte_differences(same, reordered, args)
+    check("a reordering is a difference, though the JSON is equal",
+          len(differences) == 1 and "byte 2" in differences[0], str(differences))
+    escaped = (0, '{"a":"x\\/y"}', "")
+    check("an escaped slash is a difference, even when stable",
+          len(parity.byte_differences(escaped, escaped, args)) == 1)
+    failed = (2, "", "boom")
+    check("a failed run is a difference",
+          "exited 2" in " ".join(parity.byte_differences(failed, failed, args)))
+    check("TOON is among the formats held byte-stable",
+          any("toon" in command for command in parity.BYTE_STABLE_COMMANDS))
+
+
 def main() -> int:
     parity = load_parity()
     test_modifier_rules(parity)
@@ -1299,6 +1318,7 @@ def main() -> int:
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_bv_failure_is_a_difference(parity)
+    test_byte_stability(parity)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed:")

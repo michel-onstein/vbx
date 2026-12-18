@@ -4,6 +4,85 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — vbx-cli printed Foundation's JSON, not the engine's (vbx-kp8c)
+
+**Symptom:** `vbx-cli --robot-priority` gave different bytes on each run of an
+unchanged workspace — keys in a per-process order, `/` escaped as `\/`, `0.1`
+printed as `0.10000000000000001` — and `--format toon` a different field order
+per run. **Cause:** `BeadsEngine.invoke` decoded every envelope's `data` into an
+`AnyCodable` tree and rebuilt it with `JSONSerialization`; the TOON path then
+rebuilt it twice more. Every response was parsed three times — 0.2 s for 2,000
+beads against 0.008 s for one parse. `parity-check.py` reads with `json.loads`,
+so it saw none of it. **Fix:** `EngineEnvelope.parse` slices `data` out of the
+envelope as the engine's bytes; vbx-cli prints them, and `BeadsEngine.toon`
+hands them to the engine, whose `toon` method restamps `output_format` in place.
+**Regression tests:** `envelopeDataIsVerbatim`, `enginePayloadIsGoSpelling`
+and `toonRestampsOutputFormat` in `EngineTests.swift`;
+`TestTOONMethodRestampsOutputFormatInPlace`; and the parity harness's byte
+stability check (`test_byte_stability` in `scripts/test-parity-check.py`).
+
+## 2026-12-18 — a hand edit of the query did nothing while a recipe was applied (vbx-53i)
+
+**Symptom:** with the "actionable" recipe applied, choosing "Closed" in the
+sidebar highlighted the row and left the list alone; a Title header click moved
+the chevron, not the order; "Show in list" from Labels showed the recipe's
+beads; a bead closed with `br` stayed listed until the recipe was clicked
+again. **Cause:** `visibleIssues` ignores the filter, labels and sort while
+`recipeIDs` is set, and only `toggleLabelFilter` cleared the recipe — every
+other writer of `query` left it; and `recipeIDs` was computed once, in
+`applyRecipe`. **Fix:** `query`'s `didSet` clears the recipe when anything but
+the search text changes (`IssueQuery.sameIgnoringSearch`), and `reload()`
+re-applies an active recipe. **Prevention:** a new writer of `query` needs no
+recipe handling of its own. **Regression tests:** `RecipeHandEditTests.swift`.
+
+## 2026-12-18 — beads.db label, dependency and comment read failures loaded as empty (vbx-ak4z)
+
+**Symptom:** a failed or truncated read of `dependencies` (I/O error, a column
+named differently) loaded with no dependencies and no warning, so every blocked
+bead read as ready and `complete` stayed true. **Cause:** `loadLabels`,
+`loadDependencies` and `loadComments` returned an empty map on a query error,
+skipped scan errors and never checked `rows.Err()`. **Fix:** each counts a read
+error into `stats.Errors` with a warning, as bv's `ReadErrors` does. Also ported
+bv's `dependency_type`/`type`/`''` column choice, `COALESCE(priority, 3)`, the
+inline `labels` JSON column and `compacted_at`/`compacted_at_commit`.
+**Regression tests:** `TestLoadSQLiteReportsAnUnreadableDependenciesTable`,
+`...ARelatedQueryThatFails`, `...SelectsTheDependencyTypeColumnAsBvDoes`,
+`...DefaultsAMissingPriorityToThree`, `...ReadsInlineLabelsAndCompactionColumns`
+in `sqlite_test.go`.
+
+## 2026-12-18 — a search or history refresh asked for mid-flight was dropped (vbx-pvb)
+
+**Symptom:** typing "auth" then "auth token" in hybrid mode before the first
+round trip returned left the list ranked for "auth" under "auth token". A
+`refresh: true` walk requested by a commit landing mid-walk was likewise lost.
+**Cause:** `runEngineSearch` returned at `guard !searchInFlight` and
+`loadHistory` at `guard !historyLoading`, recording nothing, and
+`isUsingEngineSearch` never compared `searchResults.query` with the text.
+**Fix:** both record a pending rerun and the running call loops until nothing
+is pending; `isUsingEngineSearch` requires the results' query to equal the
+text. **Regression tests:** `CoalescedRerunTests.swift`.
+
+## 2026-12-18 — rows kept stale PageRank, commits, labels and dependency counts (vbx-x7e)
+
+**Symptom:** after Phase 2 or the history walk landed, visible rows kept "—"
+until scrolled off and back; label, type, blocks/blocked-by and filtered-pill
+changes did not redraw. **Cause:** `BeadTable` reloads only when its fingerprint
+changes, and the fingerprint listed five hand-picked fields. **Fix:** the
+fingerprint is a `Hashable` value of the whole `IssueRow` plus the store-side
+inputs (`drawnContext`). **Prevention:** a new `IssueRow` field is fingerprinted
+automatically; a store-side input goes in `DrawnContext`. **Regression test:**
+`RowFingerprintTests`.
+
+## 2026-12-18 — bv's fixture index was untracked-but-committable (vbx-akjv)
+
+**Symptom:** a full gate left `Fixtures/search/.bv/` and `Fixtures/dropped/.bv/`
+untracked, so a worktree could not be removed without `--force`. **Cause:**
+`.bv/semantic/` and `.bv/baseline.json` contain a slash, which anchors a
+gitignore pattern to the root, so only the root `.bv` was covered.
+**Fix:** `**/`-prefixed patterns; they match the state `Fixture.copy` drops, and
+the tracked `Fixtures/dropped-workspace/.bv/workspace.yaml` stays visible.
+**Regression test:** `FixtureStateIgnoreTests` in `scripts/test-hooks.py`.
+
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was
