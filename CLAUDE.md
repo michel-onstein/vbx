@@ -325,7 +325,8 @@ them.
   as bv does. See ADR-027.
 - **Where a vbx-cli modifier applies is declared once, in `ModifierRules`**
   (VBXCore) — bv's `modifierRules`, in bv's order, with bv's message and
-  **exit 1** (bv's status for these, not the 2 of an unparseable value).
+  **exit 1** — bv's status for these, as for a flag value it cannot parse
+  (vbx-c7ga); vbx-cli's own usage errors default to 2.
   Adding a modifier flag to vbx-cli means adding its rule there; `--help` is
   printed from the table, and `test-parity-check.py` fails when a bv modifier
   vbx-cli parses has no rule, a rule differs from bv's source, or a rule has
