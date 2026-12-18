@@ -351,3 +351,38 @@ func tableTermination() {
     #expect(blocks.count == 2)
     #expect(blocks.last == .paragraph("Back to prose."))
 }
+
+// MARK: - CRLF line endings
+//
+// `components(separatedBy: .newlines)` splits `\r` and `\n` separately, so
+// every CRLF read as a blank line (vbx-h1mh).
+
+@Test("A CRLF numbered list is one list, not one per item")
+func crlfNumberedList() {
+    let blocks = MarkdownParser.parse("1. one\r\n2. two\r\n3. three")
+    #expect(blocks == [.numberedList(["one", "two", "three"])])
+}
+
+@Test("A CRLF table is recognised")
+func crlfTable() {
+    let blocks = MarkdownParser.parse("| a | b |\r\n|---|---|\r\n| 1 | 2 |")
+    #expect(blocks.count == 1)
+    guard case .table(let headers, let rows, _) = blocks.first else {
+        Issue.record("expected a table, got \(blocks)")
+        return
+    }
+    #expect(headers == ["a", "b"])
+    #expect(rows == [["1", "2"]])
+    #expect(MarkdownParser.looksLikeMarkdown("| a | b |\r\n|---|---|\r\n| 1 | 2 |"))
+}
+
+@Test("A CRLF fenced code block is not double-spaced")
+func crlfFence() {
+    let blocks = MarkdownParser.parse("```\r\nlet a = 1\r\nlet b = 2\r\n```")
+    #expect(blocks == [.codeBlock(language: nil, code: "let a = 1\nlet b = 2")])
+}
+
+@Test("CRLF soft-wrapped lines stay one paragraph")
+func crlfParagraph() {
+    #expect(MarkdownParser.parse("one\r\ntwo").count == 1)
+}

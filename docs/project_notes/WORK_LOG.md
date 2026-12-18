@@ -17,6 +17,26 @@ switching the receiving one. Tests in `AutomationTests.swift`.
 
 ---
 
+## 2026-12-18 — graph draw and hover no longer quadratic (vbx-izj)
+
+`GraphCanvas` takes the maximum PageRank once at init instead of scanning it
+inside `radius(for:)` per node, in draw and in hit-testing. `GraphView` holds
+its layout key in state, refreshed when the store publishes rather than hashed
+on every `body` (every pan, pinch and hover). `issuesByID` and `visibleIssues`
+were already memoised in `ProjectStore`, so the canvas only copies a reference.
+
+## 2026-12-18 — Markdown parses CRLF as single line breaks (vbx-h1mh)
+
+`MarkdownParser.parse` and `looksLikeMarkdown` split lines through one helper,
+`splitLines`, on `Character.isNewline`, so CRLF text is no longer double-spaced.
+Tests for a CRLF list, table, fence and paragraph. See BUGS.md, 2026-12-18.
+
+## 2026-12-18 — graph layout keyed on the visible set, centred on landing (vbx-rjp)
+
+`GraphView` rebuilds on a hash of the visible ids and edges (`GraphLayoutKey`)
+instead of counts, drops a cancelled rebuild's result, and centres the camera
+through `GraphCamera` when a layout first lands and on Reset view. See BUGS.md.
+
 ## 2026-12-18 — the store caches its derived collections (vbx-x7b)
 
 `issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,

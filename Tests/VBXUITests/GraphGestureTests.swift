@@ -131,6 +131,24 @@ struct GraphGestureTests {
         #expect(empty == GraphCamera(zoom: 2, pan: CGSize(width: 5, height: 6)))
     }
 
+    @Test("The layout key follows the visible ids and edges, not their count (vbx-rjp)")
+    func layoutKey() {
+        let edge = GraphEdge(from: "a", to: "b", type: DependencyType(rawValue: "blocks"))
+        let a = GraphLayoutKey.make(ids: ["a", "b", "c"], edges: [edge])
+        // Same count, different beads: the graph must be rebuilt.
+        #expect(a != GraphLayoutKey.make(ids: ["a", "b", "d"], edges: [edge]))
+        #expect(a != GraphLayoutKey.make(ids: ["a", "b", "c"], edges: []))
+        #expect(a == GraphLayoutKey.make(ids: ["a", "b", "c"], edges: [edge]))
+    }
+
+    @Test("Reset view centres through the camera rather than a bare camera (vbx-rjp)")
+    func resetCentres() {
+        let framed = GraphCamera().centred(
+            content: CGSize(width: 400, height: 300), in: CGSize(width: 1000, height: 600))
+        #expect(framed.pan.width == 300)
+        #expect(framed != GraphCamera())
+    }
+
     // MARK: - Hit-testing
 
     @Test("A click lands on the node drawn under it, at any zoom")
@@ -138,8 +156,8 @@ struct GraphGestureTests {
         let layout = GraphLayoutEngine.layout(
             nodes: ["a", "b", "c"],
             edges: [
-                GraphEdge(from: "a", to: "b", type: .blocks),
-                GraphEdge(from: "b", to: "c", type: .blocks),
+                GraphEdge(from: "a", to: "b", type: DependencyType(rawValue: "blocks")),
+                GraphEdge(from: "b", to: "c", type: DependencyType(rawValue: "blocks")),
             ])
         let node = try #require(layout.nodes.first)
 
@@ -265,9 +283,9 @@ struct GraphGestureTests {
         let layout = GraphLayoutEngine.layout(
             nodes: ["a", "b", "c", "d"],
             edges: [
-                GraphEdge(from: "a", to: "b", type: .blocks),
-                GraphEdge(from: "b", to: "c", type: .blocks),
-                GraphEdge(from: "a", to: "d", type: .blocks),
+                GraphEdge(from: "a", to: "b", type: DependencyType(rawValue: "blocks")),
+                GraphEdge(from: "b", to: "c", type: DependencyType(rawValue: "blocks")),
+                GraphEdge(from: "a", to: "d", type: DependencyType(rawValue: "blocks")),
             ])
         let issues = ["a", "b", "c", "d"].reduce(into: [String: VBXCore.Issue]()) {
             $0[$1] = VBXCore.Issue(id: $1, title: $1.uppercased(), status: .open)
@@ -301,5 +319,27 @@ struct GraphGestureTests {
         #expect(
             zoomed.inkCoverage() != framed.inkCoverage(),
             "zooming changed nothing on screen")
+    }
+
+    /// The maximum PageRank is taken once per canvas (vbx-izj), and radii still
+    /// scale against it: the top node is largest, the rest proportional, and an
+    /// absent or all-zero PageRank is uniform.
+    @Test("Node radius scales against a PageRank maximum held by the canvas")
+    func radiusUsesCachedMaximum() {
+        let layout = GraphLayout.empty
+        let ranked = GraphCanvas(
+            layout: layout, issuesByID: [:], actionable: [],
+            pageRank: ["a": 0.4, "b": 0.2])
+        #expect(ranked.maxPageRank == 0.4)
+        #expect(ranked.radius(for: "a") == 29)
+        #expect(ranked.radius(for: "b") == 21)
+        #expect(ranked.radius(for: "missing") == 16)
+
+        let absent = GraphCanvas(
+            layout: layout, issuesByID: [:], actionable: [], pageRank: nil)
+        #expect(absent.radius(for: "a") == 16)
+        let zero = GraphCanvas(
+            layout: layout, issuesByID: [:], actionable: [], pageRank: ["a": 0])
+        #expect(zero.radius(for: "a") == 16)
     }
 }
