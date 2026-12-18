@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A directly opened data file took its grandparent as the project directory (vbx-1ueu)
+
+**Symptom:** opening `/Users/x/exports/issues.jsonl` read and wrote recipes, the baseline, the search
+index and sprints under `/Users/x/.bv` and `/Users/x/.beads` — possibly another workspace's — while
+feedback and history used the file's own directory. **Cause:** `Session.projectDir` was
+`Dir(Dir(source))`, true only for `<project>/.beads/<file>`. **Fix:** a non-workspace source has a
+project directory only when its parent is named `.beads` (a workspace's, `.bv`); otherwise those
+reports and writes fail with `errNoProjectDir`, and feedback and history agree. **Regression test:**
+`project_dir_test.go`.
+
+---
+
 ## 2026-12-18 — export_preview leaked servers and consumed SIGTERM (vbx-qfd1)
 
 **Symptom:** each Preview Locally left a listener in 8787-8887 and a live-reload file watcher for

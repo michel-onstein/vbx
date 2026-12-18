@@ -51,6 +51,11 @@ func feedbackDir(source, kind string) string {
 	if kind == "workspace" {
 		return filepath.Join(filepath.Dir(filepath.Dir(source)), ".beads")
 	}
+	// A data file outside a .beads directory has no feedback: the file's own
+	// directory is somebody else's, as projectDir's is.
+	if projectDirOf(source, kind) == "" {
+		return ""
+	}
 	return filepath.Dir(source)
 }
 

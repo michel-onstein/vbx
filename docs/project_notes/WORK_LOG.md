@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — A bare data file has no project directory (vbx-1ueu)
+
+`projectDirOf` in `Engine/bridge/engine/alerts.go` now returns a directory only for
+`<project>/.beads/<file>` (or `<root>/.bv/workspace.yaml`). Recipes, baseline, drift, search index and
+sprints are unavailable with `errNoProjectDir` for any other opened file; `feedbackDir` and
+`historyPlace` use the same rule. Tests: `project_dir_test.go`. See BUGS.md.
+
+---
+
 ## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
 
 `vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
