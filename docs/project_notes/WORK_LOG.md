@@ -5,16 +5,6 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
-## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
-
-`IssueFilter.open` keeps every status except closed and tombstone
-(`IssueStatus.isActive`), as bv's `!isClosedLikeStatus` does, so blocked,
-deferred, review and custom statuses no longer fall out of both Open and
-Closed. The sidebar counts follow, being computed through the same query.
-Test updated; FEATURE_PARITY.md notes it.
-
----
-
 ## 2026-12-18 — a failed gh lookup no longer tags a patch (vbx-kauk)
 
 `version-bump.sh` now checks `gh pr view`'s exit status: a failure is `gh-failed`, not
@@ -49,6 +39,8 @@ inside `radius(for:)` per node, in draw and in hit-testing. `GraphView` holds
 its layout key in state, refreshed when the store publishes rather than hashed
 on every `body` (every pan, pinch and hover). `issuesByID` and `visibleIssues`
 were already memoised in `ProjectStore`, so the canvas only copies a reference.
+
+---
 
 ## 2026-12-18 — Markdown parses CRLF as single line breaks (vbx-h1mh)
 

@@ -2,8 +2,7 @@ import Foundation
 
 /// The four top-level filters bv binds to `o`, `r`, `c` and `a`.
 public enum IssueFilter: String, CaseIterable, Sendable, Identifiable {
-    /// Everything except closed and tombstoned, as bv's `o` is
-    /// (`!isClosedLikeStatus`): blocked, deferred, review and custom statuses stay.
+    /// Open and in-progress.
     case open
     /// Actionable: open with no unresolved blocking dependency.
     case ready
@@ -300,7 +299,7 @@ public struct IssueQuery: Sendable {
 
     private func matches(_ issue: Issue, actionable: Set<String>) -> Bool {
         switch filter {
-        case .open where !issue.status.isActive: return false
+        case .open where !issue.status.isOpen: return false
         case .ready where !actionable.contains(issue.id): return false
         case .closed where !issue.status.isClosed: return false
         case .all where issue.status.isTombstone: return false

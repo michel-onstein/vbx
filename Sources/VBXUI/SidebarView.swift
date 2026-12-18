@@ -98,7 +98,7 @@ extension IssueFilter {
     /// screen says so. `deferred` is the engine's count; this only words it.
     func explanation(deferred: Int) -> String {
         switch self {
-        case .open: return "Every bead that is not closed or deleted."
+        case .open: return "Open and in-progress beads."
         case .closed: return "Closed beads."
         case .all: return "Every bead."
         case .ready:

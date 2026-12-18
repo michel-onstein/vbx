@@ -87,7 +87,7 @@ public enum IssueStatus: RawRepresentable, Codable, Sendable, Hashable {
     public var isClosed: Bool { self == .closed }
     public var isTombstone: Bool { self == .tombstone }
 
-    /// Work still on the table: the Open filter, as bv's `o` (`!isClosedLikeStatus`).
+    /// Work still on the table, for the "all but archived" filter.
     public var isActive: Bool { !isClosed && !isTombstone }
 
     /// Position in the workflow, for ordering the Status column.

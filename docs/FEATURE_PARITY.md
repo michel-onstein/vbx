@@ -300,7 +300,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 |---|---|---|---|
 | List view with virtualization | `NSTableView` via `NSViewRepresentable`, multi-select, sortable columns, per-cell editing | Native | 0 |
 | Sort modes (default, created ↑/↓, priority, updated) | Column-header sorting + a Sort menu preserving `bv`'s exact orderings | Engine + Native | 0 |
-| Filters: open / ready / closed / all | Sidebar filter section + toolbar segmented control; Open is bv's `o`, every status but closed and tombstone, so blocked, deferred and review beads show (vbx-irnd) | Engine + Native | 0 |
+| Filters: open / ready / closed / all | Sidebar filter section + toolbar segmented control | Engine + Native | 0 |
 | Fuzzy search | `.searchable` field | Engine + Native | 0 |
 | Semantic search + mode toggle | Search scope bar | Engine + Native | 2 |
 | Hybrid search with weight presets | Weights popover | Engine + Native | 2 |
