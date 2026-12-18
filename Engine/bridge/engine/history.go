@@ -141,10 +141,15 @@ type historyPlace struct {
 // history in vbx where bv reports "not a git repository".
 func (s *Session) historyPlace() (historyPlace, error) {
 	s.mu.RLock()
-	source := s.source
+	source, kind := s.source, s.kind
 	s.mu.RUnlock()
 	if source == "" {
 		return historyPlace{}, fmt.Errorf("session has no source")
+	}
+	// The same directory every other project report is read from; a bare
+	// data file has none, and its own directory is not a beads directory.
+	if projectDirOf(source, kind) == "" {
+		return historyPlace{}, errNoProjectDir
 	}
 	beadsDir := filepath.Dir(source)
 	beadsPath, err := resolveCorrelationBeadsPath(beadsDir)

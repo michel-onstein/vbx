@@ -18,6 +18,32 @@ A flag's `--help` text outside those sections (the pair lines, priority) is stil
 Checked by running 50 invocations through the old and new binary: same output and exit codes. Tests:
 `FlagSpecsTests`; `test-parity-check.py` now reads parsed flags from the table.
 
+## 2026-12-18 — Stable repo badge colour (vbx-d3s)
+
+`RepoBadge` now picks its palette slot with FNV-1a over the name's UTF-8 bytes instead of the
+per-process `hashValue`, so a repository keeps its colour across launches. Test pins names to indices.
+
+## 2026-12-18 — Tree shows cyclic beads and only blocking, visible children (vbx-tit)
+
+New `TreeOutline` holds the Tree's root and child rules: one member of each unrooted dependency
+cycle becomes a marked root, and children are visible beads with a blocking dependency on the
+parent. `TreeView` uses it. Tests in `TreeOutlineTests`.
+
+## 2026-12-18 — A bare data file has no project directory (vbx-1ueu)
+
+`projectDirOf` in `Engine/bridge/engine/alerts.go` now returns a directory only for
+`<project>/.beads/<file>` (or `<root>/.bv/workspace.yaml`). Recipes, baseline, drift, search index and
+sprints are unavailable with `errNoProjectDir` for any other opened file; `feedbackDir` and
+`historyPlace` use the same rule. Tests: `project_dir_test.go`. See BUGS.md.
+
+---
+
+## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
+
+`BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
+`EditableCell` is editable only around `editColumn`. Its stack uses `.fill`, so the trailing badge
+stays at the cell's end now that the field is non-editable between edits. See BUGS.md.
+
 ## 2026-12-18 — Reusing the opened repository: measured, not worth it (vbx-czvu)
 
 `Engine/bridge/objgit/bench_test.go` times one history report's eight command lines (rev-parse, three

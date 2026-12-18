@@ -28,7 +28,7 @@ func (s *Session) workspaceRoot() string {
 func (s *Session) loadSprints() ([]model.Sprint, error) {
 	root := s.workspaceRoot()
 	if root == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 	sprints, err := loader.LoadSprints(root)
 	if err != nil {

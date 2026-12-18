@@ -226,7 +226,7 @@ func (s *Session) vectorIndex(
 ) (*search.VectorIndex, error) {
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 	path := search.DefaultIndexPath(dir, cfg)
 
