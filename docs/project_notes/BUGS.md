@@ -4,6 +4,14 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a hidden-column marker kept a stale run (vbx-7oq)
+
+**Symptom:** hide "Blocks", then the adjacent "Blocked by": a double-click on the rule
+restored one column, not both. **Cause:** `refresh()` compared marker x positions and count
+only; the rule does not move when its run grows, so the titles stayed stale. **Fix:** markers
+are compared whole and carry column identifiers. **Test:** `HiddenColumnMarkerTests`,
+"Hiding a column next to a hidden one changes what the marker restores".
+
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 
 **Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach

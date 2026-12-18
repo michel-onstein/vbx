@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — hidden-column markers keyed by identifier, table handed over (vbx-7oq)
+
+`HiddenColumnMarkerView.refresh()` now compares markers whole (position and run), so hiding
+the column beside an already hidden one updates what the double-click restores. Runs are
+keyed by column identifier, not header title, and `BeadTable` hands its table to the markers
+through a `TableReference` instead of the markers searching the window. Regression test:
+`Hiding a column next to a hidden one changes what the marker restores`.
+
 ## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
 
 `Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is
