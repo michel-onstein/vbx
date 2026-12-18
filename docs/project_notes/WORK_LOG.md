@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
+
+`BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
+`EditableCell` is editable only around `editColumn`. Its stack uses `.fill`, so the trailing badge
+stays at the cell's end now that the field is non-editable between edits. See BUGS.md.
+
+---
+
 ## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
 
 `vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
