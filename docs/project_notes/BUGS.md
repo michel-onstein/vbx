@@ -4,6 +4,29 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A br edit still in the WAL was invisible in a beads.db workspace
+
+**Symptom:** in a workspace read from `beads.db`, an edit `br` had committed
+but not yet checkpointed did not show: the bead appeared as it was before the
+edit. On 2026-11-13 the main checkout's `beads.db-wal` held 4152 bytes of such
+frames. (vbx-i76.)
+
+**Cause:** the reader opened the database `mode=ro&immutable=1` (vbx-1sw).
+`immutable=1` tells SQLite the file cannot change, so it never opens the
+`-wal`, and every commit still there is skipped. bv 0.26's DSN rejects
+`immutable=1` for this reason (br GH#555).
+
+**Fix:** `LoadSQLite` reads with bv 0.26's WAL-aware DSN, inside one
+transaction. Where that read fails it falls back to the immutable read and
+warns when the `-wal` may hold commits. See ADR-030.
+
+**Prevention:** `TestLoadSQLiteSeesUncheckpointedWALCommits` in
+`Engine/bridge/engine/sqlite_test.go` edits a title and adds a label in the
+WAL alone and asserts both load; `TestLoadSQLiteReportsAWALItCannotRead`
+asserts the fallback and its warning. Both fail with the immutable DSN.
+
+---
+
 ## 2026-12-18 — Linked bead ids lost their pointer and tooltip on macOS 27
 
 **Symptom:** both cursor tests in "Bead link cursors" failed on macOS 27.2

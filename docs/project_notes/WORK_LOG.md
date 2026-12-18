@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — beads.db is read through its WAL (vbx-i76)
+
+The SQLite reader dropped `immutable=1` for bv 0.26's read-only, WAL-aware
+DSN, so a commit `br` has not checkpointed is visible, and reads every table
+in one transaction. When that read fails it falls back to the immutable read
+with a warning. Measured against `br` 0.7.6 first: no failed write and no
+`.br_recovery` run after a WAL-aware read. See ADR-030 and BUGS.md,
+2026-12-18.
+
+---
+
 ## 2026-12-18 — Bead link cursors work again on macOS 27 (vbx-20f)
 
 macOS 27 no longer backs selectable SwiftUI text with an `NSTextField`, so
