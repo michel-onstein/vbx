@@ -7,6 +7,20 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.6 — 2026-12-18
+
+### Fixes
+
+- fix(edit): stop a child whose task was cancelled before it launched (vbx-b11)
+- Resolve BUGS.md merge markers (vbx-00vx)
+- fix(search): stop fuzzy search matching every bead through its description (vbx-00vx)
+- fix(history): walk history again after a reload so commit counts survive edits (vbx-orf)
+- fix(parity): compare nested path, source and version fields instead of dropping them (vbx-9z25)
+- fix(release): strip a user name from the origin URL in release-notes PR links (vbx-b90a)
+- fix(edit): run br off the main thread, drain both pipes, and time it out (vbx-b11)
+- fix(releases): list only tags merged into HEAD in the release notes (vbx-kgpj)
+- fix(parity): fail when bv errors or its subtree is missing (vbx-7vuc)
+
 ## 0.32.5 — 2026-12-18
 
 ### Fixes
