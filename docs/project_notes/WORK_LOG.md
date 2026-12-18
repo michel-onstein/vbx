@@ -14,6 +14,16 @@ the last refresh was built for. An index rewrite, fetch, gc or a commit in anoth
 worktree no longer re-decodes every bead at `HEAD` nor re-walks the history. Tests:
 `GitEventHeadTests` (Swift), `TestHeadRevisions*` (Go).
 
+## 2026-12-18 — six vbx-cli numeric flags refuse a bad value, with bv's exit 1 (vbx-c7ga)
+
+`--forecast-agents`, `--agents`, `--min-confidence`, `--suggest-confidence`,
+`--robot-max-results` and `--robot-min-confidence` go through `intValue` and its
+new `doubleValue` twin. Both now exit **1** with cobra's own line with no "Error:"
+label (`UsageError.bare`) — bv 0.26.0's status, read by running it, not the 2
+the file header had assumed; so `--graph-depth` and the other `intValue` flags
+change from 2 to 1 as well. `parity-check.py` compares one refused value per
+flag.
+
 ## 2026-12-18 — build-engine.sh skips an unchanged engine (vbx-c3x9)
 
 `build-engine.sh` keys the archive on a digest of every file under
