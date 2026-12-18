@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — objgit converts encoded commits to UTF-8 (vbx-b5lq)
+
+Commits carrying an `encoding` header are re-encoded to UTF-8 for `%an`, `%ae`, `%s` and `%b`,
+as git does; an unknown charset is refused. `golang.org/x/text` is now a direct dependency (it
+was already acknowledged).
+
+---
+
 ## 2026-12-18 — a failed gh lookup no longer tags a patch (vbx-kauk)
 
 `version-bump.sh` now checks `gh pr view`'s exit status: a failure is `gh-failed`, not
