@@ -127,6 +127,10 @@ type Session struct {
 	// feedbackWriteMu serialises the load-modify-save of a feedback write,
 	// so two verdicts recorded at once cannot each overwrite the other.
 	feedbackWriteMu sync.Mutex
+	// previews are the bundle servers export_preview started, by bundle
+	// path. Close stops them; see preview.go.
+	previewMu sync.Mutex
+	previews  map[string]*previewServer
 	// feedbackCommandDir, feedbackCommandDirErr and feedbackLoadErr are set
 	// only for a FeedbackCommand session: the beads directory bv resolved
 	// (or why it could not), and why the issues it scores a verdict against
@@ -463,6 +467,7 @@ func (s *Session) pinClock(an *analysis.Analyzer) func() {
 
 // Close releases session state.
 func (s *Session) Close() {
+	s.stopAllPreviews()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.issues, s.records, s.readiness = nil, nil, nil
@@ -563,6 +568,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.exportSite(req)
 	case "export_preview":
 		return s.previewSite(req)
+	case "export_preview_stop":
+		return s.stopPreview(req)
 	case "export_deploy_github":
 		return s.deployGitHub(req)
 	case "export_cloudflare_hint":

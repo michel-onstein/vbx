@@ -180,6 +180,7 @@ public struct ExportWizard: View {
                     if store.sitePreview.isRunning {
                         Link(store.sitePreview.url, destination: URL(string: store.sitePreview.url)!)
                             .font(.caption)
+                        Button("Stop Preview") { Task { await store.stopSitePreview() } }
                     }
                     Spacer()
                 }

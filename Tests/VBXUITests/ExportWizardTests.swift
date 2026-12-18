@@ -74,6 +74,31 @@ struct ExportWizardTests {
         await store.close()
     }
 
+    @Test("A preview is reused on a repeat and gone after Stop Preview")
+    func previewStops() async throws {
+        let store = await Fixture.loadedStore()
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("vbx-site-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        await store.buildSite(
+            into: directory, title: "Demo", interactiveGraph: false, githubWorkflow: false)
+        guard store.siteBundle.isBuilt else {
+            await store.close()
+            return
+        }
+
+        await store.previewSite()
+        let first = store.sitePreview
+        #expect(first.isRunning)
+        await store.previewSite()
+        #expect(store.sitePreview.port == first.port)
+
+        await store.stopSitePreview()
+        #expect(!store.sitePreview.isRunning)
+        await store.close()
+    }
+
     @Test("Deploying without a stored token says so instead of failing obscurely")
     func deployNeedsAToken() async throws {
         // The test process has no stored token, which is exactly the state a

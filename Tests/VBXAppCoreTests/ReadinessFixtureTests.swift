@@ -106,6 +106,23 @@ func readinessFixtureDeferredIsTheEngines() async throws {
     await store.close()
 }
 
+@MainActor
+@Test("A record with due_at and due_date takes due_at; external_ref arrives (bv 0.26)")
+func readinessFixtureDueAtWinsOverDueDate() async throws {
+    let store = ProjectStore()
+    store.skipPhase2 = true
+    await store.open(path: readinessPath)
+
+    // rdy-1 carries due_at 2026-09-01 and a conflicting due_date 2026-08-01.
+    let dueAt = try #require(ISO8601DateFormatter().date(from: "2026-09-01T00:00:00Z"))
+    #expect(store.issuesByID["rdy-1"]?.dueDate == dueAt)
+    #expect(store.issuesByID["rdy-1"]?.externalRef == "gh-4242")
+    #expect(store.issuesByID["rdy-2"]?.dueDate == nil)
+    #expect(store.issuesByID["rdy-2"]?.externalRef == nil)
+
+    await store.close()
+}
+
 /// bv 0.25.2's triage under `--recipe blocked`: rdy-14's own blocker, the
 /// subtree it gates, both newer blocking edge types, and the missing blocker.
 private let bvBlocked: Set<String> = ["rdy-7", "rdy-8", "rdy-9", "rdy-14", "rdy-16", "rdy-17"]

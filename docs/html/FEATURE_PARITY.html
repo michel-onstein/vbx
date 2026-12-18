@@ -1087,6 +1087,12 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 <td>—</td>
 </tr>
 <tr>
+<td><code>due_at</code> over <code>due_date</code>, and <code>external_ref</code> surfaced (bv 0.26)</td>
+<td><strong>Built</strong> — the engine's loader takes <code>due_at</code> over <code>due_date</code> (locked by <code>Fixtures/readiness</code> rdy-1); the Inspector header shows "Due" and "External ref" lines when a bead has them (vbx-5cy). Search documents carry <code>external_ref</code> through the engine; a search parity case that matches on one is not yet added</td>
+<td>Engine + Native</td>
+<td>—</td>
+</tr>
+<tr>
 <td>Repo picker (<code>w</code>)</td>
 <td>Sidebar repos section</td>
 <td>Engine + Native</td>

@@ -4,6 +4,21 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — export_preview leaked servers and consumed SIGTERM (vbx-qfd1)
+
+**Symptom:** each Preview Locally left a listener in 8787-8887 and a live-reload file watcher for
+the life of the process; 101 previews exhausted the range; closing the window left them up; while
+one lived, Go's `signal.Notify` took the app's first SIGTERM. **Cause:** `previewSite` ran bv's
+`StartPreviewWithConfig` on a goroutine, which returns only on a signal or serve error, with no
+handle kept. **Fix:** vbx serves the bundle from its own `http.Server` (`preview.go`, files through
+`os.Root`, bv's live-reload hub reused), keyed by bundle path in the session, reused on a repeat
+preview, stopped by `Session.Close` and by the new `export_preview_stop`, which the wizard's Stop
+Preview button and `resetSiteExport` call. No signal handling is installed. **Regression tests:**
+`preview_test.go` (reuse, stop, close, symlink escape) and `ExportWizardTests`, "A preview is
+reused on a repeat and gone after Stop Preview". The SIGTERM effect was not observed at runtime.
+
+---
+
 ## 2026-12-18 — A bad boolean `--flag=value` and a non-numeric `--relations-threshold` exited 2 (vbx-a7h5)
 
 **Symptom:** `--robot-triage=maybe` and `--relations-threshold high` exited 2 with an "Error:" line, where
@@ -30,6 +45,8 @@ puts the row's title back in the field".
 owner/name`, which creates under the owner, so the engine does the same: `/user/repos` when the owner
 is the token's login (case-insensitive), `/orgs/{owner}/repos` otherwise, and a 404/403 there names
 the owner in the error. **Regression test:** `TestEnsureRepositoryCreatesUnderTheNamedOwner`.
+
+---
 
 ## 2026-12-18 — Alert menus, empty state and notifications were built from the filtered report (vbx-6g9)
 
