@@ -16,6 +16,27 @@ with a warning. Measured against `br` 0.7.6 first: no failed write and no
 
 ---
 
+## 2026-12-18 — Operation failures stop showing as "Could not open workspace" (vbx-ajn)
+
+`ProjectStore.operationError` is a separate channel for failures of an
+operation on an open workspace (refused or failed writes, recipe and baseline
+saves, Phase 2, a failed reload). `ContentView` draws it as a dismissible
+`OperationErrorBanner` over the list; a successful `reload()` and opening a
+workspace clear it. `loadError` is now written only by an open that failed.
+
+## 2026-12-18 — Correlation follows bv 0.26 (vbx-tgb)
+
+`historyPlace` now falls back as bv 0.26's `resolveCorrelationBeadsPath` does:
+with no JSONL in the working tree but a `beads.db` or `metadata.json`, the
+history walks `jsonl_export` or `issues.jsonl`, as git recorded it. The
+parity harness gained `history (beads.db only)`, run against bv 0.26.0 over
+every history command. `--as-of` is not ported to the correlator: vbx-cli
+refuses it with the nine history commands (as it does with an export) instead
+of answering for the present. Porting it needs the historical source
+authority and objgit's revision-bearing `log` shapes, proven against git.
+
+---
+
 ## 2026-12-18 — Bead link cursors work again on macOS 27 (vbx-20f)
 
 macOS 27 no longer backs selectable SwiftUI text with an `NSTextField`, so

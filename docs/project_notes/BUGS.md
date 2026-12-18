@@ -27,6 +27,36 @@ asserts the fallback and its warning. Both fail with the immutable DSN.
 
 ---
 
+## 2026-12-18 — A refused edit replaced the window with "Could not open workspace" (vbx-ajn)
+
+**Symptom:** renaming a bead an agent had updated with `br` meanwhile (the
+ADR-022 refusal), or editing a closed bead, turned the whole detail pane into
+"Could not open workspace"; Reload did not bring the list back.
+
+**Cause:** twelve operation paths wrote `loadError`, whose only reader replaces
+the pane, and only an open cleared it.
+
+**Fix:** a separate `operationError`, drawn as a banner, cleared by the next
+successful reload. **Regression test:** `ImmutableClosedBeadsTests`
+`refusedEditKeepsTheList`, and the changed-since-read case in `BeadWriterTests`.
+
+## 2026-12-18 — History failed on a beads.db-only workspace (vbx-tgb)
+
+**Symptom:** `--robot-history` and the other history commands reported "finding
+beads file" on a workspace holding only a `beads.db`, where bv 0.26 walks it;
+`--as-of` on those commands silently answered for the present.
+
+**Cause:** `historyPlace` required a JSONL in the working tree, and
+vbx-cli mapped `--as-of` only to the revision `--robot-snapshot` and
+`--robot-diff` read.
+
+**Fix:** bv 0.26's fallback to `metadata.json`'s `jsonl_export` or
+`issues.jsonl`; `--as-of` is refused for the history commands. Locked in by
+`TestHistoryWalksABeadsDBOnlyWorkspace` and the `history (beads.db only)`
+parity fixture.
+
+---
+
 ## 2026-12-18 — Linked bead ids lost their pointer and tooltip on macOS 27
 
 **Symptom:** both cursor tests in "Bead link cursors" failed on macOS 27.2

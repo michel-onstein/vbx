@@ -683,7 +683,16 @@ func storeConflictReloadsAndExplains() async throws {
                 + BeadWriter.titleArguments(
                     bead.title + " (renamed)", for: bead.id, ifUnchangedSince: displayed)
         ])
-    #expect(store.loadError == BeadWriter.WriteError.changedSinceRead(id: bead.id).errorDescription)
+    #expect(
+        store.operationError
+            == BeadWriter.WriteError.changedSinceRead(id: bead.id).errorDescription)
+    // The workspace is loaded and fine: this must not read as a failed open,
+    // which would replace the whole list with "Could not open workspace".
+    #expect(store.loadError == nil)
+    #expect(store.isLoaded)
+    // A successful reload clears it; dismissing does too.
+    await store.reload(force: true)
+    #expect(store.operationError == nil)
     // Reloaded, so what is on screen is the newer record the message refers to.
     #expect(store.lastReloadAt != nil && store.lastReloadAt != reloadedBefore)
 }

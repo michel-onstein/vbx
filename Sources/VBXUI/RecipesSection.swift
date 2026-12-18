@@ -309,3 +309,30 @@ struct RecipeBanner: View {
         }
     }
 }
+
+/// Why an operation on the open workspace failed — a refused edit, a failed
+/// recipe or baseline save. Drawn above the list rather than in place of it,
+/// because the workspace is loaded and fine (vbx-ajn).
+struct OperationErrorBanner: View {
+    @EnvironmentObject var store: ProjectStore
+
+    var body: some View {
+        if let message = store.operationError {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text(message)
+                    .font(.caption)
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+                Spacer()
+                Button("Dismiss") { store.dismissOperationError() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Color.orange.opacity(0.12))
+            .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+}
