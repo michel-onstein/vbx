@@ -4,6 +4,29 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — objgit's show printed a TREESAME merge under a pathspec (vbx-jidq)
+
+**Symptom:** `show --numstat --format= <merge> -- . ':(exclude,glob)vendor/**'` printed the
+first-parent diff where git prints nothing, for a merge that matches its second parent on the
+pathspec. **Cause:** the TREESAME rule lived only in `log`; `showDiff` never asked it. Latent: no
+caller reached it. **Fix:** `hiddenByPaths` is the one rule, used by `log --no-walk` and `show`.
+**Regression test:** `TestShowOfAMergeTreesameUnderAPathspecMatchesGit`.
+
+---
+
+## 2026-12-18 — a branch named like a hash resolved to a commit (vbx-rw5p)
+
+**Symptom:** a branch or tag named `42`, `2025` or `beef` resolved to whichever commit's hash
+began that way; an ambiguous short SHA resolved silently; `rev-parse <annotated-tag>` printed the
+commit. **Cause:** go-git's `ResolveRevision` tries a hash prefix before a ref, has no
+four-character minimum and takes the first match. **Fix:** `objgit.ResolveCommit` /
+`ResolveObject` follow git's order. **Regression tests:** `TestARefIsResolvedBeforeAHashPrefix`,
+`TestANumericBranchNameIsABranch`, `TestAShortPrefixIsRefused`, `TestAnAmbiguousPrefixIsRefused`,
+`TestAnAnnotatedTagIsTheTagObject` (each against real git) and
+`TestSnapshotResolvesARefBeforeAHashPrefix`.
+
+---
+
 ## 2026-12-18 — a hidden-column marker kept a stale run (vbx-7oq)
 
 **Symptom:** hide "Blocks", then the adjacent "Blocked by": a double-click on the rule

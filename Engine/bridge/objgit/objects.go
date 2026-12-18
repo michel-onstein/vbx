@@ -15,7 +15,7 @@ func (r *repo) revParse(args []string, stdout io.Writer) error {
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		return unsupported("rev-parse %s", strings.Join(args, " "))
 	}
-	h, err := r.git.ResolveRevision(plumbing.Revision(args[0]))
+	h, err := ResolveObject(r.git, args[0])
 	if err != nil {
 		return fatal("ambiguous argument '%s': unknown revision or path not in the working tree.", args[0])
 	}
@@ -99,11 +99,11 @@ func (r *repo) lookup(name string) (plumbing.EncodedObject, error) {
 		return obj, err
 	}
 	if rev, p, ok := strings.Cut(name, ":"); ok {
-		h, err := r.git.ResolveRevision(plumbing.Revision(rev))
+		h, err := ResolveCommit(r.git, rev)
 		if err != nil {
 			return nil, nil
 		}
-		c, err := r.git.CommitObject(*h)
+		c, err := r.git.CommitObject(h)
 		if err != nil {
 			return nil, nil
 		}
@@ -121,11 +121,11 @@ func (r *repo) lookup(name string) (plumbing.EncodedObject, error) {
 		}
 		return obj, err
 	}
-	h, err := r.git.ResolveRevision(plumbing.Revision(name))
+	h, err := ResolveObject(r.git, name)
 	if err != nil {
 		return nil, nil
 	}
-	obj, err := r.git.Storer.EncodedObject(plumbing.AnyObject, *h)
+	obj, err := r.git.Storer.EncodedObject(plumbing.AnyObject, h)
 	if err == plumbing.ErrObjectNotFound {
 		return nil, nil
 	}

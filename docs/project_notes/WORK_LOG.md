@@ -12,6 +12,28 @@ indicator are rebuilt only when their inputs change; the row fingerprint is one 
 column widths are written to the layout once when the drag ends (`commitPendingWidths`) rather
 than per resize notification. Tests: `UpdateChurnTests`.
 
+## 2026-12-18 — objgit show and log share one TREESAME rule (vbx-jidq)
+
+`repo.hiddenByPaths` decides when a merge prints nothing under a pathspec; `log` and `showDiff`
+both call it, so `show` no longer prints a first-parent diff git would suppress. Differential
+test `TestShowOfAMergeTreesameUnderAPathspecMatchesGit` runs the merge shape against real git.
+
+---
+
+## 2026-12-18 — revisions resolve by git's rules (vbx-rw5p)
+
+`objgit.ResolveCommit` / `ResolveObject` replace go-git's `ResolveRevision` in objgit's
+`log`, `rev-parse` and `cat-file`, and in the engine's time-travel `resolve`. A full hash is a
+hash; a name that is a ref is the ref, before any abbreviated hash; an abbreviated hash needs
+four characters and exactly one match; an annotated tag is the tag object for `rev-parse` and
+peeled to its commit everywhere a commit is wanted. `~`/`^` suffixes still go to go-git, on the
+resolved full hash; `:` and `@{` forms are refused. User-supplied revisions reach this code
+through the app's time-travel field, `--as-of` and `--diff-since`; the correlator only ever passes
+`HEAD`. Tests: `Engine/bridge/objgit/revision_test.go` (differential against git) and
+`TestSnapshotResolvesARefBeforeAHashPrefix`.
+
+---
+
 ## 2026-12-18 — hidden-column markers keyed by identifier, table handed over (vbx-7oq)
 
 `HiddenColumnMarkerView.refresh()` now compares markers whole (position and run), so hiding
