@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
+
+The Swift side no longer decodes and re-encodes the engine's `data`:
+`EngineEnvelope` (new, `Sources/VBXEngine/EngineEnvelope.swift`) slices it out
+of the envelope verbatim, replacing `AnyCodable`/`JSONValueBox`. vbx-cli prints
+those bytes, and its TOON path sends them through `BeadsEngine.toon`, the
+engine's `toon` method now taking `output_format` to restamp in place;
+`RobotEnvelope` is gone. `parity-check.py` gained a byte-stability check
+(`BYTE_STABLE_COMMANDS`, run twice each, JSON and TOON). `--pretty` still
+reformats through Foundation, sorted.
+
 ## 2026-12-18 — ignore bv's state under every fixture (vbx-akjv)
 
 `.gitignore` now ignores `**/.bv/semantic/` and `**/.bv/baseline.json`, so the

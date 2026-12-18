@@ -1235,7 +1235,8 @@ holds *and* it means what it means in bv; otherwise declare it envelope-only.
   carries vbx's envelope — suggest, priority, next, insights, graph and now
   burndown, which also gained `generated_at` and `data_hash`:
   - `output_format` — `json` from the engine; vbx-cli restamps it `toon` when
-    it re-encodes (`RobotEnvelope.stamping`).
+    it re-encodes, by passing `output_format` to the engine's `toon` method,
+    which sets the field in place (vbx-kp8c).
   - `source_path` — the file vbx loaded (the workspace config for a
     workspace).
   - `source_kind` — vbx's own kind in bv's vocabulary: its local JSONL is

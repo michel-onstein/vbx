@@ -1344,13 +1344,11 @@ func run() async -> Int32 {
         let data = try await engine.rawJSON(command.method, request: request)
         let status = command.exitsWithPayloadCode ? payloadExitCode(data) : 0
 
+        // The payload goes out as the engine wrote it — to stdout, or to the
+        // TOON encoder — never through a Swift dictionary, whose key order is
+        // seeded per process (vbx-kp8c). Only --pretty reformats it.
         if options.format == "toon" {
-            let object = RobotEnvelope.stamping(
-                format: "toon", on: try JSONSerialization.jsonObject(with: data))
-            let wrapped = try await engine.rawJSON("toon", request: ["value": object])
-            struct Wrapper: Decodable { let toon: String }
-            let decoded = try JSONDecoder().decode(Wrapper.self, from: wrapped)
-            emit(decoded.toon)
+            emit(try await engine.toon(data, outputFormat: "toon"))
             return status
         }
 

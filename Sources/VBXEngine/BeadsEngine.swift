@@ -33,48 +33,6 @@ public struct Readiness: Sendable, Equatable {
     }
 }
 
-/// The envelope every C entry point returns.
-private struct Envelope: Decodable {
-    var ok: Bool
-    var error: String?
-    var handle: Int64?
-    var data: JSONValueBox?
-}
-
-/// Holds `data` as raw bytes so each caller can decode it into its own type.
-private struct JSONValueBox: Decodable {
-    let raw: Data
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        // Re-encode whatever shape arrived; the concrete type is the caller's
-        // business, and this keeps one generic decode path.
-        let any = try container.decode(AnyCodable.self)
-        raw = try JSONSerialization.data(withJSONObject: any.value, options: [.fragmentsAllowed])
-    }
-}
-
-private struct AnyCodable: Decodable {
-    let value: Any
-    init(from decoder: Decoder) throws {
-        let c = try decoder.singleValueContainer()
-        if let v = try? c.decode([String: AnyCodable].self) {
-            value = v.mapValues(\.value)
-        } else if let v = try? c.decode([AnyCodable].self) {
-            value = v.map(\.value)
-        } else if let v = try? c.decode(Bool.self) {
-            value = v
-        } else if let v = try? c.decode(Int.self) {
-            value = v
-        } else if let v = try? c.decode(Double.self) {
-            value = v
-        } else if let v = try? c.decode(String.self) {
-            value = v
-        } else {
-            value = NSNull()
-        }
-    }
-}
-
 /// An open bead workspace, backed by bv's Go analysis engine running
 /// in-process.
 ///
@@ -158,7 +116,7 @@ public actor BeadsEngine {
         let configData = try JSONSerialization.data(withJSONObject: config)
         let configString = String(decoding: configData, as: UTF8.self)
 
-        let envelope = try configString.withCString { cfg -> Envelope in
+        let envelope = try configString.withCString { cfg -> EngineEnvelope in
             guard let result = vbx_open(UnsafeMutablePointer(mutating: cfg)) else {
                 throw EngineError.openFailed("engine returned no response")
             }
@@ -608,6 +566,31 @@ public actor BeadsEngine {
         try invoke(method, request: request)
     }
 
+    /// Renders an engine payload as TOON, from its bytes as the engine wrote
+    /// them, so the encoder sees the engine's key order rather than a rebuilt
+    /// dictionary's (vbx-kp8c).
+    ///
+    /// When `outputFormat` is given and the payload is a robot envelope — an
+    /// object the engine stamped with `output_format` — that field is
+    /// restamped in place, because the output is no longer JSON. Anywhere else
+    /// the key would be invented rather than corrected, so nothing is added.
+    public func toon(_ payload: Data, outputFormat: String? = nil) throws -> String {
+        var request = Data(#"{"value":"#.utf8)
+        request.append(payload)
+        if let outputFormat {
+            request.append(Data(#","output_format":"#.utf8))
+            request.append(try JSONEncoder().encode(outputFormat))
+        }
+        request.append(Data("}".utf8))
+        struct Wrapper: Decodable { let toon: String }
+        let data = try invoke("toon", requestJSON: String(decoding: request, as: UTF8.self))
+        do {
+            return try Self.decoder.decode(Wrapper.self, from: data).toon
+        } catch {
+            throw EngineError.decodeFailed(method: "toon", underlying: String(describing: error))
+        }
+    }
+
     // MARK: - Probing without opening
 
     /// Reports whether `path` holds bead data, without loading it.
@@ -622,7 +605,7 @@ public actor BeadsEngine {
     /// the loader cannot disagree: what the panel offers, ``open(path:skipPhase2:)``
     /// accepts.
     public static func probe(path: String) throws -> ProbeResult {
-        let envelope = try path.withCString { p -> Envelope in
+        let envelope = try path.withCString { p -> EngineEnvelope in
             guard let result = vbx_probe(UnsafeMutablePointer(mutating: p)) else {
                 throw EngineError.callFailed(method: "probe", message: "no response")
             }
@@ -630,12 +613,12 @@ public actor BeadsEngine {
             return try decodeEnvelope(from: result)
         }
 
-        guard envelope.ok, let box = envelope.data else {
+        guard envelope.ok, let data = envelope.data else {
             throw EngineError.callFailed(
                 method: "probe", message: envelope.error ?? "unknown error")
         }
         do {
-            return try decoder.decode(ProbeResult.self, from: box.raw)
+            return try decoder.decode(ProbeResult.self, from: data)
         } catch {
             throw EngineError.decodeFailed(method: "probe", underlying: String(describing: error))
         }
@@ -663,15 +646,20 @@ public actor BeadsEngine {
     }
 
     private func invoke(_ method: String, request: [String: Any]?) throws -> Data {
-        guard let h = handle else { throw EngineError.notOpen }
-
         var requestString = ""
         if let request {
             let d = try JSONSerialization.data(withJSONObject: request)
             requestString = String(decoding: d, as: UTF8.self)
         }
+        return try invoke(method, requestJSON: requestString)
+    }
 
-        let envelope: Envelope = try method.withCString { m in
+    /// Calls `method` with a request already encoded as JSON — empty for none —
+    /// and returns the engine's `data` bytes as it wrote them.
+    private func invoke(_ method: String, requestJSON requestString: String) throws -> Data {
+        guard let h = handle else { throw EngineError.notOpen }
+
+        let envelope: EngineEnvelope = try method.withCString { m in
             try requestString.withCString { r in
                 guard
                     let result = vbx_call(
@@ -692,13 +680,11 @@ public actor BeadsEngine {
         guard envelope.ok else {
             throw EngineError.callFailed(method: method, message: envelope.error ?? "unknown error")
         }
-        guard let box = envelope.data else { return Data("{}".utf8) }
-        return box.raw
+        return envelope.data ?? Data("{}".utf8)
     }
 
-    private static func decodeEnvelope(from cString: UnsafeMutablePointer<CChar>) throws -> Envelope {
-        let data = Data(String(cString: cString).utf8)
-        return try JSONDecoder().decode(Envelope.self, from: data)
+    private static func decodeEnvelope(from cString: UnsafeMutablePointer<CChar>) throws -> EngineEnvelope {
+        try EngineEnvelope.parse(Data(bytes: cString, count: strlen(cString)))
     }
 
     private static let decoder: JSONDecoder = {

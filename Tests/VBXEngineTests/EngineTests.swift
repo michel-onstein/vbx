@@ -634,15 +634,67 @@ func toonRestampsOutputFormat() async throws {
     #expect(payload["source_kind"] as? String == "jsonl_local")
     #expect((payload["scope_hash"] as? String)?.count == 64)
 
-    let restamped = RobotEnvelope.stamping(format: "toon", on: payload) as? [String: Any]
-    #expect(restamped?["output_format"] as? String == "toon")
-    #expect(restamped?["data_hash"] as? String == payload["data_hash"] as? String)
+    // Restamped in place by the engine's TOON method; vbx-cli hands it the
+    // payload's bytes, not a rebuilt dictionary (vbx-kp8c).
+    let toon = try await engine.toon(data, outputFormat: "toon")
+    #expect(toon.contains("output_format: toon"))
+    #expect(!toon.contains("output_format: json"))
+    #expect(try await engine.toon(data).contains("output_format: json"))
 
     // No envelope, nothing invented.
-    let bare = RobotEnvelope.stamping(format: "toon", on: ["ids": ["a"]]) as? [String: Any]
-    #expect(bare?["output_format"] == nil)
-    let list = RobotEnvelope.stamping(format: "toon", on: [1, 2]) as? [Int]
-    #expect(list == [1, 2])
+    let bare = try await engine.toon(Data(#"{"ids":["a"]}"#.utf8), outputFormat: "toon")
+    #expect(!bare.contains("output_format"))
+    let list = try await engine.toon(Data("[1,2]".utf8), outputFormat: "toon")
+    #expect(!list.contains("output_format"))
+}
+
+// vbx-kp8c: the payload is the engine's bytes, sliced out of the envelope —
+// never decoded into Swift values and re-serialised, which reordered keys per
+// process, escaped `/` as `\/` and printed 0.1 as 0.10000000000000001.
+@Test("The envelope's data is the engine's bytes, verbatim")
+func envelopeDataIsVerbatim() throws {
+    let payload = #"{"z":1,"a":"http://x/y","g":0.1,"n":[1,{"q":"}],\"x"}],"big":18446744073709551615}"#
+    let envelope = try EngineEnvelope.parse(Data(#"{"data":\#(payload),"ok":true}"#.utf8))
+    #expect(envelope.ok)
+    #expect(envelope.data.map { String(decoding: $0, as: UTF8.self) } == payload)
+
+    // The other fields, in any order and with space between tokens.
+    let failed = try EngineEnvelope.parse(Data(#" { "ok" : false , "error" : "boom" } "#.utf8))
+    #expect(failed == EngineEnvelope(ok: false, error: "boom"))
+    let opened = try EngineEnvelope.parse(Data(#"{"handle":7,"ok":true}"#.utf8))
+    #expect(opened == EngineEnvelope(ok: true, handle: 7))
+    let null = try EngineEnvelope.parse(Data(#"{"data":null,"ok":true}"#.utf8))
+    #expect(null.data == nil)
+    let scalar = try EngineEnvelope.parse(Data(#"{"data":0.1,"ok":true}"#.utf8))
+    #expect(scalar.data == Data("0.1".utf8))
+}
+
+@Test("A malformed envelope is an error, not an empty payload")
+func malformedEnvelopeThrows() {
+    for text in [
+        "", "[]", #"{"data":{}}"#, #"{"ok":true"#, #"{"ok":"yes"}"#,
+        #"{"ok":true,"data":{"a":1}"#, #"{"ok":true,"data":"open}"#, #"{"ok":true} x"#,
+    ] {
+        #expect(throws: (any Error).self, "\(text)") { try EngineEnvelope.parse(Data(text.utf8)) }
+    }
+}
+
+@Test("An engine payload reaches the caller in Go's spelling, not Foundation's")
+func enginePayloadIsGoSpelling() async throws {
+    let engine = BeadsEngine()
+    _ = try await engine.open(path: fixturePath)
+    defer { Task { await engine.close() } }
+
+    let text = String(decoding: try await engine.rawJSON("suggest"), as: UTF8.self)
+    // Go escapes no slash; JSONSerialization escaped every one in the path.
+    #expect(text.contains(#""source_path":"/"#))
+    #expect(!text.contains(#"\/"#))
+    // Go writes a map's keys sorted; a Swift dictionary's order is seeded per
+    // process, so this held only by chance before.
+    let keys = ["data_hash", "generated_at", "output_format", "scope_hash", "source_kind"]
+    let offsets = keys.compactMap { text.range(of: "\"\($0)\":")?.lowerBound }
+    #expect(offsets.count == keys.count)
+    #expect(offsets == offsets.sorted())
 }
 
 // vbx-rt3: recording a triage verdict is an engine call like any other, so it

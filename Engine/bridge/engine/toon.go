@@ -116,9 +116,25 @@ func parseToonToken(decoder *json.Decoder, token json.Token) (toonValue, error) 
 //
 // The result carries no trailing newline; callers add one.
 func EncodeTOON(data []byte) (string, error) {
+	return encodeTOONStamped(data, "")
+}
+
+// encodeTOONStamped encodes data as TOON, first setting the root object's
+// output_format to format when format is not empty — but only where the
+// payload already carries one, since anywhere else the key would be invented
+// rather than corrected. The field keeps its place, so the stamp does not move
+// it to the end the way a rebuilt map would.
+func encodeTOONStamped(data []byte, format string) (string, error) {
 	value, err := parseToonJSON(data)
 	if err != nil && err != io.EOF {
 		return "", fmt.Errorf("parsing JSON for TOON: %w", err)
+	}
+	if format != "" && value.kind == toonObject {
+		for i, key := range value.keys {
+			if key == "output_format" {
+				value.fields[i] = toonValue{kind: toonScalar, scalar: format}
+			}
+		}
 	}
 
 	var out strings.Builder
@@ -453,6 +469,9 @@ func (s *Session) toonPayload(req []byte) ([]byte, error) {
 	}
 	var wrapper struct {
 		Value json.RawMessage `json:"value"`
+		// OutputFormat restamps a robot envelope's output_format; see
+		// encodeTOONStamped.
+		OutputFormat string `json:"output_format"`
 	}
 	if err := json.Unmarshal(req, &wrapper); err != nil {
 		return nil, err
@@ -461,7 +480,7 @@ func (s *Session) toonPayload(req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("toon requires a non-empty \"value\"")
 	}
 
-	encoded, err := EncodeTOON(wrapper.Value)
+	encoded, err := encodeTOONStamped(wrapper.Value, wrapper.OutputFormat)
 	if err != nil {
 		return nil, err
 	}

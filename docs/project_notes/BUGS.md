@@ -4,6 +4,23 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — vbx-cli printed Foundation's JSON, not the engine's (vbx-kp8c)
+
+**Symptom:** `vbx-cli --robot-priority` gave different bytes on each run of an
+unchanged workspace — keys in a per-process order, `/` escaped as `\/`, `0.1`
+printed as `0.10000000000000001` — and `--format toon` a different field order
+per run. **Cause:** `BeadsEngine.invoke` decoded every envelope's `data` into an
+`AnyCodable` tree and rebuilt it with `JSONSerialization`; the TOON path then
+rebuilt it twice more. Every response was parsed three times — 0.2 s for 2,000
+beads against 0.008 s for one parse. `parity-check.py` reads with `json.loads`,
+so it saw none of it. **Fix:** `EngineEnvelope.parse` slices `data` out of the
+envelope as the engine's bytes; vbx-cli prints them, and `BeadsEngine.toon`
+hands them to the engine, whose `toon` method restamps `output_format` in place.
+**Regression tests:** `envelopeDataIsVerbatim`, `enginePayloadIsGoSpelling`
+and `toonRestampsOutputFormat` in `EngineTests.swift`;
+`TestTOONMethodRestampsOutputFormatInPlace`; and the parity harness's byte
+stability check (`test_byte_stability` in `scripts/test-parity-check.py`).
+
 ## 2026-12-18 — bv's fixture index was untracked-but-committable (vbx-akjv)
 
 **Symptom:** a full gate left `Fixtures/search/.bv/` and `Fixtures/dropped/.bv/`

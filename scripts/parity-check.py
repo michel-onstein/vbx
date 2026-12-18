@@ -1596,6 +1596,44 @@ def run(binary: str, args: list[str], cwd: Path,
     return result.returncode, result.stdout, result.stderr
 
 
+# vbx-kp8c: every comparison above reads JSON with json.loads, which cannot
+# see the bytes — key order, `\/` for `/`, 0.1 printed as 0.10000000000000001
+# — and vbx-cli once printed Foundation's re-serialisation of the engine's
+# payload, different bytes on every run. These commands carry no timing or
+# wall-clock field, so with the clock pinned two runs must print the same
+# bytes, in either format.
+BYTE_STABLE_COMMANDS = [
+    ["--robot-priority"],
+    ["--robot-priority", "--format", "toon"],
+    ["--robot-plan"],
+]
+
+
+def byte_differences(first: tuple[int, str, str], second: tuple[int, str, str],
+                     args: list[str]) -> list[str]:
+    """What separates two runs of one command, read as bytes rather than JSON."""
+    differences = []
+    if first[0] != 0:
+        differences.append(f"{' '.join(args)}: exited {first[0]}: {first[2].strip()[:200]}")
+        return differences
+    if first[1] != second[1]:
+        at = next((i for i, (a, b) in enumerate(zip(first[1], second[1])) if a != b),
+                  min(len(first[1]), len(second[1])))
+        differences.append(f"{' '.join(args)}: two runs differ from byte {at}: "
+                           f"{first[1][at:at + 40]!r} vs {second[1][at:at + 40]!r}")
+    if "\\/" in first[1]:
+        differences.append(f"{' '.join(args)}: '/' is escaped as '\\/', which Go never writes")
+    return differences
+
+
+def check_byte_stability(vbx: str, workspace: Path) -> list[str]:
+    """Runs each BYTE_STABLE_COMMANDS entry twice and reports what differs."""
+    differences = []
+    for args in BYTE_STABLE_COMMANDS:
+        differences += byte_differences(run(vbx, args, workspace), run(vbx, args, workspace), args)
+    return differences
+
+
 def dig(value, path: str | None):
     """Follows a dotted path, returning None when it does not resolve."""
     if not path:
@@ -2384,6 +2422,14 @@ def main() -> int:
                                      fixture.get("only_named", False))
             differed += d
             missing += m
+
+    # vbx-cli against itself, so it needs no bv and runs whatever bv's state.
+    stability = check_byte_stability(vbx, (root / "Fixtures" / "demo").resolve())
+    print(f"byte stability: {'ok' if not stability else 'DIFFERS'}")
+    for difference in stability:
+        print(f"  {difference}")
+    differed += len(stability)
+    print()
 
     print(f"{len(fixtures)} workspaces: {differed} differing commands, {missing} missing")
     if banner:
