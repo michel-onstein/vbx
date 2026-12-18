@@ -49,8 +49,9 @@ var (
 	nextID   int64
 )
 
-// envelope renders the uniform response shape. data must already be valid JSON.
-func envelope(data json.RawMessage, handle int64, err error) *C.char {
+// envelopeJSON renders the uniform response shape. data must already be valid
+// JSON. It is plain Go, so the envelope can be tested without cgo.
+func envelopeJSON(data json.RawMessage, handle int64, err error) string {
 	out := map[string]any{}
 	if err != nil {
 		out["ok"] = false
@@ -68,9 +69,14 @@ func envelope(data json.RawMessage, handle int64, err error) *C.char {
 	if merr != nil {
 		// Last-resort literal: the marshaller itself failed, so we cannot
 		// round-trip merr through it.
-		return C.CString(`{"ok":false,"error":"response marshalling failed"}`)
+		return `{"ok":false,"error":"response marshalling failed"}`
 	}
-	return C.CString(string(buf))
+	return string(buf)
+}
+
+// envelope renders the uniform response shape as a C string.
+func envelope(data json.RawMessage, handle int64, err error) *C.char {
+	return C.CString(envelopeJSON(data, handle, err))
 }
 
 // recoverToError converts a panic inside the engine into an ordinary error.
@@ -82,25 +88,34 @@ func recoverToError(err *error) {
 	}
 }
 
-//export vbx_open
-func vbx_open(configJSON *C.char) *C.char {
-	var err error
+// guarded runs fn and renders its outcome as an envelope. The results are
+// named so the deferred recover can set them: a recovered panic then reaches
+// the caller as an error envelope carrying the panic and its stack, instead of
+// a nil return the client can only report as "no response".
+func guarded(fn func() (json.RawMessage, int64, error)) (out string) {
+	var (
+		data   json.RawMessage
+		handle int64
+		err    error
+	)
+	defer func() {
+		out = envelopeJSON(data, handle, err)
+	}()
 	defer recoverToError(&err)
+	data, handle, err = fn()
+	return
+}
 
+func openSession(configJSON string) (json.RawMessage, int64, error) {
 	var cfg engine.OpenConfig
-	if configJSON != nil {
-		raw := C.GoString(configJSON)
-		if raw != "" {
-			if err = json.Unmarshal([]byte(raw), &cfg); err != nil {
-				return envelope(nil, 0, fmt.Errorf("bad config: %w", err))
-			}
+	if configJSON != "" {
+		if err := json.Unmarshal([]byte(configJSON), &cfg); err != nil {
+			return nil, 0, fmt.Errorf("bad config: %w", err)
 		}
 	}
-
-	var s *engine.Session
-	s, err = engine.Open(cfg)
+	s, err := engine.Open(cfg)
 	if err != nil {
-		return envelope(nil, 0, err)
+		return nil, 0, err
 	}
 
 	mu.Lock()
@@ -109,37 +124,54 @@ func vbx_open(configJSON *C.char) *C.char {
 	sessions[id] = s
 	mu.Unlock()
 
-	return envelope(nil, id, nil)
+	return nil, id, nil
+}
+
+func callSession(handle int64, method string, hasMethod bool, req string) (json.RawMessage, int64, error) {
+	mu.RLock()
+	s, ok := sessions[handle]
+	mu.RUnlock()
+	if !ok {
+		return nil, 0, fmt.Errorf("invalid handle %d", handle)
+	}
+	if !hasMethod {
+		return nil, 0, fmt.Errorf("method is required")
+	}
+	var reqBytes []byte
+	if req != "" {
+		reqBytes = []byte(req)
+	}
+	data, err := s.Call(method, reqBytes)
+	if err != nil {
+		return nil, 0, err
+	}
+	return json.RawMessage(data), 0, nil
+}
+
+//export vbx_open
+func vbx_open(configJSON *C.char) *C.char {
+	raw := ""
+	if configJSON != nil {
+		raw = C.GoString(configJSON)
+	}
+	return C.CString(guarded(func() (json.RawMessage, int64, error) {
+		return openSession(raw)
+	}))
 }
 
 //export vbx_call
 func vbx_call(handle C.int64_t, method *C.char, req *C.char) *C.char {
-	var err error
-	defer recoverToError(&err)
-
-	mu.RLock()
-	s, ok := sessions[int64(handle)]
-	mu.RUnlock()
-	if !ok {
-		return envelope(nil, 0, fmt.Errorf("invalid handle %d", int64(handle)))
+	m, r := "", ""
+	if method != nil {
+		m = C.GoString(method)
 	}
-	if method == nil {
-		return envelope(nil, 0, fmt.Errorf("method is required"))
-	}
-
-	var reqBytes []byte
 	if req != nil {
-		if s := C.GoString(req); s != "" {
-			reqBytes = []byte(s)
-		}
+		r = C.GoString(req)
 	}
-
-	var data []byte
-	data, err = s.Call(C.GoString(method), reqBytes)
-	if err != nil {
-		return envelope(nil, 0, err)
-	}
-	return envelope(json.RawMessage(data), 0, nil)
+	h, has := int64(handle), method != nil
+	return C.CString(guarded(func() (json.RawMessage, int64, error) {
+		return callSession(h, m, has, r)
+	}))
 }
 
 //export vbx_close
