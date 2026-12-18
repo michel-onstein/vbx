@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A relative gitdir pointer was resolved against the working directory (vbx-avq)
+
+**Symptom:** a workspace inside a submodule, or a worktree made with relative paths, had no
+`gitHeadPath`, so no git watch was installed and uncommitted marks never followed a commit.
+**Cause:** `gitHeadPath` built a `URL(fileURLWithPath:)` from the `gitdir:` value, which resolves
+a relative value against the process's working directory (`/` from Finder); the engine's
+`gitDirOf` joins it to the `.git` file's directory. **Fix:** the Swift walk resolves against the
+`.git` file's directory. **Regression test:** `aRelativeGitdirPointerIsFollowed`.
+
+---
+
 ## 2026-12-18 — Go's zero time decoded as a year-1 date (vbx-fb7q)
 
 **Symptom:** a record without `created_at` / `updated_at` showed a year-1 date in the Created and

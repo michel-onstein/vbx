@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Relative gitdir pointers are followed (vbx-avq)
+
+`ProjectStore.gitHeadPath` resolves a relative `gitdir:` against the `.git` file's directory, as
+the engine does. Moving the walk into the engine for single repositories is not done. See BUGS.md.
+
+---
+
 ## 2026-12-18 — Go's zero time is an absent date (vbx-fb7q)
 
 `Issue`, `Comment` and `Dependency` decode bv's `0001-01-01T00:00:00Z` as nil, and
