@@ -375,26 +375,44 @@ them.
 ## Verify before committing
 
 ```bash
-./scripts/build-engine.sh --check   # Go archive + C ABI smoke test
-./scripts/build-icon.sh --check     # committed .icns + README PNG are intact
-python3 scripts/build-notices.py --check  # every dependency is acknowledged
-python3 scripts/test-packaging.py   # signing, redaction, universal, version, cask
-python3 scripts/test-secret-leak.py # the secret-shape scan the dry runs pass through
-python3 scripts/release-notes.py --check  # docs/RELEASES.md matches the tags
-python3 scripts/build-docs.py --check     # docs/html matches docs/*.md
-./scripts/markdownlint.sh                 # every hand-written .md lints clean (needs npx)
-python3 scripts/test-markdownlint.py      # the lint step's own summary and config
-python3 scripts/check_docs_index.py       # the index above agrees with docs/ and DECISIONS.md
-python3 scripts/test_check_docs_index.py  # the index check itself
-python3 scripts/test-hooks.py             # the pre-commit hook refuses main in the shared tree
-python3 scripts/beads-check.py            # every bead is stamped with this repo
-python3 scripts/vendor-correlation.py --check  # Engine/bridge/correlation is bv's
-swift test                          # Swift suite
-cd Engine/bridge && go test ./...   # Go suite
-gofmt -l Engine/bridge              # must print nothing
-python3 scripts/test-parity-check.py  # the parity harness itself (no binaries)
-python3 scripts/parity-check.py     # vbx-cli vs bv, command by command, every fixture
+./scripts/verify.sh              # every step, in parallel where independent
+./scripts/verify.sh --fast       # the quick static checks (seconds)
+./scripts/verify.sh --only swift-test,gofmt   # named steps; --skip, --linux, --list too
 ```
+
+It prints each step's elapsed time and status, a summary, and the full log of any
+that failed; it exits non-zero when one did. Pull requests run it in CI
+(`.github/workflows/verify.yml`: `--linux` on Ubuntu, the whole of it on macOS), so
+the command here and the one there are the same. The Markdown-rendering checks use
+the `markdown` version in `scripts/lib/markdown.version` (through `uv`; set
+`VBX_PYTHON` to override), so the generated HTML cannot drift with the package.
+
+| Step | Runs | Asserts |
+|---|---|---|
+| `engine` | `./scripts/build-engine.sh --check` | Go archive builds, C ABI smoke test |
+| `swift-test` | `swift test` | the Swift suite |
+| `parity` | `python3 scripts/parity-check.py` | vbx-cli vs bv, command by command, every fixture |
+| `icon` | `./scripts/build-icon.sh --check` | committed `.icns` and README PNG are intact |
+| `notices` | `python3 scripts/build-notices.py --check` | every dependency is acknowledged |
+| `packaging` | `python3 scripts/test-packaging.py` | signing, redaction, universal, version, cask |
+| `secret-leak` | `python3 scripts/test-secret-leak.py` | the secret-shape scan the dry runs pass through |
+| `release-notes` | `python3 scripts/release-notes.py --check` | `docs/RELEASES.md` matches the tags |
+| `docs-html` | `python3 scripts/build-docs.py --check` | `docs/html` matches `docs/*.md` |
+| `markdownlint` | `./scripts/markdownlint.sh` | every hand-written `.md` lints clean (needs `npx`) |
+| `test-markdownlint` | `python3 scripts/test-markdownlint.py` | the lint step's own summary and config |
+| `docs-index` | `python3 scripts/check_docs_index.py` | the index above agrees with `docs/` and `DECISIONS.md` |
+| `test-docs-index` | `python3 scripts/test_check_docs_index.py` | the index check itself |
+| `hooks` | `python3 scripts/test-hooks.py` | the pre-commit hook refuses main in the shared tree |
+| `beads` | `python3 scripts/beads-check.py` | every bead is stamped with this repo |
+| `vendor-correlation` | `python3 scripts/vendor-correlation.py --check` | `Engine/bridge/correlation` is bv's |
+| `go-test` | `cd Engine/bridge && go test ./...` | the Go suite |
+| `gofmt` | `gofmt -l Engine/bridge` | must print nothing |
+| `test-parity-check` | `python3 scripts/test-parity-check.py` | the parity harness itself (no binaries) |
+
+The engine, `swift-test` and `parity` run in order (each needs the one before); every
+other step is independent and runs alongside them. A check that runs on the live
+repository is a step of its own and is not repeated inside `packaging`, which tests
+the checks' behaviour on scratch repositories.
 
 The parity check needs `bv` on the PATH, **at the engine's beads_viewer version**
 — the one in `Engine/bridge/go.mod`, compared against `bv --version`. Without
