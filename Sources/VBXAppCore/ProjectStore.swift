@@ -169,7 +169,22 @@ public final class ProjectStore: ObservableObject {
             recordNavigation()
         }
     }
-    @Published public var query = IssueQuery()
+    /// The hand-set filter, labels, assignees, sort and search.
+    ///
+    /// An edit to anything but the search text ends an active recipe. A recipe
+    /// replaces the filter and the sort wholesale — ``visibleIssues`` ignores
+    /// them while one is applied — so a hand edit left beside it would move a
+    /// highlight or a header chevron and change nothing in the list. Clearing
+    /// here, rather than in each caller, is what lets the sidebar, the terminal
+    /// keys, the table header and every "show in list" button write `query`
+    /// directly and still be right. The search text is the exception because
+    /// it narrows *within* a recipe. See BUGS.md, 2026-12-18 (vbx-53i).
+    @Published public var query = IssueQuery() {
+        didSet {
+            guard recipeIDs != nil || activeRecipe != nil else { return }
+            if !query.sameIgnoringSearch(as: oldValue) { clearRecipe() }
+        }
+    }
 
     // MARK: Navigation history
     //
@@ -916,6 +931,7 @@ public final class ProjectStore: ObservableObject {
             // an edit on disk — the same reason the beads themselves are
             // re-read here.
             await loadRecipes()
+            await reapplyActiveRecipe()
             if !skipPhase2 { await computePhase2() }
             // Every correlation attribution was computed against the old bead
             // set, so the report is stale. It is marked unloaded and a walk
@@ -1360,9 +1376,7 @@ public final class ProjectStore: ObservableObject {
         guard isLoaded else { return }
         do {
             let applied = try await engine.applyRecipe(named: name)
-            activeRecipe = applied.recipe
-            recipeIDs = applied.issueIDs
-            recipeTruncated = applied.truncated
+            adopt(applied)
             // A recipe that asks for the graph gets it; the rest leave the
             // current surface alone rather than yanking the user elsewhere.
             if applied.recipe.view.impliedSurface == "graph" { surface = .graph }
@@ -1379,6 +1393,30 @@ public final class ProjectStore: ObservableObject {
             operationError = error.localizedDescription
             clearRecipe()
         }
+    }
+
+    /// Re-runs the active recipe against the beads just reloaded.
+    ///
+    /// The engine evaluates a recipe once, into a list of ids, so without this
+    /// the list keeps the ids it selected at the time: a bead closed by `br`
+    /// stays in an "actionable" list until the recipe is clicked again. The
+    /// surface and the selection are left alone — a reload is not the user
+    /// choosing the recipe again. A recipe that no longer applies (removed
+    /// from the workspace's recipe file) is cleared and the reason reported.
+    func reapplyActiveRecipe() async {
+        guard let name = activeRecipe?.name else { return }
+        do {
+            adopt(try await engine.applyRecipe(named: name))
+        } catch {
+            operationError = error.localizedDescription
+            clearRecipe()
+        }
+    }
+
+    private func adopt(_ applied: AppliedRecipe) {
+        activeRecipe = applied.recipe
+        recipeIDs = applied.issueIDs
+        recipeTruncated = applied.truncated
     }
 
     /// Drops every filter that named something in the previous workspace.
@@ -1718,18 +1756,14 @@ public final class ProjectStore: ObservableObject {
     /// One gesture in both directions, so the pill reads as a toggle rather
     /// than two different commands depending on state.
     ///
-    /// An active recipe is cleared. A recipe owns the filter and the sort
-    /// wholesale — `applyRecipe(named:)` writes `query` outright — so a filter
-    /// the user has since edited by hand is no longer the recipe's. Leaving it
-    /// active would keep the sidebar claiming a recipe that no longer
-    /// describes what is on screen.
+    /// An active recipe is cleared, by `query`'s observer — as for every
+    /// other hand edit of the filter.
     public func toggleLabelFilter(_ label: String) {
         if query.labels.contains(label) {
             query.labels.remove(label)
         } else {
             query.labels.insert(label)
         }
-        if activeRecipe != nil { clearRecipe() }
     }
 
     /// Returns to the ordinary filter and sort.

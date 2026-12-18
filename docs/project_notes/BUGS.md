@@ -4,6 +4,20 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a hand edit of the query did nothing while a recipe was applied (vbx-53i)
+
+**Symptom:** with the "actionable" recipe applied, choosing "Closed" in the
+sidebar highlighted the row and left the list alone; a Title header click moved
+the chevron, not the order; "Show in list" from Labels showed the recipe's
+beads; a bead closed with `br` stayed listed until the recipe was clicked
+again. **Cause:** `visibleIssues` ignores the filter, labels and sort while
+`recipeIDs` is set, and only `toggleLabelFilter` cleared the recipe — every
+other writer of `query` left it; and `recipeIDs` was computed once, in
+`applyRecipe`. **Fix:** `query`'s `didSet` clears the recipe when anything but
+the search text changes (`IssueQuery.sameIgnoringSearch`), and `reload()`
+re-applies an active recipe. **Prevention:** a new writer of `query` needs no
+recipe handling of its own. **Regression tests:** `RecipeHandEditTests.swift`.
+
 ## 2026-12-18 — a search or history refresh asked for mid-flight was dropped (vbx-pvb)
 
 **Symptom:** typing "auth" then "auth token" in hybrid mode before the first

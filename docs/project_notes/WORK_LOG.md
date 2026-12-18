@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — a hand edit of the query ends the recipe; reload re-applies it (vbx-53i)
+
+`ProjectStore.query` clears an active recipe in its `didSet` when the filter,
+labels, assignees or sort change (search still narrows within it), so the
+sidebar, terminal keys, header sort and "show in list" buttons need no recipe
+handling. `reload()` re-runs the active recipe through the engine. Tests:
+`RecipeHandEditTests.swift`, one per scenario in the bead.
+
 ## 2026-12-18 — search and history walks coalesce instead of dropping calls (vbx-pvb)
 
 `ProjectStore.runEngineSearch` and `loadHistory` rerun when called mid-flight;
