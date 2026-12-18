@@ -26,6 +26,11 @@
 # The Python checks that render Markdown need the `markdown` package at the version
 # in scripts/lib/markdown.version. `uv` supplies it when present; set VBX_PYTHON to
 # a command of your own (word-split) to override.
+#
+# VBX_SWIFT_TEST_FLAGS is passed to `swift test`, word-split. CI sets it to
+# --no-parallel: on a three-core runner the parallel suite starves the main
+# actor, and the tests that bound a child's lifetime or wait on a file event
+# outlast their limits (vbx-cbhs).
 set -uo pipefail
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
@@ -48,7 +53,7 @@ fi
 # in its own subshell, so a `cd` in one step cannot leak into the next.
 STEPS=(
   "engine|build|slow,mac|./scripts/build-engine.sh --check"
-  "swift-test|build|slow,mac|swift test"
+  "swift-test|build|slow,mac|swift test \${VBX_SWIFT_TEST_FLAGS:-}"
   "parity|build|slow,mac|python3 scripts/parity-check.py"
   "icon|static|mac|./scripts/build-icon.sh --check"
   "notices|static||$PY scripts/build-notices.py --check"

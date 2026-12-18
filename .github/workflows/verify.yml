@@ -82,5 +82,13 @@ jobs:
           echo "$RUNNER_TEMP/br" >> "$GITHUB_PATH"
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Install brew style's gems
+        # The first `brew style` installs them, and its install output is what
+        # test-packaging's cask lint then reads instead of the verdict.
+        run: brew install-bundler-gems --add-groups=style
       - name: Verify
         run: ./scripts/verify.sh
+        env:
+          # A three-core runner starves the main actor under the parallel suite,
+          # and tests that bound a child's lifetime or wait on a file event time out.
+          VBX_SWIFT_TEST_FLAGS: --no-parallel

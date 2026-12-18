@@ -24,6 +24,14 @@ with; the job now installs br 0.7.6 from its release. And
 in `test-packaging.py` failed there; it reads into the array with a loop, and
 "no script needs bash 4" in `test_version_bump` keeps Bash 4 builtins out.
 
+With br there, seven tests still failed on time alone: the three `BeadWriter`
+tests that bound a child's lifetime took 23–38 s against 15, and three watch
+tests missed their `eventually`. A three-core runner under the parallel suite
+starves the main actor. CI now passes `--no-parallel` through
+`VBX_SWIFT_TEST_FLAGS`, which `verify.sh` hands to `swift test`. And the
+runner's first `brew style` installs its gems, so the cask lint read the
+install log instead of the verdict; the job installs them first.
+
 ---
 
 ## 2026-12-18 — --as-of and --diff-since answered for the present (vbx-xthd)
