@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — br 0.7.5+ sync conflicts are shown, never retried (vbx-be9)
+
+`BeadWriter` recognises `br`'s exit 6 `SYNC_CONFLICT` refusal by its code: it
+shows br's message and hint, adds that nothing was written, and never re-sends
+the write — the 0.7.4 "recovery in progress" retry now excludes it. The
+envelopes were measured against br 0.7.6, where a write after a stock SQLite
+reader no longer fails at all; `test-packaging.py` probes the real `br` for
+both so the next br change fails loudly. See BUGS.md, 2026-12-18.
+
+---
+
 ## 2026-12-18 — beads.db is read through its WAL (vbx-i76)
 
 The SQLite reader dropped `immutable=1` for bv 0.26's read-only, WAL-aware

@@ -4,6 +4,29 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
+
+**Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding
+uncheckpointed frames, a displaced id, a missing `beads.db` beside an orphaned
+WAL) did not say that nothing had been written, and the retry rule — matched on
+br 0.7.4's "recovery in progress" text — was unchecked against br 0.7.5+.
+
+**Cause:** `BeadWriter` only knew br 0.7.4's failure shapes. br 0.7.5 fails
+the 0.7.4 reader-then-write case differently (on 0.7.6 it simply succeeds) and
+added non-transient sync-conflict refusals.
+
+**Fix:** `BeadWriter.isSyncConflict` keys on the `SYNC_CONFLICT` code;
+`failureMessage` adds "Nothing was written, and the edit was not retried.";
+`isRecoveryInProgress` never matches a sync conflict.
+
+**Prevention:** `BeadWriterTests` `syncConflictMessage`,
+`syncConflictIsNotRetried` and `syncConflictSentOnce` (br runs exactly once),
+built from envelopes captured on br 0.7.6; and
+`test_br_failure_envelopes_vbx_recognises` in `scripts/test-packaging.py`,
+which reproduces both cases against the real `br`.
+
+---
+
 ## 2026-12-18 — A br edit still in the WAL was invisible in a beads.db workspace
 
 **Symptom:** in a workspace read from `beads.db`, an edit `br` had committed
