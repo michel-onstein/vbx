@@ -189,11 +189,45 @@ def test_default_run_covers_every_fixture(parity) -> None:
 
     # A command scoped to one fixture must name one that exists, or it is
     # skipped everywhere and never compared at all.
-    for entry in parity.COMPARISONS:
-        for name in entry.get("only", ()):
-            check(f"--{entry['vbx']} is scoped to a real fixture ({name})", name in names)
+    # That holds for all five kinds of comparison, not COMPARISONS alone: a
+    # typo in an export, hook, feedback or baseline `only` otherwise meant the
+    # comparison never ran and nothing failed (vbx-7y7d).
+    runs_anywhere = any(not fixture.get("only_named", False) for fixture in parity.FIXTURES)
+    fixtures = set(names)
+    optional = ("COMPARISONS", "FEEDBACK_COMPARISONS")
+    for kind in parity.KINDS:
+        for entry in kind.entries():
+            label = kind.name(entry)
+            for name in entry.get("only", ()):
+                check(f"--{label} is scoped to a real fixture ({name})", name in fixtures)
+            if kind.table not in optional:
+                check(f"--{label} names the fixtures it runs over", "only" in entry)
+            check(f"--{label} runs over at least one fixture",
+                  bool(set(entry["only"]) & fixtures) if "only" in entry else runs_anywhere)
     sprints = ROOT / "Fixtures" / "sprints" / ".beads" / "sprints.jsonl"
     check("the sprints fixture has a sprint file", sprints.exists(), str(sprints))
+
+
+def test_gate(parity) -> None:
+    print("\nThe gate every comparison passes through (vbx-7y7d)")
+    gate = parity.gate
+    check("an unscoped entry runs over any fixture", gate({}, "demo", False, None) is None)
+    check("an only_named fixture skips an unscoped entry",
+          "only for the commands that name it" in (gate({}, "search", True, None) or ""))
+    check("an only_named fixture runs an entry that names it",
+          gate({"only": ["search"]}, "search", True, None) is None)
+    check("a scoped entry is skipped over another fixture",
+          gate({"only": ["a", "b"]}, "demo", False, None) == "compared over a, b only")
+    check("with no usable bv an eligible entry is skipped with the reason",
+          gate({}, "demo", False, "no bv") == "no bv")
+    check("scope is reported before the bv reason",
+          gate({"only": ["a"]}, "demo", False, "no bv") == "compared over a only")
+    check("all five tables are covered by KINDS",
+          [kind.table for kind in parity.KINDS]
+          == ["COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
+              "EXPORT_COMPARISONS", "HOOK_COMPARISONS"])
+    check("every KINDS table exists", all(isinstance(kind.entries(), list)
+                                          for kind in parity.KINDS))
 
 
 def test_history_workspace(parity) -> None:
@@ -1326,6 +1360,7 @@ def main() -> int:
     test_dropped_fixture_drops_what_it_says(parity)
     test_every_difference_is_reported(parity)
     test_default_run_covers_every_fixture(parity)
+    test_gate(parity)
     test_history_workspace(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)

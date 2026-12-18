@@ -17,6 +17,16 @@ bottom half of the table again.
 
 ---
 
+## 2026-12-18 — objgit printed an encoded commit's raw bytes (vbx-b5lq)
+
+**Symptom:** a commit with an `encoding` header (`i18n.commitEncoding=ISO-8859-1`) printed
+`caf\xe9 subject` where git prints `café subject`, and invalid UTF-8 reached the JSON payload.
+**Fix:** `reencode` in `objgit/format.go` converts author, email and message to UTF-8 through
+`x/text`'s IANA table, and refuses (129, unsupported) a charset it does not know or bytes invalid
+in it. **Regression test:** `TestEncodedCommitsMatchGit`, `TestUnknownCommitEncodingIsRefused`.
+
+---
+
 ## 2026-12-18 — a failed gh label lookup was reported as an unlabelled PR (vbx-kauk)
 
 **Symptom:** `version-bump.sh` ran `gh pr view … || true`, so an expired token, rate limit or

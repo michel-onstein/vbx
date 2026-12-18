@@ -699,3 +699,60 @@ func TestShallowCloneBoundaryIsARoot(t *testing.T) {
 	compare(t, clone, "", "log", "--numstat", "--format="+walkFormat)
 	bvLogs(t, sc, ".beads/issues.jsonl")
 }
+
+// commitEncoded commits with i18n.commitEncoding set, so the commit carries
+// an `encoding` header and its author and message are stored in that charset.
+func (r *testRepo) commitEncoded(charset, author, email, message string) {
+	r.t.Helper()
+	r.day++
+	at := fmt.Sprintf("2026-07-%02dT10:00:00Z", r.day)
+	r.write("f.txt", message)
+	r.git("add", "-A")
+	cmd := exec.Command("git", "-c", "i18n.commitEncoding="+charset, "commit", "-q", "-F", "-")
+	cmd.Dir = r.dir
+	cmd.Stdin = strings.NewReader(message)
+	cmd.Env = append(gitEnv(),
+		"GIT_AUTHOR_NAME="+author, "GIT_AUTHOR_EMAIL="+email, "GIT_AUTHOR_DATE="+at,
+		"GIT_COMMITTER_NAME="+author, "GIT_COMMITTER_EMAIL="+email, "GIT_COMMITTER_DATE="+at)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("commit %q: %v\n%s", message, err, out)
+	}
+}
+
+// A commit with an encoding header is printed in UTF-8, as git does.
+func TestEncodedCommitsMatchGit(t *testing.T) {
+	r := newRepo(t)
+	r.commit("ada", "Root\n", "")
+	// "café subject", body "naïve" and author "René" in ISO-8859-1 bytes.
+	r.commitEncoded("ISO-8859-1", "Ren\xe9", "ren\xe9@example.com",
+		"caf\xe9 subject\n\nna\xefve body\n")
+	r.commitEncoded("Shift_JIS", "\x93\xfa\x96{", "jp@example.com",
+		"\x93\xfa\x96\x7b\x8c\xea\n\n\x96{\x95\xb6\n")
+	r.commit("ada", "Back to UTF-8 \u00e9\n", "")
+
+	gitShows(t, r, "café subject", "log", "--format=%s")
+	compare(t, r.dir, "", "log", "--format="+headerFormat)
+	compare(t, r.dir, "", "log", "--no-merges", "--name-only", "--format="+walkFormat)
+	compare(t, r.dir, "", "show", "-s", "--format="+headerFormat, "HEAD~2")
+}
+
+// A charset objgit cannot convert is refused, never passed through raw.
+func TestUnknownCommitEncodingIsRefused(t *testing.T) {
+	r := newRepo(t)
+	r.commitEncoded("x-no-such-charset", "Ada", "ada@example.com", "caf\xe9 subject\n")
+	for _, args := range [][]string{
+		{"log", "--format=" + headerFormat},
+		{"log", "--format=%H"},
+		{"show", "-s", "--format=%an", "HEAD"},
+	} {
+		var out bytes.Buffer
+		err := Run(context.Background(), r.dir, args, nil, &out)
+		exit, ok := err.(*ExitError)
+		if !ok || exit.Code != 129 || !strings.Contains(exit.Stderr, "unsupported") {
+			t.Errorf("git %q: want an unsupported refusal, got %v", args, err)
+		}
+		if strings.Contains(out.String(), "\xe9") {
+			t.Errorf("git %q: passed raw bytes through: %q", args, out.String())
+		}
+	}
+}
