@@ -1490,29 +1490,51 @@ public final class ProjectStore: ObservableObject {
         writer.isAvailable && isLoaded && !isTimeTravelling && trackerUnavailableReason == nil
     }
 
-    /// The workspace `br` can be pinned to, or nil where none can.
+    /// The workspace `br` can be pinned to for writing `id`, or nil where none
+    /// can.
     ///
-    /// Only a source that sits in a `.beads` directory names a tracker
-    /// (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
+    /// In a multi-repository workspace that is the directory of the member
+    /// owning the bead (``RepoList/repo(owning:)``, by id prefix), so a write
+    /// reaches that member's tracker and no other; nil when no member owns it,
+    /// or the engine named no directory for it.
+    ///
+    /// For a single workspace, only a source that sits in a `.beads` directory
+    /// names a tracker (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
     /// not, and guessing "two levels up" would aim `br` at an unrelated
     /// directory. Every write is pinned to `<workspace>/.beads/beads.db`
     /// (``BeadWriter/childEnvironment(_:workspace:)``), so a linked worktree
     /// edits its own export rather than the main checkout's.
-    var writeWorkspace: String? {
+    func writeWorkspace(for id: Issue.ID) -> String? {
         guard trackerUnavailableReason == nil else { return nil }
-        return workspaceDirectory
+        guard repos.isWorkspace else { return workspaceDirectory }
+        guard let repo = repos.repo(owning: id), !repo.path.isEmpty else { return nil }
+        return repo.path
+    }
+
+    /// Why this bead's tracker cannot be found, or nil when it can.
+    ///
+    /// Only a multi-repository workspace has the question: a bead whose id
+    /// matches no member's prefix, or whose member the engine could not place,
+    /// stays read-only rather than have a write sent to a guess.
+    func trackerUnavailableReason(forBead id: Issue.ID) -> String? {
+        guard repos.isWorkspace else { return nil }
+        guard let repo = repos.repo(owning: id) else {
+            return "\(id) matches no repository in this workspace, so there is no tracker to write."
+        }
+        if repo.path.isEmpty {
+            return "\(id) belongs to \(repo.name), whose tracker directory is unknown."
+        }
+        return nil
     }
 
     /// Why no tracker can be pinned for writing, or nil when one can.
     ///
-    /// A multi-repository workspace has no single tracker, and the engine does
-    /// not report where each member lives, so a write could not be sent to the
-    /// member owning the bead; refusing beats writing to the wrong one.
+    /// A multi-repository workspace is judged per bead instead
+    /// (``trackerUnavailableReason(forBead:)``): each member has its own
+    /// tracker, and the engine reports where.
     var trackerUnavailableReason: String? {
         guard let source = info?.source else { return nil }
-        if repos.isWorkspace {
-            return "Editing is not available in a multi-repository workspace."
-        }
+        if repos.isWorkspace { return nil }
         if BeadWriter.workspace(forSource: source) == nil {
             return "Editing needs a .beads workspace; this was opened as a data file."
         }
@@ -1548,6 +1570,9 @@ public final class ProjectStore: ObservableObject {
     /// not to refuse the ones that are real.
     public func editingUnavailableReason(for ids: Set<Issue.ID>) -> String? {
         if let global = editingUnavailableReason { return global }
+        for id in ids.sorted() {
+            if let reason = trackerUnavailableReason(forBead: id) { return reason }
+        }
         let byID = issuesByID
         let immutable = ids.filter { byID[$0]?.status.isImmutable == true }
         guard !immutable.isEmpty else { return nil }
@@ -1619,7 +1644,11 @@ public final class ProjectStore: ObservableObject {
     /// so a bead another writer changed meanwhile is not overwritten.
     @discardableResult
     public func setPriority(_ priority: Int, for id: Issue.ID) async -> Bool {
-        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard canEditBeads else { return false }
+        guard let workspace = writeWorkspace(for: id) else {
+            operationError = trackerUnavailableReason(forBead: id)
+            return false
+        }
         do {
             try await writer.setPriority(
                 priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -1666,7 +1695,7 @@ public final class ProjectStore: ObservableObject {
     /// on disk and the list must not keep showing their old values.
     @discardableResult
     public func setPriority(_ priority: Int, for ids: Set<Issue.ID>) async -> Set<Issue.ID> {
-        guard canEditBeads, let workspace = writeWorkspace else { return ids }
+        guard canEditBeads else { return ids }
         // Refused here as well as hidden in the UI. The affordance is gated on
         // the same rule, so reaching this with a closed bead means the view was
         // stale — and a stale view must not be able to rewrite a record.
@@ -1682,6 +1711,11 @@ public final class ProjectStore: ObservableObject {
         var failed: Set<Issue.ID> = []
         var lastError: String?
         for id in ids.sorted() {
+            guard let workspace = writeWorkspace(for: id) else {
+                failed.insert(id)
+                lastError = trackerUnavailableReason(forBead: id)
+                continue
+            }
             do {
                 try await writer.setPriority(
                     priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -1713,17 +1747,30 @@ public final class ProjectStore: ObservableObject {
         _ label: String, on ids: Set<Issue.ID>, present: Bool
     ) async -> Bool {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard canEditBeads else { return false }
         guard !trimmed.isEmpty, !ids.isEmpty else { return false }
         if let reason = editingUnavailableReason(for: ids) {
             operationError = reason
             return false
         }
+        // One `br` call per tracker: a multi-repository selection spans
+        // several, and `br label` writes only the workspace it is pinned to.
+        var byWorkspace: [String: [Issue.ID]] = [:]
+        for id in ids.sorted() {
+            guard let workspace = writeWorkspace(for: id) else {
+                operationError = trackerUnavailableReason(forBead: id)
+                return false
+            }
+            byWorkspace[workspace, default: []].append(id)
+        }
         do {
-            if present {
-                try await writer.addLabel(trimmed, to: Array(ids), in: workspace)
-            } else {
-                try await writer.removeLabel(trimmed, from: Array(ids), in: workspace)
+            for workspace in byWorkspace.keys.sorted() {
+                let group = byWorkspace[workspace] ?? []
+                if present {
+                    try await writer.addLabel(trimmed, to: group, in: workspace)
+                } else {
+                    try await writer.removeLabel(trimmed, from: group, in: workspace)
+                }
             }
             await reload(force: true)
             return true
@@ -1758,7 +1805,7 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func setTitle(_ title: String, for id: Issue.ID) async -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard canEditBeads else { return false }
         // As above: the field editor does not open on a closed bead, so getting
         // here with one means the view was stale.
         if let reason = editingUnavailableReason(for: [id]) {
@@ -1767,6 +1814,7 @@ public final class ProjectStore: ObservableObject {
         }
         guard !trimmed.isEmpty else { return false }
         guard trimmed != issues.first(where: { $0.id == id })?.title else { return false }
+        guard let workspace = writeWorkspace(for: id) else { return false }
         do {
             try await writer.setTitle(
                 trimmed, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))

@@ -18,6 +18,7 @@ type reposShape struct {
 		Prefix     string `json:"prefix"`
 		IssueCount int    `json:"issue_count"`
 		Error      string `json:"error"`
+		Path       string `json:"path"`
 	} `json:"repos"`
 	CrossRepoEdges []struct {
 		From     string `json:"from"`
@@ -164,6 +165,37 @@ func TestWorkspaceReportsItsRepositories(t *testing.T) {
 	for _, repo := range repos.Repos {
 		if repo.Error != "" {
 			t.Errorf("repo %q failed to load: %s", repo.Name, repo.Error)
+		}
+	}
+}
+
+// The app pins br to a member's own tracker, so the engine reports where each
+// member lives (vbx-jwag).
+func TestWorkspaceReportsEachMembersPath(t *testing.T) {
+	root := multiRepoWorkspace(t)
+	s, err := Open(OpenConfig{Path: root, SkipPhase2: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(s.Close)
+	repos := call[reposShape](t, s, "repos", nil)
+	for _, repo := range repos.Repos {
+		want := filepath.Join(root, repo.Name)
+		if resolvePath(repo.Path) != resolvePath(want) {
+			t.Errorf("repo %q path = %q, want %q", repo.Name, repo.Path, want)
+		}
+	}
+}
+
+func TestMemberWorkspacePath(t *testing.T) {
+	cases := map[string]string{
+		"/w/api/.beads/issues.jsonl": "/w/api",
+		"/w/api/issues.jsonl":        "",
+		"":                           "",
+	}
+	for in, want := range cases {
+		if got := memberWorkspacePath(in); got != want {
+			t.Errorf("memberWorkspacePath(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

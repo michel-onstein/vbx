@@ -11,11 +11,15 @@ public struct RepoInfo: Codable, Sendable, Hashable, Identifiable {
     /// Reported rather than fatal: the other repositories are still usable,
     /// and silently dropping one would make its beads look closed.
     public var error: String
+    /// The directory holding this repository's `.beads`, which is where `br`
+    /// is pinned to write one of its beads. Empty when the engine could not
+    /// name one (a member read from outside a `.beads` directory).
+    public var path: String
 
     public var id: String { name }
 
     private enum CodingKeys: String, CodingKey {
-        case name, prefix, error
+        case name, prefix, error, path
         case issueCount = "issue_count"
     }
 
@@ -25,13 +29,17 @@ public struct RepoInfo: Codable, Sendable, Hashable, Identifiable {
         prefix = try c.decodeIfPresent(String.self, forKey: .prefix) ?? ""
         issueCount = try c.decodeIfPresent(Int.self, forKey: .issueCount) ?? 0
         error = try c.decodeIfPresent(String.self, forKey: .error) ?? ""
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
     }
 
-    public init(name: String, prefix: String, issueCount: Int = 0, error: String = "") {
+    public init(
+        name: String, prefix: String, issueCount: Int = 0, error: String = "", path: String = ""
+    ) {
         self.name = name
         self.prefix = prefix
         self.issueCount = issueCount
         self.error = error
+        self.path = path
     }
 
     public var isHealthy: Bool { error.isEmpty }

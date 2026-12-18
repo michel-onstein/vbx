@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — editing routes to the member that owns the bead (vbx-jwag)
+
+A multi-repository workspace was read-only for edits because the app did not know where
+each member lives. The engine's `repos` report now carries each member's `path` (the
+directory holding the `.beads` its records came from), `RepoInfo` decodes it, and
+`ProjectStore.writeWorkspace(for:)` pins `br` to the member owning the bead by id prefix.
+A label change over a selection spanning members runs once per member. A bead matching no
+member, or one with no reported path, stays read-only with a reason naming it
+(`trackerUnavailableReason(forBead:)`); the `updated_at` guard applies per write as before.
+Tests: `MultiRepoWriteTests` (two-member fixture), `TestWorkspaceReportsEachMembersPath`.
+
 ## 2026-12-18 — the tracked-file credential scan runs from worktrees (vbx-evpa)
 
 `test_no_tracked_file_carries_credentials` read only this checkout's gitignored
