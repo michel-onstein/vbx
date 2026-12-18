@@ -7,6 +7,18 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.12 — 2026-12-18
+
+### Fixes
+
+- fix(list): show a record with no timestamps as undated, not year 1 (vbx-fb7q)
+- fix(history): follow a path through a directory-to-file change as git does (vbx-ij3o)
+- perf(list): stop per-update churn in the bead table (vbx-amp5)
+- fix(engine): share one TREESAME rule between objgit's log and show (vbx-jidq)
+- fix(windows): keep a window's workspace in step with what it shows, and make New Window ask (vbx-500)
+- fix(history): resolve revisions by git's rules, refs before hash prefixes (vbx-rw5p)
+- fix(list): restore the whole run behind a hidden-column marker (vbx-7oq)
+
 ## 0.32.11 — 2026-12-18
 
 ### Fixes
