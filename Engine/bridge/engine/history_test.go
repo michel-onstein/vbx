@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -685,5 +686,46 @@ func TestPatchDoesNotPairUnrelatedFilesAsARename(t *testing.T) {
 	}
 	if !strings.Contains(text, "old.go") || !strings.Contains(text, "new.md") {
 		t.Fatalf("patch should name both files:\n%s", text)
+	}
+}
+
+// The cache is bounded: per-bead requests add an entry each and are capped,
+// and a commit that touches no bead drops every entry built for the old HEAD
+// rather than orphaning it (vbx-avjt).
+func TestHistoryCacheStaysBounded(t *testing.T) {
+	b := newRepo(t)
+	b.write(".beads/issues.jsonl", bead("proj-1", "Rewrite the loader", "open")+"\n")
+	b.commit("Add beads", "ada")
+	s, err := Open(OpenConfig{Path: b.dir, SkipPhase2: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(s.Close)
+
+	cached := func() int {
+		s.historyMu.Lock()
+		defer s.historyMu.Unlock()
+		return len(s.historyArtifacts)
+	}
+
+	// Distinct per-bead requests, more than the cap allows.
+	for i := 0; i < maxHistoryArtifacts*3; i++ {
+		call[historyPayloadShape](t, s, "history", map[string]any{"id": fmt.Sprintf("proj-%d", i+1)})
+		if n := cached(); n > maxHistoryArtifacts {
+			t.Fatalf("%d extractions cached after %d requests, cap is %d", n, i+1, maxHistoryArtifacts)
+		}
+	}
+	if cached() == 0 {
+		t.Fatal("nothing was cached")
+	}
+
+	// Code-only commits move HEAD: the entries for the old HEAD are dropped.
+	for i := 0; i < 5; i++ {
+		b.write(fmt.Sprintf("src/f%d.go", i), "package src\n")
+		b.commit(fmt.Sprintf("Code %d", i), "ada")
+		call[historyPayloadShape](t, s, "history", nil)
+		if n := cached(); n != 1 {
+			t.Fatalf("after HEAD move %d: %d extractions cached, want 1", i+1, n)
+		}
 	}
 }

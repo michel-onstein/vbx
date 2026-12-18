@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
+
+`Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is
+emptied when HEAD moves, so a code-only commit no longer orphans every earlier extraction. It
+holds at most `maxHistoryArtifacts` (8) entries; per-bead and causal requests empty it when
+full. The key's `since` is truncated to the minute, so a relative `history_since` repeats
+within a minute instead of adding an entry per call. Test: `TestHistoryCacheStaysBounded`.
+
 ## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
 
 `IssueFilter.open` keeps every status except closed and tombstone
