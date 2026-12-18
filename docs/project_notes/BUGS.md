@@ -19,6 +19,39 @@ inline `labels` JSON column and `compacted_at`/`compacted_at_commit`.
 `...DefaultsAMissingPriorityToThree`, `...ReadsInlineLabelsAndCompactionColumns`
 in `sqlite_test.go`.
 
+## 2026-12-18 — a search or history refresh asked for mid-flight was dropped (vbx-pvb)
+
+**Symptom:** typing "auth" then "auth token" in hybrid mode before the first
+round trip returned left the list ranked for "auth" under "auth token". A
+`refresh: true` walk requested by a commit landing mid-walk was likewise lost.
+**Cause:** `runEngineSearch` returned at `guard !searchInFlight` and
+`loadHistory` at `guard !historyLoading`, recording nothing, and
+`isUsingEngineSearch` never compared `searchResults.query` with the text.
+**Fix:** both record a pending rerun and the running call loops until nothing
+is pending; `isUsingEngineSearch` requires the results' query to equal the
+text. **Regression tests:** `CoalescedRerunTests.swift`.
+
+## 2026-12-18 — rows kept stale PageRank, commits, labels and dependency counts (vbx-x7e)
+
+**Symptom:** after Phase 2 or the history walk landed, visible rows kept "—"
+until scrolled off and back; label, type, blocks/blocked-by and filtered-pill
+changes did not redraw. **Cause:** `BeadTable` reloads only when its fingerprint
+changes, and the fingerprint listed five hand-picked fields. **Fix:** the
+fingerprint is a `Hashable` value of the whole `IssueRow` plus the store-side
+inputs (`drawnContext`). **Prevention:** a new `IssueRow` field is fingerprinted
+automatically; a store-side input goes in `DrawnContext`. **Regression test:**
+`RowFingerprintTests`.
+
+## 2026-12-18 — bv's fixture index was untracked-but-committable (vbx-akjv)
+
+**Symptom:** a full gate left `Fixtures/search/.bv/` and `Fixtures/dropped/.bv/`
+untracked, so a worktree could not be removed without `--force`. **Cause:**
+`.bv/semantic/` and `.bv/baseline.json` contain a slash, which anchors a
+gitignore pattern to the root, so only the root `.bv` was covered.
+**Fix:** `**/`-prefixed patterns; they match the state `Fixture.copy` drops, and
+the tracked `Fixtures/dropped-workspace/.bv/workspace.yaml` stays visible.
+**Regression test:** `FixtureStateIgnoreTests` in `scripts/test-hooks.py`.
+
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was

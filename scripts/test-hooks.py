@@ -85,5 +85,23 @@ class ReleaseCommitTests(unittest.TestCase):
             self.assertTrue(line.startswith("VBX_ALLOW_MAIN_COMMIT=1 git commit"), line)
 
 
+class FixtureStateIgnoreTests(unittest.TestCase):
+    """bv's local state under a fixture is ignored; the tracked workspace.yaml is not (vbx-akjv)."""
+
+    def ignored(self, path: str) -> bool:
+        return git(ROOT, "check-ignore", "-q", path).returncode == 0
+
+    def test_bv_state_is_ignored_at_any_depth(self):
+        for path in (".bv/semantic/index.bvvi", ".bv/baseline.json",
+                     "Fixtures/search/.bv/semantic/index-hash-384.bvvi",
+                     "Fixtures/dropped/.bv/semantic/index-hash-384.bvvi",
+                     "Fixtures/demo/.bv/baseline.json"):
+            self.assertTrue(self.ignored(path), path)
+
+    def test_shared_bv_configuration_stays_visible(self):
+        for path in ("Fixtures/dropped-workspace/.bv/workspace.yaml", ".bv/recipes.yaml"):
+            self.assertFalse(self.ignored(path), path)
+
+
 if __name__ == "__main__":
     unittest.main()
