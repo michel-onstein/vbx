@@ -97,7 +97,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 # The workspaces every default run covers. A `sqlite` entry is the named
 # fixture's JSONL rebuilt as a beads.db in a temporary directory, so the run
@@ -2119,12 +2121,188 @@ def is_routine_skip(reason: str) -> bool:
     return "compared over " in reason or reason.endswith("is compared only for the commands that name it")
 
 
+def gate(entry: dict, label: str, only_named: bool, bv_skip: str | None) -> str | None:
+    """Why `entry` is not compared over this fixture, or None when it is.
+
+    The one gate every kind of comparison passes through, in this order: a
+    fixture built for a few commands (`only_named`) runs only the entries whose
+    `only` names it; an entry with an `only` runs over those fixtures alone;
+    and with no usable bv nothing is compared.
+    """
+    only = entry.get("only")
+    if only_named and label not in (only or ()):
+        return f"{label} is compared only for the commands that name it"
+    if only is not None and label not in only:
+        return f"compared over {', '.join(sorted(only))} only"
+    return bv_skip
+
+
+def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
+                    label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Runs one COMPARISONS entry; returns (undeclared differences, declared)."""
+    command = entry["vbx"]
+    # What the report and DECLARED_DIFFERENCES call this run: the command,
+    # unless the entry is one of several runs of it.
+    name = entry.get("name", command)
+
+    # `cwd` runs both binaries from a folder inside the workspace, for
+    # the discovery comparisons; otherwise from the workspace itself.
+    where = workspace / entry["cwd"] if "cwd" in entry else workspace
+    vbx_status, vbx_out, vbx_err = run(
+        vbx, [f"--{command}", *entry.get("vbx_args", [])], where, entry.get("env"))
+    bv_status, bv_out, bv_err = run(
+        bv, [f"--{entry['bv']}", *entry.get("bv_args", []), "--format", "json"], where,
+        entry.get("env"))
+
+    if "vbx_refuses" in entry:
+        # A deliberate divergence: bv answers, vbx-cli refuses with this
+        # message. bv's run is not compared.
+        first = (vbx_err.strip().splitlines() or [""])[0]
+        if vbx_status == 0 or first != f"Error: {entry['vbx_refuses']}":
+            return ([f"expected vbx-cli to refuse with "
+                     f"{entry['vbx_refuses']!r}: exit {vbx_status}, {first!r}"], [])
+        return [], []
+
+    if entry.get("rejects"):
+        return rejection_differences((vbx_status, vbx_err), (bv_status, bv_err)), []
+
+    if entry.get("exits"):
+        # The exit status is part of the answer — drift's verdict — so it
+        # is compared, and the output is compared whatever it is.
+        if vbx_status != bv_status:
+            return ([f"exit {vbx_status} vs {bv_status}: "
+                     f"{vbx_err.strip()!r} vs {bv_err.strip()!r}"], [])
+    elif vbx_status != 0:
+        return [f"vbx-cli exited {vbx_status}: {vbx_err.strip()}"], []
+    elif bv_status != 0:
+        return [bv_refusal_difference(bv_status, bv_err)], []
+
+    try:
+        vbx_payload = dig(strip_envelope_only(json.loads(vbx_out)), entry.get("vbx_path"))
+        bv_whole = strip_envelope_only(json.loads(bv_out))
+        bv_payload = lift(bv_whole, dig(bv_whole, entry.get("bv_path")),
+                          entry.get("bv_lift", ()))
+    except json.JSONDecodeError as error:
+        return [f"could not parse output: {error}"], []
+
+    if bv_payload is None:
+        return [missing_bv_payload_difference(entry.get("bv_path"))], []
+    vbx_payload = select_keys(vbx_payload, entry.get("keys"))
+    bv_payload = select_keys(bv_payload, entry.get("keys"))
+
+    bv_payload = strip_bv_zero_times(bv_payload, entry.get("bv_omitzero", set()))
+
+    differences = describe_differences(normalise(vbx_payload), normalise(bv_payload))
+    undeclared, accepted, stale = split_declared(differences, label, name)
+    undeclared += [f"{path}: declared in DECLARED_DIFFERENCES but no longer differs;"
+                   " remove it and revisit its ADR" for path in stale]
+    return undeclared, accepted
+
+
+def compare_feedback(entry: dict, vbx: str, bv: str, workspace: Path,
+                     label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-feedback-") as scratch:
+        whole = entry.get("whole_workspace", False)
+        vbx_run = run_feedback_sequence(
+            vbx, entry["steps"], workspace, Path(scratch) / "vbx", whole)
+        bv_run = run_feedback_sequence(
+            bv, entry["steps"], workspace, Path(scratch) / "bv", whole)
+    return feedback_differences(vbx_run, bv_run, entry["steps"]), []
+
+
+def compare_baseline(entry: dict, vbx: str, bv: str, workspace: Path,
+                     label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-baseline-") as scratch:
+        # The same path for both, in turn, so the summary's path agrees.
+        copy = Path(scratch) / "copy"
+        vbx_run = run_baseline_save(vbx, entry["args"], workspace, copy)
+        bv_run = run_baseline_save(bv, entry["args"], workspace, copy)
+    return baseline_save_differences(vbx_run, bv_run), []
+
+
+def compare_export(entry: dict, vbx: str, bv: str, workspace: Path,
+                   label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    flag = entry.get("flag", "--export")
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-export-") as scratch:
+        places = write_export_inputs(Path(scratch))
+        vbx_run = run_export(vbx, flag, entry["args"], places, workspace)
+        bv_run = run_export(bv, flag, entry["args"], places, workspace)
+    return export_differences(vbx_run, bv_run), []
+
+
+def compare_hook(entry: dict, vbx: str, bv: str, workspace: Path,
+                 label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    flag = entry.get("flag", "--export")
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-hooks-") as scratch:
+        hooked = build_hook_workspace(workspace, Path(scratch) / "workspace", entry["config"])
+        out_dir = Path(scratch) / "out"
+        vbx_run = run_hooked_export(vbx, flag, entry["args"], hooked, out_dir)
+        bv_run = run_hooked_export(bv, flag, entry["args"], hooked, out_dir)
+    return hook_differences(vbx_run, bv_run), []
+
+
+def command_precheck(entry: dict) -> tuple[str, str] | None:
+    """A COMPARISONS entry bv has no counterpart for, or that is not compared."""
+    if entry.get("bv") is None:
+        return "vbx-only", ""
+    if entry.get("compare") is False:
+        return "skip", entry.get("note", "not comparable")
+    return None
+
+
+class Kind(NamedTuple):
+    """One kind of comparison: its table and how each entry of it runs.
+
+    `table` is the table's name in this module, looked up by `entries()` when
+    it is used, so a test that swaps a table out is seen.
+
+    `implemented(entry, available)` is whether vbx-cli has every flag the
+    entry runs; `run(entry, vbx, bv, workspace, label)` returns the entry's
+    (undeclared differences, declared differences); `precheck`, where set,
+    may answer before the gate does.
+    """
+
+    table: str
+    name: Callable[[dict], str]
+    implemented: Callable[[dict, set], bool]
+    run: Callable[..., tuple[list[str], list[tuple[str, str]]]]
+    precheck: Callable[[dict], tuple[str, str] | None] | None = None
+
+    def entries(self) -> list[dict]:
+        return globals()[self.table]
+
+
+def _export_flag(entry: dict) -> str:
+    return entry.get("flag", "--export").removeprefix("--")
+
+
+KINDS = [
+    Kind("COMPARISONS", lambda e: e.get("name", e["vbx"]),
+         lambda e, available: e["vbx"] in available, compare_command, command_precheck),
+    Kind("FEEDBACK_COMPARISONS", lambda e: e["name"],
+         lambda e, available: {feedback_step(step)[1][0].removeprefix("--")
+                               for step in e["steps"]} <= available,
+         compare_feedback),
+    Kind("BASELINE_SAVE_COMPARISONS", lambda e: e["name"],
+         lambda e, available: e["args"][0].removeprefix("--") in available,
+         compare_baseline),
+    Kind("EXPORT_COMPARISONS", lambda e: e["name"],
+         lambda e, available: _export_flag(e) in available, compare_export),
+    Kind("HOOK_COMPARISONS", lambda e: e["name"],
+         lambda e, available: _export_flag(e) in available, compare_hook),
+]
+
+
 def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
-                      label: str, verbose: bool, only_named: bool = False) -> tuple[int, int]:
+                      label: str, verbose: bool, only_named: bool = False,
+                      jobs_limit: int = 1) -> tuple[int, int]:
     """Runs every comparison over one workspace and prints the result.
 
     only_named, for a fixture built for a few commands, runs only the
     comparisons whose `only` names it; the rest are reported skipped.
+
+    jobs_limit is how many comparisons run at once; the report does not
+    depend on it.
 
     bv_skip, when set, is why no command is compared against bv — it is not
     installed, or it is not the engine's version — and every comparable
@@ -2141,96 +2319,42 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
     skipped: list[tuple[str, str]] = []
     vbx_only: list[str] = []
     missing: list[str] = []
-    not_named = f"{label} is compared only for the commands that name it"
 
-    for entry in COMPARISONS:
-        command = entry["vbx"]
-        # What the report and DECLARED_DIFFERENCES call this run: the command,
-        # unless the entry is one of several runs of it.
-        name = entry.get("name", command)
-
-        if command not in available:
-            missing.append(name)
-            continue
-        if entry.get("bv") is None:
-            vbx_only.append(name)
-            continue
-        if entry.get("compare") is False:
-            skipped.append((name, entry.get("note", "not comparable")))
-            continue
-        if only_named and label not in entry.get("only", ()):
-            skipped.append((name, not_named))
-            continue
-        if "only" in entry and label not in entry["only"]:
-            skipped.append((name, f"compared over {', '.join(sorted(entry['only']))} only"))
-            continue
-        if bv_skip:
-            skipped.append((name, bv_skip))
-            continue
-
-        # `cwd` runs both binaries from a folder inside the workspace, for
-        # the discovery comparisons; otherwise from the workspace itself.
-        where = workspace / entry["cwd"] if "cwd" in entry else workspace
-        vbx_status, vbx_out, vbx_err = run(
-            vbx, [f"--{command}", *entry.get("vbx_args", [])], where, entry.get("env"))
-        bv_status, bv_out, bv_err = run(
-            bv, [f"--{entry['bv']}", *entry.get("bv_args", []), "--format", "json"], where,
-            entry.get("env"))
-
-        if "vbx_refuses" in entry:
-            # A deliberate divergence: bv answers, vbx-cli refuses with this
-            # message. bv's run is not compared.
-            first = (vbx_err.strip().splitlines() or [""])[0]
-            if vbx_status == 0 or first != f"Error: {entry['vbx_refuses']}":
-                differed.append((name, [f"expected vbx-cli to refuse with "
-                                        f"{entry['vbx_refuses']!r}: exit {vbx_status}, {first!r}"]))
-            else:
-                matched.append(name)
-            continue
-
-        if entry.get("rejects"):
-            differences = rejection_differences((vbx_status, vbx_err), (bv_status, bv_err))
-            if differences:
-                differed.append((name, differences))
-            else:
-                matched.append(name)
-            continue
-
-        if entry.get("exits"):
-            # The exit status is part of the answer — drift's verdict — so it
-            # is compared, and the output is compared whatever it is.
-            if vbx_status != bv_status:
-                differed.append((name, [f"exit {vbx_status} vs {bv_status}: "
-                                        f"{vbx_err.strip()!r} vs {bv_err.strip()!r}"]))
+    # Classify every entry first, in declaration order; the ones that run are
+    # collected as jobs and executed in a pool. Their results are gathered in
+    # declaration order, so the report is the one a serial run prints.
+    jobs: list[tuple[str, Kind, dict]] = []
+    for kind in KINDS:
+        for entry in kind.entries():
+            name = kind.name(entry)
+            if not kind.implemented(entry, available):
+                missing.append(name)
                 continue
-        elif vbx_status != 0:
-            differed.append((name, [f"vbx-cli exited {vbx_status}: {vbx_err.strip()}"]))
-            continue
-        elif bv_status != 0:
-            differed.append((name, [bv_refusal_difference(bv_status, bv_err)]))
-            continue
+            early = kind.precheck(entry) if kind.precheck else None
+            if early and early[0] == "vbx-only":
+                vbx_only.append(name)
+                continue
+            if early:
+                skipped.append((name, early[1]))
+                continue
+            why = gate(entry, label, only_named, bv_skip)
+            if why:
+                skipped.append((name, why))
+                continue
+            jobs.append((name, kind, entry))
 
-        try:
-            vbx_payload = dig(strip_envelope_only(json.loads(vbx_out)), entry.get("vbx_path"))
-            bv_whole = strip_envelope_only(json.loads(bv_out))
-            bv_payload = lift(bv_whole, dig(bv_whole, entry.get("bv_path")),
-                              entry.get("bv_lift", ()))
-        except json.JSONDecodeError as error:
-            differed.append((name, [f"could not parse output: {error}"]))
-            continue
+    def execute(job: tuple[str, Kind, dict]):
+        _, kind, entry = job
+        return kind.run(entry, vbx, bv, workspace, label)
 
-        if bv_payload is None:
-            differed.append((name, [missing_bv_payload_difference(entry.get("bv_path"))]))
-            continue
-        vbx_payload = select_keys(vbx_payload, entry.get("keys"))
-        bv_payload = select_keys(bv_payload, entry.get("keys"))
+    # Each comparison owns its scratch directory, and the ones that share an
+    # output path between the two binaries (export, hooks, baseline) run
+    # both inside the one job, in turn. Threads suffice: the work is two
+    # subprocess launches.
+    with ThreadPoolExecutor(max_workers=max(1, jobs_limit)) as pool:
+        results = list(pool.map(execute, jobs))
 
-        bv_payload = strip_bv_zero_times(bv_payload, entry.get("bv_omitzero", set()))
-
-        differences = describe_differences(normalise(vbx_payload), normalise(bv_payload))
-        undeclared, accepted, stale = split_declared(differences, label, name)
-        undeclared += [f"{path}: declared in DECLARED_DIFFERENCES but no longer differs;"
-                       " remove it and revisit its ADR" for path in stale]
+    for (name, _, _), (undeclared, accepted) in zip(jobs, results):
         # Declared differences are listed even beside undeclared ones, so a
         # failing command never hides what else it was let off.
         if accepted:
@@ -2238,107 +2362,6 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
         if undeclared:
             differed.append((name, undeclared))
         elif not accepted:
-            matched.append(name)
-
-    for entry in FEEDBACK_COMPARISONS:
-        name = entry["name"]
-        flags = {feedback_step(step)[1][0].removeprefix("--") for step in entry["steps"]}
-        if not flags <= available:
-            missing.append(name)
-            continue
-        if only_named and label not in entry.get("only", ()):
-            skipped.append((name, not_named))
-            continue
-        if "only" in entry and label not in entry["only"]:
-            skipped.append((name, f"compared over {', '.join(sorted(entry['only']))} only"))
-            continue
-        if bv_skip:
-            skipped.append((name, bv_skip))
-            continue
-        with tempfile.TemporaryDirectory(prefix="vbx-parity-feedback-") as scratch:
-            whole = entry.get("whole_workspace", False)
-            vbx_run = run_feedback_sequence(
-                vbx, entry["steps"], workspace, Path(scratch) / "vbx", whole)
-            bv_run = run_feedback_sequence(
-                bv, entry["steps"], workspace, Path(scratch) / "bv", whole)
-        differences = feedback_differences(vbx_run, bv_run, entry["steps"])
-        if differences:
-            differed.append((name, differences))
-        else:
-            matched.append(name)
-
-    for entry in BASELINE_SAVE_COMPARISONS:
-        name = entry["name"]
-        if entry["args"][0].removeprefix("--") not in available:
-            missing.append(name)
-            continue
-        if label not in entry["only"]:
-            skipped.append((name, not_named if only_named else
-                            f"compared over {', '.join(sorted(entry['only']))} only"))
-            continue
-        if bv_skip:
-            skipped.append((name, bv_skip))
-            continue
-        with tempfile.TemporaryDirectory(prefix="vbx-parity-baseline-") as scratch:
-            # The same path for both, in turn, so the summary's path agrees.
-            copy = Path(scratch) / "copy"
-            vbx_run = run_baseline_save(vbx, entry["args"], workspace, copy)
-            bv_run = run_baseline_save(bv, entry["args"], workspace, copy)
-        differences = baseline_save_differences(vbx_run, bv_run)
-        if differences:
-            differed.append((name, differences))
-        else:
-            matched.append(name)
-
-    for entry in EXPORT_COMPARISONS:
-        name = entry["name"]
-        flag = entry.get("flag", "--export")
-        if flag.removeprefix("--") not in available:
-            missing.append(name)
-            continue
-        if only_named and label not in entry["only"]:
-            skipped.append((name, not_named))
-            continue
-        if label not in entry["only"]:
-            skipped.append((name, f"compared over {', '.join(sorted(entry['only']))} only"))
-            continue
-        if bv_skip:
-            skipped.append((name, bv_skip))
-            continue
-        with tempfile.TemporaryDirectory(prefix="vbx-parity-export-") as scratch:
-            places = write_export_inputs(Path(scratch))
-            vbx_run = run_export(vbx, flag, entry["args"], places, workspace)
-            bv_run = run_export(bv, flag, entry["args"], places, workspace)
-        differences = export_differences(vbx_run, bv_run)
-        if differences:
-            differed.append((name, differences))
-        else:
-            matched.append(name)
-
-    for entry in HOOK_COMPARISONS:
-        name = entry["name"]
-        flag = entry.get("flag", "--export")
-        if flag.removeprefix("--") not in available:
-            missing.append(name)
-            continue
-        if only_named and label not in entry["only"]:
-            skipped.append((name, not_named))
-            continue
-        if label not in entry["only"]:
-            skipped.append((name, f"compared over {', '.join(sorted(entry['only']))} only"))
-            continue
-        if bv_skip:
-            skipped.append((name, bv_skip))
-            continue
-        with tempfile.TemporaryDirectory(prefix="vbx-parity-hooks-") as scratch:
-            hooked = build_hook_workspace(workspace, Path(scratch) / "workspace", entry["config"])
-            out_dir = Path(scratch) / "out"
-            vbx_run = run_hooked_export(vbx, flag, entry["args"], hooked, out_dir)
-            bv_run = run_hooked_export(bv, flag, entry["args"], hooked, out_dir)
-        differences = hook_differences(vbx_run, bv_run)
-        if differences:
-            differed.append((name, differences))
-        else:
             matched.append(name)
 
     # Report.
@@ -2395,6 +2418,9 @@ def main() -> int:
     parser.add_argument("--allow-bv-mismatch", action="store_true",
                         help="compare even when bv --version is not the engine's beads_viewer "
                              "version (Engine/bridge/go.mod); the run still warns")
+    parser.add_argument("--jobs", "-j", type=int, default=min(8, os.cpu_count() or 1),
+                        help="comparisons run at once (default: the CPU count, at most 8);"
+                             " 1 runs them one after another. The report is the same")
     parser.add_argument("--verbose", action="store_true",
                         help="list every difference, not just the first per command")
     args = parser.parse_args()
@@ -2443,7 +2469,7 @@ def main() -> int:
                     jsonl.unlink()
                 d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
                                          fixture["name"], args.verbose,
-                                         fixture.get("only_named", False))
+                                         fixture.get("only_named", False), args.jobs)
                 differed += d
                 missing += m
                 continue
@@ -2471,7 +2497,7 @@ def main() -> int:
                     workspace, Path(scratch) / re.sub(r"\W+", "-", fixture["name"]).strip("-"))
             d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
                                      fixture["name"], args.verbose,
-                                     fixture.get("only_named", False))
+                                     fixture.get("only_named", False), args.jobs)
             differed += d
             missing += m
 

@@ -9,6 +9,39 @@ import Testing
 // Swift Testing exports its own `Issue`; the model is the one meant here.
 private typealias Bead = VBXCore.Issue
 
+/// Edits a bead so that its row is still near the top of the table afterwards,
+/// and returns it — for the tests that measure that row's pixels.
+///
+/// The edit re-sorts the list, so the bead edited is not where it was. These
+/// tests once took the first visible bead and dropped it to P3, which sent it
+/// to the last row: row 11 under the narrow Open filter, row 14 once Open kept
+/// blocked and deferred beads (vbx-irnd), at the bottom edge of a 400pt host —
+/// where CI's table drew something besides the row and the measurement read the
+/// wrong ink. Raising an open P1+ bead to P0 lands it among the first rows
+/// whatever the filter keeps, and `requireNearTop` says so if it ever does not.
+@MainActor
+private func editNearTop(_ store: ProjectStore) async throws -> Bead {
+    let target = try #require(
+        store.visibleIssues.first { $0.status == .open && $0.priority > 0 },
+        "no open P1+ bead to raise")
+    let failed = await store.setPriority(0, for: [target.id])
+    #expect(failed.isEmpty, "the write failed: \(String(describing: store.loadError))")
+    try #require(store.dirtyBeads.mark(for: target.id) != nil, "the write left nothing marked")
+    return target
+}
+
+/// The edited bead's row, required to sit in the top half of the table, well
+/// clear of the host's bottom edge.
+@MainActor
+private func requireNearTop(_ store: ProjectStore, _ target: Bead) throws -> Int {
+    let row = try #require(
+        store.visibleIssues.firstIndex { $0.id == target.id }, "the bead left the list")
+    try #require(
+        row < store.visibleIssues.count / 2,
+        "the edited bead sorted to row \(row) of \(store.visibleIssues.count); measure a row near the top")
+    return row
+}
+
 /// Marking beads that are ahead of the last commit.
 ///
 /// The comparison itself is tested in `Dirty beads`. These cover the parts that
@@ -219,10 +252,7 @@ struct UncommittedBeadsTests {
             try? FileManager.default.removeItem(at: directory)
         }
 
-        let target = try #require(store.visibleIssues.first)
-        let failed = await store.setPriority(target.priority == 0 ? 3 : 0, for: [target.id])
-        #expect(failed.isEmpty, "the write failed: \(String(describing: store.loadError))")
-        try #require(store.dirtyBeads.mark(for: target.id) != nil, "the write left nothing marked")
+        let target = try await editNearTop(store)
 
         let size = CGSize(width: 1400, height: 400)
         let host = NSHostingView(
@@ -247,8 +277,7 @@ struct UncommittedBeadsTests {
         let column = try #require(
             table.tableColumns.firstIndex { $0.identifier.rawValue == IssueListView.dirtyMarkID },
             "the gutter is not among the table's columns")
-        let row = try #require(
-            store.visibleIssues.firstIndex { $0.id == target.id }, "the bead left the list")
+        let row = try requireNearTop(store, target)
 
         // Ink coverage scoped to the gutter — *and to the overhang beside it*,
         // which is where the glyph actually is.
@@ -341,9 +370,7 @@ struct UncommittedBeadsTests {
             store.stopWatching()
             try? FileManager.default.removeItem(at: directory)
         }
-        let target = try #require(store.visibleIssues.first)
-        _ = await store.setPriority(target.priority == 0 ? 3 : 0, for: [target.id])
-        try #require(store.dirtyBeads.mark(for: target.id) != nil, "nothing was marked")
+        let target = try await editNearTop(store)
 
         let size = CGSize(width: 1400, height: 400)
         let host = NSHostingView(
@@ -365,7 +392,7 @@ struct UncommittedBeadsTests {
             return found
         }
         let table = try #require(tables(in: host).first, "the table did not render")
-        let row = try #require(store.visibleIssues.firstIndex { $0.id == target.id })
+        let row = try requireNearTop(store, target)
         let gutter = table.frameOfCell(atColumn: 0, row: row)
         let idCell = table.frameOfCell(atColumn: 1, row: row)
 

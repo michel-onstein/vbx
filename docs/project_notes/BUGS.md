@@ -4,6 +4,19 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
+
+**Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach
+it" on CI, twice, while it passed locally. **Cause:** the two tests that measure the
+uncommitted mark's pixels edited the first visible bead to P3, and the re-sort sent it to the
+last row — row 14 of 15 once Open kept blocked and deferred beads, at the bottom edge of the
+400pt host, where CI's table drew more than the row. **Fix:** `editNearTop` raises an open P1+
+bead to P0 so the measured row is among the first, whatever the filter keeps.
+**Regression test:** `requireNearTop` fails both tests if the edited row is ever in the
+bottom half of the table again.
+
+---
+
 ## 2026-12-18 — workspace-scoped state survived a switch (vbx-thv)
 
 **Symptom:** the alert label filter, sprint selection, sprints, burndown, capacity, engine search
