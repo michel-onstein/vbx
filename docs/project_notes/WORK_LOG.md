@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Go's zero time is an absent date (vbx-fb7q)
+
+`Issue`, `Comment` and `Dependency` decode bv's `0001-01-01T00:00:00Z` as nil, and
+`updatedAtStamp` with it, so the date columns draw blank and no year-1 edit token exists. The
+record still decodes. See BUGS.md.
+
+---
+
 ## 2026-12-18 — BeadTable stops churning on every update (vbx-amp5)
 
 `updateNSView` sanitises the layout once and passes it down; the header menu and the sort

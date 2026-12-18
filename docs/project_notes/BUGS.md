@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — Go's zero time decoded as a year-1 date (vbx-fb7q)
+
+**Symptom:** a record without `created_at` / `updated_at` showed a year-1 date in the Created and
+Updated columns, got a year-1 Spotlight date, and its `--if-unchanged` token was
+`0001-01-01T00:00:00Z`. **Cause:** bv's timestamps are not pointers and carry no `omitempty`, so
+a missing field is emitted as Go's zero time, which parsed as a real `Date`. **Fix:**
+`decodeRecordDate` treats the zero time as absent for the issue, comment and dependency
+timestamps, and `updatedAtStamp` is nil with it. **Regression test:** `ZeroTimeTests` and
+`recordWithoutTimestampsHasNoDates` (end to end).
+
+---
+
 ## 2026-12-18 — objgit's show printed a TREESAME merge under a pathspec (vbx-jidq)
 
 **Symptom:** `show --numstat --format= <merge> -- . ':(exclude,glob)vendor/**'` printed the

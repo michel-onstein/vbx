@@ -325,7 +325,7 @@ public struct Dependency: Codable, Sendable, Hashable, Identifiable {
             ?? c.decodeIfPresent(String.self, forKey: .targetIDLegacy)
             ?? ""
         type = DependencyType(rawValue: try c.decodeIfPresent(String.self, forKey: .type) ?? "")
-        createdAt = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
+        createdAt = c.decodeRecordDate(forKey: .createdAt)
         createdBy = try c.decodeIfPresent(String.self, forKey: .createdBy)
     }
 
@@ -365,7 +365,7 @@ public struct Comment: Codable, Sendable, Hashable, Identifiable {
         issueID = try c.decodeIfPresent(String.self, forKey: .issueID) ?? ""
         author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
-        createdAt = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
+        createdAt = c.decodeRecordDate(forKey: .createdAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -468,9 +468,10 @@ public struct Issue: Codable, Sendable, Hashable, Identifiable {
         type = IssueType(rawValue: try c.decodeIfPresent(String.self, forKey: .issueType) ?? "task")
         assignee = try c.decodeIfPresent(String.self, forKey: .assignee)
         estimatedMinutes = try c.decodeIfPresent(Int.self, forKey: .estimatedMinutes)
-        createdAt = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
-        updatedAt = try? c.decodeIfPresent(Date.self, forKey: .updatedAt)
-        updatedAtStamp = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
+        createdAt = c.decodeRecordDate(forKey: .createdAt)
+        updatedAt = c.decodeRecordDate(forKey: .updatedAt)
+        // A zero time has no token to guard an edit with (vbx-fb7q).
+        updatedAtStamp = updatedAt == nil ? nil : try? c.decodeIfPresent(String.self, forKey: .updatedAt)
         dueDate = try? c.decodeIfPresent(Date.self, forKey: .dueDate)
         deferUntil = try? c.decodeIfPresent(Date.self, forKey: .deferUntil)
         closedAt = try? c.decodeIfPresent(Date.self, forKey: .closedAt)
@@ -555,4 +556,19 @@ public struct Issue: Codable, Sendable, Hashable, Identifiable {
 extension Issue {
     /// Priority rendered the way bv does it: lower number means higher priority.
     public var priorityLabel: String { "P\(priority)" }
+}
+
+extension KeyedDecodingContainer {
+    /// Go's zero `time.Time`, `0001-01-01T00:00:00Z`: what bv emits for a record
+    /// without the field, since its timestamps are not pointers and carry no
+    /// `omitempty`. It means "never set", so it decodes as absent, never as a
+    /// date in year 1 (vbx-fb7q).
+    static var goZeroTime: Date { Date(timeIntervalSince1970: -62_135_596_800) }
+
+    /// A date field that is absent when missing, unreadable or Go's zero time.
+    func decodeRecordDate(forKey key: Key) -> Date? {
+        guard let date = try? decodeIfPresent(Date.self, forKey: key),
+              date > Self.goZeroTime else { return nil }
+        return date
+    }
 }
