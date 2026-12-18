@@ -331,6 +331,8 @@ SPRINT_OMITZERO = {"created_at", "updated_at"}
 # each side's subtree, a key absent on both staying absent. `rejects` expects
 # both binaries to refuse the arguments, and compares the exit status and the
 # first line of stderr — vbx-cli adds a pointer to --help after it.
+# `vbx_refuses` expects only vbx-cli to refuse, with that message, where bv
+# answers (a deliberate divergence).
 #
 # What a search comparison compares: the ranking and the request it echoes.
 SEARCH_KEYS = ("query", "mode", "limit", "min_score", "results")
@@ -578,6 +580,19 @@ MODIFIER_REJECTS = tuple(
      ["hist-1", "--min-confidence", "0.5"]),
     ("robot-impact", ["--files", "src/parser.go", "--history-limit", "5"],
      ["src/parser.go", "--history-limit", "5"]),
+)
+# vbx-cli refuses --as-of and --diff-since beside a command that does not read
+# them (vbx-xthd), where bv honours them everywhere: a deliberate divergence,
+# so only vbx-cli's side is compared — exit 2 and its message, not bv's answer.
+# Each is (command, args, message).
+UNHONOURED_REFUSALS = (
+    ("robot-triage", ["--as-of", "HEAD~1"], "--as-of is not supported with --robot-triage"),
+    ("robot-plan", ["--as-of", "HEAD~1"], "--as-of is not supported with --robot-plan"),
+    ("robot-insights", ["--as-of", "HEAD~1"], "--as-of is not supported with --robot-insights"),
+    ("robot-alerts", ["--as-of", "HEAD~1"], "--as-of is not supported with --robot-alerts"),
+    ("robot-triage", ["--diff-since", "HEAD~1"], "--diff-since is not supported with --robot-triage"),
+    ("robot-diff", ["--diff-since", "HEAD~1", "--as-of", "HEAD"],
+     "--as-of is not supported with --robot-diff"),
 )
 # And the modifiers beside a command they do modify, which both answer; the
 # history ones are among HISTORY_RUNS. Priority and suggest take bv's own
@@ -1029,6 +1044,10 @@ COMPARISONS = [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}".strip(),
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"demo"}}
     for command, vbx_args, bv_args in MODIFIER_REJECTS
+] + [
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "vbx_refuses": message, "only": {"demo"}}
+    for command, args, message in UNHONOURED_REFUSALS
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
      "vbx_args": args, "bv_args": args, "only": {"demo"}, **paths}
@@ -2157,6 +2176,17 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
         bv_status, bv_out, bv_err = run(
             bv, [f"--{entry['bv']}", *entry.get("bv_args", []), "--format", "json"], where,
             entry.get("env"))
+
+        if "vbx_refuses" in entry:
+            # A deliberate divergence: bv answers, vbx-cli refuses with this
+            # message. bv's run is not compared.
+            first = (vbx_err.strip().splitlines() or [""])[0]
+            if vbx_status == 0 or first != f"Error: {entry['vbx_refuses']}":
+                differed.append((name, [f"expected vbx-cli to refuse with "
+                                        f"{entry['vbx_refuses']!r}: exit {vbx_status}, {first!r}"]))
+            else:
+                matched.append(name)
+            continue
 
         if entry.get("rejects"):
             differences = rejection_differences((vbx_status, vbx_err), (bv_status, bv_err))

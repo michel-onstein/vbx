@@ -4,6 +4,27 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — --as-of and --diff-since answered for the present (vbx-xthd)
+
+**Symptom:** `vbx-cli --robot-triage --as-of v1.0` (and plan, insights, alerts…)
+exited 0 with the present's answer, where bv answers for that revision;
+`--robot-diff --diff-since A --as-of B` diffed against B alone. **Cause:** the
+two flags and `--revision` were aliases for one option slot that only
+`--robot-snapshot` and `--robot-diff` read. **Fix:** separate slots, and a
+refusal through `ModifierRules.unhonouredViolation` beside every command that
+does not read the flag. **Regression tests:** `ModifierRuleTests`
+(`unhonouredRefused`, `diffWithBothFlagsRefused`, `exportRefusesRevision`).
+
+---
+
+## 2026-12-18 — the History patch paired unrelated files as a rename (vbx-1lpv)
+
+**Symptom:** a commit deleting `old.go` and adding an unrelated `new.md` showed a
+rename `old.go → new.md`. **Cause:** `patch()` passed `DiffTreeOptions` with
+`DetectRenames` but no `RenameScore`; go-git defaults to 60 only for nil options,
+and 0 pairs every added file with some deleted one. **Fix:** `RenameScore: 50`,
+git's default. **Test:** `TestPatchDoesNotPairUnrelatedFilesAsARename`.
+
 ## 2026-12-18 — six numeric flags took a bad value as the default or nothing (vbx-c7ga)
 
 **Symptom:** `--robot-priority --robot-max-results ten` returned the unbounded

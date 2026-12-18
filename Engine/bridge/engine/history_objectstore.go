@@ -218,7 +218,13 @@ func (e *objectStoreExtractor) patch(
 	}
 
 	changes, err := object.DiffTreeWithOptions(
-		ctx, parentTree, tree, &object.DiffTreeOptions{DetectRenames: true})
+		ctx, parentTree, tree, &object.DiffTreeOptions{
+			DetectRenames: true,
+			// go-git substitutes its default of 60 only when the options
+			// are nil; a zero score pairs every added file with some
+			// deleted one, however unrelated. 50 is git's own default.
+			RenameScore: 50,
+		})
 	if err != nil {
 		return "", err
 	}
