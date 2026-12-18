@@ -283,19 +283,12 @@ func (r *repo) followDiff(req *logRequest, oldTree, newTree *object.Tree) ([]*pa
 			changed[p.one.path] = true
 		}
 	}
-	var unchanged []side
-	files := oldTree.Files()
-	err = files.ForEach(func(f *object.File) error {
-		if !changed[f.Name] {
-			unchanged = append(unchanged, side{path: f.Name, mode: f.Mode, hash: f.Hash})
-		}
-		return nil
-	})
+	// One walk over the entries: Tree.Files() would validate every path
+	// (rejecting control characters git accepts) and read a blob per file.
+	unchanged, err := r.unchangedSides(oldTree, "", changed)
 	if err != nil {
 		return nil, err
 	}
-	// Submodules are tree entries Files() skips; they are copy sources too.
-	unchanged = append(unchanged, r.gitlinks(oldTree, "", changed)...)
 
 	found, err := r.detectRenames(whole, renameOptions{
 		copies:   true,
@@ -314,25 +307,32 @@ func (r *repo) followDiff(req *logRequest, oldTree, newTree *object.Tree) ([]*pa
 	return pairs, nil
 }
 
-// gitlinks lists the submodule entries of a tree, recursively, that are not
-// in changed.
-func (r *repo) gitlinks(t *object.Tree, base string, changed map[string]bool) []side {
+// unchangedSides lists every non-directory entry of a tree, recursively —
+// files, symlinks and submodules — that is not in changed. It reads the
+// entries as stored and never validates a name, because git accepts names
+// (a tab, a newline, a carriage return) that go-git's Files() refuses.
+func (r *repo) unchangedSides(t *object.Tree, base string, changed map[string]bool) ([]side, error) {
 	var out []side
 	for _, e := range t.Entries {
 		full := e.Name
 		if base != "" {
 			full = base + "/" + e.Name
 		}
-		switch e.Mode {
-		case filemode.Submodule:
-			if !changed[full] {
-				out = append(out, side{path: full, mode: e.Mode, hash: e.Hash})
+		if e.Mode == filemode.Dir {
+			sub, err := r.git.TreeObject(e.Hash)
+			if err != nil {
+				return nil, err
 			}
-		case filemode.Dir:
-			if sub, err := r.git.TreeObject(e.Hash); err == nil {
-				out = append(out, r.gitlinks(sub, full, changed)...)
+			inner, err := r.unchangedSides(sub, full, changed)
+			if err != nil {
+				return nil, err
 			}
+			out = append(out, inner...)
+			continue
+		}
+		if !changed[full] {
+			out = append(out, side{path: full, mode: e.Mode, hash: e.Hash})
 		}
 	}
-	return out
+	return out, nil
 }

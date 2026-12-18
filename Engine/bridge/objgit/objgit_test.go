@@ -513,6 +513,24 @@ func TestQuotedPathsMatchGit(t *testing.T) {
 	bvLogs(t, r, ".beads/issues.jsonl")
 }
 
+// vbx-nhg1: the followed file created in a non-root commit makes --follow
+// search the parent tree, and go-git's Tree.Files() refuses a control
+// character in any path there, which failed the whole log.
+func TestFollowSurvivesControlCharacterPaths(t *testing.T) {
+	r := newRepo(t)
+	r.write("tab\tname", "x\n")
+	r.write("new\nline", "y\n")
+	r.write("dir/Icon\r", "z\n")
+	r.write("plain.txt", "p\n")
+	r.commit("ada", "Root\n", "")
+	r.write(".beads/issues.jsonl", beadsLine("q-1", "open"))
+	r.commit("ada", "Beads arrive\n", "")
+	r.write(".beads/issues.jsonl", beadsLine("q-1", "closed"))
+	r.commit("ada", "Close\n", "")
+
+	bvLogs(t, r, ".beads/issues.jsonl")
+}
+
 func TestRefusesWhatItDoesNotEmulate(t *testing.T) {
 	r := newRepo(t)
 	r.write("a.txt", "a\n")
