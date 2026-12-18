@@ -712,3 +712,69 @@ func storeGuardsEachBeadOfASelection() async throws {
     }
     #expect(br.commands == expected)
 }
+
+// MARK: - br 0.7.5+'s SYNC_CONFLICT refusals (vbx-be9)
+
+/// What `br` 0.7.6 printed, verbatim (message shortened), exit 6, empty stderr,
+/// for a write when a stock SQLite process had been killed mid-write leaving a
+/// WAL with frames and no shm. Captured 2026-12-18.
+private let syncConflictStdout = """
+    {
+      "error": {
+        "code": "SYNC_CONFLICT",
+        "message": "Sync conflict: engine recovery refused before opening: WAL contains frames that may hold committed, uncheckpointed changes; close other database readers/writers and have the owning SQLite engine complete a truncating checkpoint before retrying",
+        "hint": null,
+        "retryable": false,
+        "context": {"message": "engine recovery refused before opening"}
+      }
+    }
+    """
+
+@MainActor
+@Test("A SYNC_CONFLICT is shown with br's message and says nothing was written")
+func syncConflictMessage() async {
+    let message = await surfacedMessage(
+        .init(status: 6, standardOutput: syncConflictStdout, standardError: ""))
+    #expect(message?.hasPrefix("Sync conflict: engine recovery refused before opening") == true)
+    #expect(message?.hasSuffix("Nothing was written, and the edit was not retried.") == true)
+}
+
+@Test("A SYNC_CONFLICT is recognised by its code, and is never a transient recovery")
+func syncConflictIsNotRetried() {
+    let conflict = BeadWriter.Output(status: 6, standardOutput: syncConflictStdout, standardError: "")
+    #expect(BeadWriter.isSyncConflict(conflict))
+    #expect(!BeadWriter.isRecoveryInProgress(conflict))
+    // Even a conflict whose text mentions recovery is not retried.
+    let worded = BeadWriter.Output(
+        status: 6,
+        standardOutput: #"{"error":{"code":"SYNC_CONFLICT","message":"database is busy (recovery in progress)"}}"#,
+        standardError: "")
+    #expect(BeadWriter.isSyncConflict(worded))
+    #expect(!BeadWriter.isRecoveryInProgress(worded))
+    #expect(
+        !BeadWriter.isSyncConflict(
+            .init(status: 6, standardOutput: #"{"error":{"code":"UPDATE_PRECONDITION_FAILED","message":"m"}}"#, standardError: "")))
+}
+
+@MainActor
+@Test("A SYNC_CONFLICT runs br once: the write is not re-sent")
+func syncConflictSentOnce() async throws {
+    let calls = CallCounter()
+    let writer = BeadWriter(
+        locate: { "/fake/br" },
+        runner: { _, _ in
+            calls.increment()
+            return .init(status: 6, standardOutput: syncConflictStdout, standardError: "")
+        })
+    await #expect(throws: BeadWriter.WriteError.self) {
+        try await writer.setPriority(3, for: "vbx-6", in: "/tmp/w")
+    }
+    #expect(calls.count == 1)
+}
+
+private final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func increment() { lock.withLock { value += 1 } }
+    var count: Int { lock.withLock { value } }
+}
