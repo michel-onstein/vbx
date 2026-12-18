@@ -16,7 +16,19 @@ struct TerminalKeyCatcher: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
         context.coordinator.install(store: store)
+        context.coordinator.view = view
         return view
+    }
+
+    /// Whether `eventWindow` is the window this catcher lives in.
+    ///
+    /// Every workspace window installs its own app-wide monitor, so without
+    /// this a key pressed in window A can be applied to window B's store (or
+    /// swallowed in About, Tutorial or Settings). Pure so it can be asserted:
+    /// a window-less catcher owns no events.
+    static func owns(eventWindow: NSWindow?, catcherWindow: NSWindow?) -> Bool {
+        guard let catcherWindow else { return false }
+        return eventWindow === catcherWindow
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
@@ -27,6 +39,7 @@ struct TerminalKeyCatcher: NSViewRepresentable {
 
     final class Coordinator {
         var store: ProjectStore?
+        weak var view: NSView?
         private var monitor: Any?
 
         func install(store: ProjectStore) {
@@ -45,6 +58,8 @@ struct TerminalKeyCatcher: NSViewRepresentable {
         // MainActor isolation here is sound.
         @MainActor
         private func handle(_ event: NSEvent) -> NSEvent? {
+            guard TerminalKeyCatcher.owns(eventWindow: event.window, catcherWindow: view?.window)
+            else { return event }
             guard let store, store.terminalKeysEnabled, store.isLoaded else { return event }
 
             // Any modifier means it is a real menu shortcut; leave it alone.
