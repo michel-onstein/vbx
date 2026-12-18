@@ -4,6 +4,19 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — parity-check erased data fields named like volatile keys (vbx-9z25)
+
+**Symptom:** `normalise` dropped `path`, `source`, `version` and the other
+path/build-identity keys at every depth, so a wrong or mangled
+`commits[].files[].path` or `window.source` still read as `match`.
+
+**Fix:** those keys moved to `TOP_LEVEL_VOLATILE_KEYS`, dropped from the
+outermost object only; timings and wall-clock keys stay volatile at depth. The
+full parity run over every fixture still matches with the tighter comparison.
+
+**Regression test:** `test_path_like_volatile_keys_are_dropped_only_at_top_level`
+in `scripts/test-parity-check.py`.
+
 ## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
 
 **Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding

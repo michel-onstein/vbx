@@ -10,7 +10,9 @@ than by loosening the comparison until it passes:
 
 *Volatile fields.* A timestamp, a wall-clock duration or an absolute path
 differs between two runs of the *same* binary. Those keys are enumerated in
-VOLATILE_KEYS and stripped from both sides before comparing. The list is
+VOLATILE_KEYS and stripped from both sides before comparing (the path- and
+build-identity ones, TOP_LEVEL_VOLATILE_KEYS, only from the top level: nested
+they are data). The list is
 deliberately short and specific: dropping `data_hash` would hide exactly the
 class of bug this script exists to catch.
 
@@ -232,6 +234,16 @@ VOLATILE_KEYS = {
     "ms",  # timing
     "elapsed_ms",  # timing
     "duration_ms",  # timing: each history strategy's run time
+    "usage_hints",  # prose, tuned per tool
+    "commands",  # copy-paste helpers naming the tool itself
+    "history_status",  # depends on whether a git walk was reachable
+}
+
+# Keys that are volatile only on the payload itself, where they name the
+# run: an absolute path or a build. Nested, the same names are data — a
+# correlated commit's `files[].path`, an orphan window's `source` — and
+# dropping them there is how a wrong path read as a match (vbx-9z25).
+TOP_LEVEL_VOLATILE_KEYS = {
     "source",  # absolute path
     "path",  # absolute path
     "config_path",  # absolute path
@@ -239,9 +251,6 @@ VOLATILE_KEYS = {
     "output_dir",  # absolute path
     "version",  # build identity
     "contract_version",  # build identity
-    "usage_hints",  # prose, tuned per tool
-    "commands",  # copy-paste helpers naming the tool itself
-    "history_status",  # depends on whether a git walk was reachable
 }
 
 # bv envelope keys vbx deliberately does not emit, each with its reason. This
@@ -1922,8 +1931,11 @@ def strip_bv_zero_times(value, keys: set[str]):
     return value
 
 
-def normalise(value):
+def normalise(value, top: bool = True):
     """Strips volatile keys and rounds floats so two runs can be compared.
+
+    `TOP_LEVEL_VOLATILE_KEYS` go only from the outermost object; the others
+    go at every depth.
 
     Floats are rounded rather than compared exactly: the two binaries marshal
     the same float64 through different JSON encoders, and a last-bit difference
@@ -1931,12 +1943,12 @@ def normalise(value):
     """
     if isinstance(value, dict):
         return {
-            key: normalise(item)
+            key: normalise(item, False)
             for key, item in sorted(value.items())
-            if key not in VOLATILE_KEYS
+            if key not in VOLATILE_KEYS and not (top and key in TOP_LEVEL_VOLATILE_KEYS)
         }
     if isinstance(value, list):
-        return [normalise(item) for item in value]
+        return [normalise(item, False) for item in value]
     if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
         return str(value)
     return value

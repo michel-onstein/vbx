@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — parity-check compares nested paths again (vbx-9z25)
+
+`scripts/parity-check.py` scopes `path`, `source`, `version` and the other
+path/build-identity volatile keys to the top level, so file paths in correlated
+commits and orphan windows are compared. All 17 workspaces still match against
+bv 0.26.0.
+
 ## 2026-12-18 — br 0.7.5+ sync conflicts are shown, never retried (vbx-be9)
 
 `BeadWriter` recognises `br`'s exit 6 `SYNC_CONFLICT` refusal by its code: it
