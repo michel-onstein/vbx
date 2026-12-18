@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
+
+`IssueQuery.fuzzyScore` matches the description by substring only; the doc
+comment now says which fields are indexed. `SearchTests.plainSearchIsLocal`
+queried `loader`, which had matched the demo's open beads only through
+description subsequences; it now queries `kanban`.
+
+---
+
 ## 2026-12-18 — release-notes.py normalises the origin URL (vbx-b90a)
 
 `repo_url()` now goes through `normalise_remote`, which strips a user name and

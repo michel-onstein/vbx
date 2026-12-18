@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
+
+**Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was
+never narrowed. **Cause:** `fuzzyScore` applied the scattered-subsequence tier
+to the description, and a paragraph holds almost any short query's letters in
+order. **Fix:** the description matches by substring only; id, title, labels and
+assignee keep subsequence matching. **Regression test:**
+`descriptionMatchesBySubstringOnly` in `QueryAndLayoutTests.swift`.
+
+---
+
 ## 2026-12-18 — a user name in origin leaked into release-notes PR links (vbx-b90a)
 
 **Symptom:** on a credential-pinned clone (`https://<user>@github.com/…`),
