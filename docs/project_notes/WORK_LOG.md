@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — History patch rename detection gets a threshold (vbx-1lpv)
+
+`objectStoreExtractor.patch` sets `RenameScore: 50`, so an unrelated delete plus add
+reads as D and A, as git prints it. Using objgit's own `diffTrees`/`detectRenames`
+instead (go-git's detector is JGit's, not git's) remains a possible refinement.
+
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
 The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the
