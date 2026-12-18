@@ -518,6 +518,14 @@ public final class ProjectStore: ObservableObject {
 
     // MARK: Alerts
     @Published public private(set) var alerts: AlertReport = .empty
+    /// The alert report with no filter applied, kept beside `alerts`: the
+    /// pickers' choices, the empty state and the announced set come from this.
+    @Published public private(set) var unfilteredAlerts: AlertReport = .empty
+    /// Critical alerts already seen by the last good unfiltered read; nil
+    /// before the first one.
+    private var announcedCriticalIDs: Set<String>?
+    /// Replaces the system notification centre in tests.
+    var alertDelivery: (([HealthAlert]) async -> Void)?
     @Published public private(set) var baseline: BaselineInfo = .empty
     @Published public var alertSeverityFilter: AlertSeverity?
     @Published public var alertTypeFilter: String?
@@ -1035,6 +1043,8 @@ public final class ProjectStore: ObservableObject {
             labelAttention = .empty
             triage = .empty
             alerts = .empty
+            unfilteredAlerts = .empty
+            announcedCriticalIDs = nil
             baseline = .empty
             repos = .empty
         }
@@ -2128,30 +2138,77 @@ public final class ProjectStore: ObservableObject {
 
     // MARK: - Alerts
 
+    /// Answers an alert read in place of the engine: the seam a test uses to
+    /// give the demo, which has no critical alert, some.
+    var alertSource: ((AlertSeverity?, String?, String?) async throws -> AlertReport)?
+
+    private func readAlerts(
+        severity: AlertSeverity?, type: String?, alertLabel: String?
+    ) async throws -> AlertReport {
+        if let alertSource { return try await alertSource(severity, type, alertLabel) }
+        return try await engine.alerts(severity: severity, type: type, alertLabel: alertLabel)
+    }
+
+    /// True when any of the three alert filters is set.
+    public var alertFiltersActive: Bool {
+        alertSeverityFilter != nil || alertTypeFilter != nil || alertLabelFilter != nil
+    }
+
     /// Re-runs the drift check with the current filters.
+    ///
+    /// Filtering happens in the engine, so what is displayed (`alerts`) is a
+    /// subset. Everything *derived* from the report — the picker menus, the
+    /// "nothing is wrong" verdict and the set of criticals already announced —
+    /// reads `unfilteredAlerts` instead, which is fetched beside it (and is the
+    /// same read when no filter is set).
     public func refreshAlerts() async {
         guard isLoaded else { return }
-        let previous = Set(alerts.alerts.filter { $0.severity == .critical }.map(\.id))
         let generation = workspaceGeneration
 
-        let freshAlerts =
-            await fetch(.alerts) {
-                try await engine.alerts(
-                    severity: alertSeverityFilter,
-                    type: alertTypeFilter,
-                    alertLabel: alertLabelFilter)
-            } ?? .empty
+        let filtered = await fetch(.alerts) {
+            try await readAlerts(
+                severity: alertSeverityFilter,
+                type: alertTypeFilter,
+                alertLabel: alertLabelFilter)
+        }
+        // A second read only when a filter makes the first a subset. A failure
+        // of either is a failure of the report: `fetch` has recorded it.
+        var unfiltered = filtered
+        if filtered != nil, alertFiltersActive {
+            unfiltered = await fetch(.alerts) {
+                try await readAlerts(severity: nil, type: nil, alertLabel: nil)
+            }
+        }
         let freshBaseline = await fetch(.baseline) { try await engine.baselineInfo() } ?? .empty
         guard generation == workspaceGeneration else { return }
-        alerts = freshAlerts
+        alerts = filtered ?? .empty
+        unfilteredAlerts = unfiltered ?? .empty
         baseline = freshBaseline
+
+        // A failed read tells nothing about which alerts exist, so it leaves
+        // the announced set alone: otherwise the next good read would announce
+        // every standing critical again.
+        guard let unfiltered else { return }
+        let criticals = unfiltered.alerts.filter { $0.severity == .critical }
+        let seen = announcedCriticalIDs
+        announcedCriticalIDs = Set(criticals.map(\.id))
 
         // Only alerts that were not there a moment ago are announced. Without
         // this every reload would re-notify about the same standing problem,
-        // and the notifications would quickly be ignored.
-        let fresh = alerts.alerts.filter { $0.severity == .critical && !previous.contains($0.id) }
+        // and the notifications would quickly be ignored. The first read of a
+        // workspace announces what is standing, as it always did.
+        let fresh = criticals.filter { !(seen ?? []).contains($0.id) }
         if notifyOnCriticalAlerts, !fresh.isEmpty {
-            await notifier.deliver(fresh)
+            if let alertDelivery {
+                await alertDelivery(fresh)
+            } else {
+                await notifier.deliver(fresh) { [weak self] id in
+                    Task { @MainActor in
+                        self?.select(id: id)
+                        self?.surface = .list
+                    }
+                }
+            }
         }
     }
 

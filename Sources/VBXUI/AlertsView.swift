@@ -19,6 +19,15 @@ struct AlertsView: View {
             if let reason = store.unavailableReason(.alerts) {
                 // Never "No alerts": nothing was checked.
                 UnavailableReportView(report: .alerts, reason: reason)
+            } else if store.alerts.alerts.isEmpty, store.alertFiltersActive,
+                !store.unfilteredAlerts.alerts.isEmpty
+            {
+                EmptyStateView(
+                    symbol: "line.3.horizontal.decrease.circle",
+                    title: "No alerts match these filters",
+                    message:
+                        "\(store.unfilteredAlerts.alerts.count) alerts exist without them. Clear a filter to see them."
+                )
             } else if store.alerts.alerts.isEmpty {
                 EmptyStateView(
                     symbol: "checkmark.shield",
@@ -96,6 +105,14 @@ struct AlertsView: View {
         }
     }
 
+    /// A picker's choices from the unfiltered report, with the selected value
+    /// kept even when no alert carries it any more, so the picker never holds
+    /// a selection it has no row for.
+    static func choices(_ all: [String], keeping selected: String?) -> [String] {
+        guard let selected, !all.contains(selected) else { return all }
+        return all + [selected]
+    }
+
     private var filters: some View {
         HStack(spacing: 8) {
             Picker("Severity", selection: $store.alertSeverityFilter) {
@@ -110,7 +127,7 @@ struct AlertsView: View {
 
             Picker("Type", selection: $store.alertTypeFilter) {
                 Text("All types").tag(String?.none)
-                ForEach(store.alerts.types, id: \.self) { type in
+                ForEach(Self.choices(store.unfilteredAlerts.types, keeping: store.alertTypeFilter), id: \.self) { type in
                     Label(
                         HealthAlert.displayName(forType: type),
                         systemImage: HealthAlert.symbolName(forType: type)
@@ -124,7 +141,7 @@ struct AlertsView: View {
 
             Picker("Label", selection: $store.alertLabelFilter) {
                 Text("All labels").tag(String?.none)
-                ForEach(store.alerts.labels, id: \.self) { label in
+                ForEach(Self.choices(store.unfilteredAlerts.labels, keeping: store.alertLabelFilter), id: \.self) { label in
                     Text(label).tag(String?.some(label))
                 }
             }

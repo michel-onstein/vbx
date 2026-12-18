@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Alerts derived from the unfiltered report (vbx-6g9)
+
+`ProjectStore.refreshAlerts` keeps `unfilteredAlerts` beside the filtered `alerts` (one read when no
+filter is set). Type/Label menus, the empty state and the announced-criticals set read it, so a
+filter round trip or a failed fetch no longer repeats notifications. An empty filtered result over a
+non-empty report says "No alerts match these filters". `AlertNotificationDelegate` selects the bead
+of a tapped notification. Tests: `AlertFilterTests`. See BUGS.md, 2026-12-18 (vbx-6g9).
+
+---
+
 ## 2026-12-18 — Settings toggles persist (vbx-nmm)
 
 `terminalKeysEnabled`, `skipPhase2` and `notifyOnCriticalAlerts` are written to `UserDefaults` on

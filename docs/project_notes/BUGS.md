@@ -4,6 +4,21 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — Alert menus, empty state and notifications were built from the filtered report (vbx-6g9)
+
+**Symptom:** picking Type = "Stale issue" left only that type in the menu; a severity filter with
+no match said "Nothing looks wrong"; changing a filter and back re-announced every standing
+critical, a filter that excluded criticals hid new ones, and one failed fetch re-announced all;
+tapping a notification selected nothing. **Cause:** everything was derived from `store.alerts`,
+which the engine filters, and no `UNUserNotificationCenterDelegate` existed. **Fix:**
+`unfilteredAlerts` is read beside the displayed report; the menus, the empty state ("No alerts match
+these filters") and the announced-criticals set use it, a failed read leaves that set alone, and
+`AlertNotificationDelegate` selects the tapped bead. **Regression tests:** `AlertFilterTests`
+(round trip, new critical under a filter, failed read, menus, bead id). Tapping a real
+notification needs a bundled app and was not exercised.
+
+---
+
 ## 2026-12-18 — Settings toggles were lost on quit and never applied to the first open (vbx-nmm)
 
 **Symptom:** "Skip expensive metrics on open" could not affect the open it names, and all three
