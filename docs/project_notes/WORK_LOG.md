@@ -14,6 +14,14 @@ keeps tests in memory. Tests: `Settings persistence`.
 
 ---
 
+## 2026-12-18 — Graph export waits for Phase 2 (vbx-h61l)
+
+The one-off parity miss (no `pagerank` on the demo's `--robot-graph`) was a race in the engine,
+not the harness: `graphExport` did not wait for the background Phase 2 before exporting. It now
+does. Test: `TestGraphExportCarriesPageRankOnEveryNode` (fails without the fix).
+
+---
+
 ## 2026-12-18 — Sprint banner drops its Swift-computed ahead/behind (vbx-kpri)
 
 `Burndown.aheadBy` compared the ideal line with the remaining count in Swift and could show a
