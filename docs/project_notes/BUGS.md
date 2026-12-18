@@ -19,6 +19,66 @@ vbx-cli mapped `--as-of` only to the revision `--robot-snapshot` and
 `TestHistoryWalksABeadsDBOnlyWorkspace` and the `history (beads.db only)`
 parity fixture.
 
+---
+
+## 2026-12-18 — Linked bead ids lost their pointer and tooltip on macOS 27
+
+**Symptom:** both cursor tests in "Bead link cursors" failed on macOS 27.2
+with `firstTextField(in: host)` nil. A linked bead id in a description or
+comment no longer had cursor or tooltip rects, so the pointing hand and the
+title tooltip were gone. The link still clicked and still drew underlined.
+(vbx-20f.)
+
+**Cause:** `BeadLinkCursors` found the link rects by searching the hosted view
+tree for SwiftUI's private backing `NSTextField` and reading its attributed
+string. macOS 27 draws selectable text itself, behind an
+`AppKitTextInteractionView` with no field and no public route to its layout.
+The search found nothing. The overlay was designed to fail soft, so it
+produced no rects and said nothing.
+
+**Fix:** the overlay no longer looks in a view tree it does not own. It sits on
+each `Text` that links a bead, rather than once over the whole component. It
+is handed the attributed string that `Text` renders, with fonts resolved
+through `ProseFont`, which names a text style and weight that SwiftUI and
+AppKit both resolve. It lays that string out with `NSLayoutManager` at its own
+width, which is the `Text`'s width. `MarkdownText.font` is a `Font.TextStyle`
+for that reason. `.pointerStyle(.link)` was rejected: it is macOS 15, and it
+covers a whole `Text` rather than the id inside it.
+
+**Prevention:** a fail-soft that depends on a private detail is silent when an
+OS release removes the detail. The tests now find vbx's own overlay, never a
+SwiftUI internal, and fail when it has no rects.
+
+**Regression tests:** `BeadLinkCursorTests`. "A cursor rect covers the linked
+id, in the real hosted view" fails when the hosted overlay is missing or has no
+rects. "The overlay's layout agrees with SwiftUI's" compares the overlay's
+layout height with the height SwiftUI gave the `Text`, on one line and on six
+wrapped lines. A wrap that disagrees would move every rect below it, and this
+test catches it. Further tests cover a wrapped id and an overlay per Markdown
+block.
+
+---
+
+## 2026-12-18 — The app's br writes landed in the main checkout from a worktree (vbx-m0d)
+
+**Symptom:** opening `<repo>/.claude/worktrees/topic` and changing a priority
+appeared to lose the edit; the primary checkout held an uncommitted change.
+
+**Cause:** `BeadWriter.run` set only the working directory. `br` resolves its
+workspace through git's common dir, so an unpinned write from a linked worktree
+goes to the primary checkout and exits 0. An inherited `BEADS_DB` redirected
+every window too, and `workspaceDirectory` guessed "two levels up" for a data
+file opened directly.
+
+**Fix:** every `br` runs with `BEADS_DB` pinned to `<workspace>/.beads/beads.db`
+(`br` builds it from the export when absent) and `BEADS_DIR` scrubbed.
+Editing is disabled, with a reason, for a bare data file and for a
+multi-repository workspace, where the engine does not report member paths.
+
+**Regression test:** `worktreeEditLandsInTheWorktree` edits a bead through the
+real `br` in a linked worktree and asserts the change is in that worktree's
+export and absent from the primary's; `BeadWriterTests` pins the environment.
+
 ## 2026-12-18 — The Title column never drew its badges (vbx-l1j)
 
 **Symptom:** comparing against an earlier revision, the banner said "3

@@ -1359,7 +1359,36 @@ public final class ProjectStore: ObservableObject {
     /// travelling the list shows a *past* revision, so an edit would write
     /// today's data from a view of last week's; refusing is the honest answer.
     public var canEditBeads: Bool {
-        writer.isAvailable && isLoaded && !isTimeTravelling
+        writer.isAvailable && isLoaded && !isTimeTravelling && trackerUnavailableReason == nil
+    }
+
+    /// The workspace `br` can be pinned to, or nil where none can.
+    ///
+    /// Only a source that sits in a `.beads` directory names a tracker
+    /// (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
+    /// not, and guessing "two levels up" would aim `br` at an unrelated
+    /// directory. Every write is pinned to `<workspace>/.beads/beads.db`
+    /// (``BeadWriter/childEnvironment(_:workspace:)``), so a linked worktree
+    /// edits its own export rather than the main checkout's.
+    var writeWorkspace: String? {
+        guard trackerUnavailableReason == nil else { return nil }
+        return workspaceDirectory
+    }
+
+    /// Why no tracker can be pinned for writing, or nil when one can.
+    ///
+    /// A multi-repository workspace has no single tracker, and the engine does
+    /// not report where each member lives, so a write could not be sent to the
+    /// member owning the bead; refusing beats writing to the wrong one.
+    var trackerUnavailableReason: String? {
+        guard let source = info?.source else { return nil }
+        if repos.isWorkspace {
+            return "Editing is not available in a multi-repository workspace."
+        }
+        if BeadWriter.workspace(forSource: source) == nil {
+            return "Editing needs a .beads workspace; this was opened as a data file."
+        }
+        return nil
     }
 
     /// Why editing is unavailable, for the disabled control to explain itself.
@@ -1370,7 +1399,7 @@ public final class ProjectStore: ObservableObject {
         if isTimeTravelling {
             return "Editing is unavailable while viewing a past revision."
         }
-        return nil
+        return trackerUnavailableReason
     }
 
     /// Why these beads cannot be edited, or nil when they can.
@@ -1462,7 +1491,7 @@ public final class ProjectStore: ObservableObject {
     /// so a bead another writer changed meanwhile is not overwritten.
     @discardableResult
     public func setPriority(_ priority: Int, for id: Issue.ID) async -> Bool {
-        guard canEditBeads, let workspace = workspaceDirectory else { return false }
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
         do {
             try await writer.setPriority(
                 priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
@@ -1506,7 +1535,7 @@ public final class ProjectStore: ObservableObject {
     /// on disk and the list must not keep showing their old values.
     @discardableResult
     public func setPriority(_ priority: Int, for ids: Set<Issue.ID>) async -> Set<Issue.ID> {
-        guard canEditBeads, let workspace = workspaceDirectory else { return ids }
+        guard canEditBeads, let workspace = writeWorkspace else { return ids }
         // Refused here as well as hidden in the UI. The affordance is gated on
         // the same rule, so reaching this with a closed bead means the view was
         // stale — and a stale view must not be able to rewrite a record.
@@ -1553,7 +1582,7 @@ public final class ProjectStore: ObservableObject {
         _ label: String, on ids: Set<Issue.ID>, present: Bool
     ) async -> Bool {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = workspaceDirectory else { return false }
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
         guard !trimmed.isEmpty, !ids.isEmpty else { return false }
         if let reason = editingUnavailableReason(for: ids) {
             loadError = reason
@@ -1598,7 +1627,7 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func setTitle(_ title: String, for id: Issue.ID) async -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads, let workspace = workspaceDirectory else { return false }
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
         // As above: the field editor does not open on a closed bead, so getting
         // here with one means the view was stale.
         if let reason = editingUnavailableReason(for: [id]) {
@@ -1622,10 +1651,11 @@ public final class ProjectStore: ObservableObject {
     var workspaceDirectory: String? {
         guard let source = info?.source else { return nil }
         // `<workspace>/.beads/issues.jsonl` → `<workspace>`.
-        return URL(fileURLWithPath: source)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .path
+        return BeadWriter.workspace(forSource: source)
+            ?? URL(fileURLWithPath: source)
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .path
     }
 
     /// Adds a label to the filter, or removes it if it is already there.

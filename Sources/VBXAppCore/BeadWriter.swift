@@ -419,12 +419,42 @@ public final class BeadWriter: ObservableObject {
         return candidates
     }
 
+    /// The workspace a data source belongs to: `<workspace>/.beads/<file>` →
+    /// `<workspace>`, or nil when the file is not inside a `.beads` directory.
+    nonisolated public static func workspace(forSource source: String) -> String? {
+        let beads = URL(fileURLWithPath: source).deletingLastPathComponent()
+        guard beads.lastPathComponent == ".beads" else { return nil }
+        return beads.deletingLastPathComponent().path
+    }
+
+    /// The environment `br` runs in.
+    ///
+    /// `br` resolves its workspace through git's common directory, so run from a
+    /// linked worktree it writes the *main* checkout and exits 0 — the edit
+    /// looks lost and the primary tree is left dirty. Pinning `BEADS_DB` to the
+    /// database beside the export vbx is showing fixes that. The database need
+    /// not exist yet (a fresh worktree has none): `br` builds it from the
+    /// `issues.jsonl` beside it. Anything inherited from a terminal launch —
+    /// `BEADS_DB`, `BEADS_DIR` — is dropped first, or it would redirect every
+    /// window. See BUGS.md, 2026-12-18 (vbx-m0d).
+    nonisolated public static func childEnvironment(
+        _ base: [String: String], workspace: String
+    ) -> [String: String] {
+        var environment = base
+        environment["BEADS_DIR"] = nil
+        environment["BEADS_DB"] =
+            URL(fileURLWithPath: workspace).appendingPathComponent(".beads/beads.db").path
+        return environment
+    }
+
     /// Runs a command in the workspace directory.
     public static func run(_ argv: [String], in workspace: String) async throws -> Output {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: argv[0])
         process.arguments = Array(argv.dropFirst())
         process.currentDirectoryURL = URL(fileURLWithPath: workspace)
+        process.environment = Self.childEnvironment(
+            ProcessInfo.processInfo.environment, workspace: workspace)
 
         let out = Pipe()
         let err = Pipe()

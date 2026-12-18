@@ -16,6 +16,27 @@ refuses it with the nine history commands (as it does with an export) instead
 of answering for the present. Porting it needs the historical source
 authority and objgit's revision-bearing `log` shapes, proven against git.
 
+---
+
+## 2026-12-18 — Bead link cursors work again on macOS 27 (vbx-20f)
+
+macOS 27 no longer backs selectable SwiftUI text with an `NSTextField`, so
+`BeadLinkCursors` found no field and linked bead ids lost their pointing-hand
+cursor and their tooltip. The overlay now lays out the string its `Text`
+renders, and needs nothing private. Each linked `Text` carries its own overlay,
+and `MarkdownText.font` is a `Font.TextStyle`, so AppKit can resolve the same
+font as SwiftUI. The cursor tests now assert on the hosted overlay's rects, and
+a new test checks that the overlay's line wrapping agrees with SwiftUI's. See
+BUGS.md, 2026-12-18.
+
+---
+
+## 2026-12-18 — The app pins br to the workspace it shows (vbx-m0d)
+
+`BeadWriter.childEnvironment` pins `BEADS_DB` beside the shown export and
+drops `BEADS_DIR`; `ProjectStore.trackerUnavailableReason` disables editing for
+a data file or a multi-repository workspace. See BUGS.md.
+
 ## 2026-12-18 — The title column draws its badges again (vbx-l1j)
 
 `EditableCell` now carries a leading and a trailing accessory either side of
