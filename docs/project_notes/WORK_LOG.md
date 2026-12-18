@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — the tracked-file credential scan runs from worktrees (vbx-evpa)
+
+`test_no_tracked_file_carries_credentials` read only this checkout's gitignored
+`scripts/signing.env`, so in a linked worktree — where every session commits — the
+literal Team ID check silently did not run. It now resolves the config as
+`package-app.sh`'s `default_config` does (`VBX_SIGNING_CONFIG`, then the checkout,
+then the primary through `--git-common-dir`). Test:
+`test_signing_config_resolves_from_a_linked_worktree`.
+
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
 The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the
