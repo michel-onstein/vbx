@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — objgit treats a shallow clone's boundary as a root (vbx-pdig)
+
+`firstParent` returns nil for a parent whose object is absent, so `log` and
+`show` diff the boundary commit against the empty tree as git does. Test:
+`TestShallowCloneBoundaryIsARoot`, a differential run on a `--depth 2` clone.
+
 ## 2026-12-18 — objgit's log --follow survives control-character paths (vbx-nhg1)
 
 `followDiff` now lists the parent tree with one recursive walk over

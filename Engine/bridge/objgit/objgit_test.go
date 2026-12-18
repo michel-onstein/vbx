@@ -667,3 +667,35 @@ func TestLineCountsMatchGit(t *testing.T) {
 		}
 	}
 }
+
+// A shallow clone's boundary commit has a parent whose object is absent. git
+// grafts it to a root and diffs it against the empty tree; objgit used to fail
+// the whole log or show with "object not found". (vbx-pdig)
+func TestShallowCloneBoundaryIsARoot(t *testing.T) {
+	r := newRepo(t)
+	r.write(".beads/issues.jsonl", beadsLine("b-1", "open"))
+	r.write("f1.txt", "one\n")
+	r.commit("ada", "First\n", "")
+	r.write("f2.txt", "two\n")
+	r.commit("ada", "Second\n", "")
+	r.write("f3.txt", "three\n")
+	r.commit("ada", "Third\n", "")
+	r.write(".beads/issues.jsonl", beadsLine("b-1", "closed"))
+	r.commit("ada", "Fourth\n", "")
+
+	clone := filepath.Join(t.TempDir(), "shallow")
+	cmd := exec.Command("git", "clone", "-q", "--depth", "2", "file://"+r.dir, clone)
+	cmd.Env = gitEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("shallow clone: %v\n%s", err, out)
+	}
+	sc := &testRepo{t: t, dir: clone}
+	boundary := strings.Fields(sc.git("rev-list", "--max-count=2", "HEAD"))[1]
+	gitShows(t, sc, "f1.txt", "show", "--name-status", "--format=", boundary)
+
+	compare(t, clone, "", "show", "--name-status", "--format=", boundary)
+	compare(t, clone, "", "show", "--numstat", "--format=", boundary)
+	compare(t, clone, "", "log", "--name-status", "--format="+headerFormat)
+	compare(t, clone, "", "log", "--numstat", "--format="+walkFormat)
+	bvLogs(t, sc, ".beads/issues.jsonl")
+}

@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — objgit failed log and show at a shallow clone's boundary (vbx-pdig)
+
+**Symptom:** in a `git clone --depth` checkout (CI's usual shape) every `log`
+or `show` with a diff format that reached the boundary commit returned
+`object not found` and no output, so history was unavailable. **Cause:** the
+walk skips a parent whose object is absent, but `firstParent` then read it
+with `CommitObject` and failed; go-git applies no shallow grafts, where git
+treats the boundary as a root. **Fix:** an absent first parent is no parent, so
+the boundary is diffed against the empty tree. **Regression test:**
+`TestShallowCloneBoundaryIsARoot` in `objgit_test.go`, against real git on a
+`--depth 2` clone.
+
 ## 2026-12-18 — objgit's log --follow failed on a control character in any path (vbx-nhg1)
 
 **Symptom:** with the beads file created in a non-root commit and a path such as
