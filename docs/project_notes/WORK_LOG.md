@@ -11,6 +11,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 non-existent `.html`, and `--check` fails on any relative href whose target is missing. Site
 regenerated. Tests: `scripts/test-build-docs.py`.
 
+## 2026-12-18 — Settings toggles persist (vbx-nmm)
+
+`terminalKeysEnabled`, `skipPhase2` and `notifyOnCriticalAlerts` are written to `UserDefaults` on
+change and read in `ProjectStore.init(defaults:)`, so a window's first open honours "Skip expensive
+metrics" and a new window shares the stored values. The app passes `.standard`; the default `nil`
+keeps tests in memory. Tests: `Settings persistence`.
+
+---
+
 ## 2026-12-18 — Graph export waits for Phase 2 (vbx-h61l)
 
 The one-off parity miss (no `pagerank` on the demo's `--robot-graph`) was a race in the engine,

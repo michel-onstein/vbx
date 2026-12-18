@@ -13,6 +13,15 @@ bytes, so it passed. **Fix:** a link to a rendered page becomes `.html`; any oth
 stays Markdown, re-rooted with `../`. `--check` now fails on a relative href whose target is
 missing. **Regression test:** `scripts/test-build-docs.py`.
 
+## 2026-12-18 — Settings toggles were lost on quit and never applied to the first open (vbx-nmm)
+
+**Symptom:** "Skip expensive metrics on open" could not affect the open it names, and all three
+Settings toggles reset on quit and differed between windows. **Cause:** plain `@Published` fields
+on a per-window store, never written to `UserDefaults`. **Fix:** persisted through an injected
+`UserDefaults`, read in `init`. **Regression test:** `newStoreSeesStoredValues`.
+
+---
+
 ## 2026-12-18 — The graph export read PageRank before Phase 2 finished (vbx-h61l)
 
 **Symptom:** `parity-check.py` once saw no `pagerank` on the demo's `--robot-graph` on the vbx-cli
