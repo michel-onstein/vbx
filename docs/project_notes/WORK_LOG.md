@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — br runs off the main actor, with both pipes drained and a timeout (vbx-b11)
+
+`BeadWriter.run` is `nonisolated`: it drains stdout and stderr concurrently,
+waits through `terminationHandler`, and terminates a child after 60 s with a
+`WriteError.timedOut` the user sees; cancelling the task stops the child too.
+Three tests cover a child writing 300 KB to stderr, one that never exits, and
+cancellation. The unrelated Keychain round-trip test fails in this sandbox.
+
 ## 2026-12-18 — br 0.7.5+ sync conflicts are shown, never retried (vbx-be9)
 
 `BeadWriter` recognises `br`'s exit 6 `SYNC_CONFLICT` refusal by its code: it
