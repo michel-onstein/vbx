@@ -179,7 +179,7 @@ mermaid)`, with its "did you mean", and exit 1 (vbx-pfy).
 The Phase numbers in the tables below are the original delivery plan and have
 not been re-sequenced; treat them as intent, not as a claim about what exists.
 
-**Mechanism legend**
+### Mechanism legend
 
 | Mechanism | Meaning |
 |---|---|

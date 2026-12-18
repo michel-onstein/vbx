@@ -1447,7 +1447,7 @@ the gap it had just closed. What was too wide was the table's own leading
 margin, and that is set by `NSTableView.style`. Measured on the real table, as
 the first cell's `minX`:
 
-```
+```text
 .inset      16pt        .plain       8pt        .fullWidth   6pt
 ```
 
@@ -1500,7 +1500,7 @@ and still discriminates.
 build was clean — universal, signed, `codesign --verify --deep --strict` passed,
 disk image built and submitted — and came back six minutes later:
 
-```
+```text
   status: Invalid
   "The binary is not signed with a valid Developer ID certificate."
       vbx.app/Contents/MacOS/vbx-cli   x86_64 · arm64
@@ -1519,7 +1519,7 @@ Nothing caught it because `assert_identity` took the kind as an argument —
 string appeared in `security find-identity` at all. So the label named a
 certificate the code never looked for, and `--check` reported
 
-```
+```text
   Developer ID cert      in the keychain
 ```
 
@@ -1540,7 +1540,7 @@ is load-bearing now at all three call sites (Developer ID, Apple Distribution,
 without building anything, and `--check` reports the kind rather than mere
 presence:
 
-```
+```text
   Developer ID cert      NOT a Developer ID Application certificate
                          only that kind notarizes; create one at
                          https://developer.apple.com/account/resources/certificates
@@ -1631,7 +1631,7 @@ inspect instead, because a SwiftUI scene graph exposes none.
 
 **Symptom:** following `release.sh`'s own printed instructions produced
 
-```
+```text
 Error: Calling `brew audit [path ...]` is disabled! Use `brew audit [name ...]` instead.
 ```
 
@@ -1793,7 +1793,7 @@ the second so `@AppStorage` could hold it. The standard library supplies default
 `Codable` implementations for *every* `RawRepresentable` whose raw value is
 itself `Codable`, and those implementations encode the **raw value**. So:
 
-```
+```text
 rawValue → JSONEncoder().encode(self) → encode(to:) → rawValue → …
 ```
 
@@ -1857,7 +1857,7 @@ vbx sends*, which is the right test for that layer but proves nothing about the
 UI reaching it. And an end-to-end write was impossible anyway: `br update`
 against the demo fixture fails with
 
-```
+```text
 Preflight checks failed:
   - json_valid: Found 13 invalid issue record(s): line 2: missing field `created_at`
 ```
@@ -1933,7 +1933,7 @@ was only ever visible in a snapshot.
 **Cause:** `versionLine` read `Bundle.main.infoDictionary` directly, and in a
 test process `Bundle.main` is SwiftPM's helper binary:
 
-```
+```text
 bundlePath  = …/XcodeDefault.xctoolchain/usr/libexec/swift/pm
 short       = nil
 build       = nil
@@ -2007,7 +2007,7 @@ it is not flagged, so the guard cannot start firing on a correct file.
 
 **Symptom:** `./scripts/build-engine.sh` failed with
 
-```
+```text
 build output ".../Engine/build/libvbxengine.a" already exists and is not an object file
 ```
 
@@ -2556,7 +2556,7 @@ test run at all, which is worth having on its own.
 
 **Symptom:** every Swift link printed, once per object file:
 
-```
+```text
 ld: warning: object file (libvbxengine.a[...]) was built for newer 'macOS'
     version (26.0) than being linked (14.0)
 ```

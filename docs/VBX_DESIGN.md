@@ -279,7 +279,7 @@ nothing in the Engine knows a UI exists.
 
 ### 5.2 Package layout
 
-```
+```text
 vbx/
 ├── Engine/                       # Go submodule + build scripts
 │   ├── vendor-bv/                # git submodule → beads_viewer
