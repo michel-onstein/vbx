@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.4 — 2026-12-18
+
+### Fixes
+
+- Make Loop, drawn in the Q-Jam style, the vbx logo and app icon ([#149](https://github.com/michel-onstein/vbx/pull/149))
+
 ## 0.32.3 — 2026-12-18
 
 ### Fixes
