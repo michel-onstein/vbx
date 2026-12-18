@@ -21,6 +21,45 @@ refused for `--as-of` (porting is vbx-nvs7). Tests: `ModifierRuleTests`
 
 ---
 
+## 2026-12-18 — editing routes to the member that owns the bead (vbx-jwag)
+
+A multi-repository workspace was read-only for edits because the app did not know where
+each member lives. The engine's `repos` report now carries each member's `path` (the
+directory holding the `.beads` its records came from), `RepoInfo` decodes it, and
+`ProjectStore.writeWorkspace(for:)` pins `br` to the member owning the bead by id prefix.
+A label change over a selection spanning members runs once per member. A bead matching no
+member, or one with no reported path, stays read-only with a reason naming it
+(`trackerUnavailableReason(forBead:)`); the `updated_at` guard applies per write as before.
+Tests: `MultiRepoWriteTests` (two-member fixture), `TestWorkspaceReportsEachMembersPath`.
+
+## 2026-12-18 — scripts/verify.sh is the one verify entry point, and CI runs it (vbx-cbhs)
+
+`scripts/verify.sh` runs the 19 checks of CLAUDE.md's verify block by name with
+elapsed time and status, a summary and the failed steps' logs; `--fast`, `--only`,
+`--skip`, `--linux` and `--list` select steps. The independent checks run in
+parallel while the ordered build lane (engine, `swift test`, parity) runs beside
+them. `.github/workflows/verify.yml` runs it on every pull request (Linux job
+for `--linux`, macOS job for the whole). The live-repo `--check`s that
+`test-packaging.py` repeated now run once, as their own steps, and its
+`docs/html` drift test edits a scratch copy rather than the tracked page, so it
+cannot race the live `build-docs.py --check`. The `markdown` package is pinned in
+`scripts/lib/markdown.version`, used by `verify.sh` and `release.yml`.
+
+## 2026-12-18 — the tracked-file credential scan runs from worktrees (vbx-evpa)
+
+`test_no_tracked_file_carries_credentials` read only this checkout's gitignored
+`scripts/signing.env`, so in a linked worktree — where every session commits — the
+literal Team ID check silently did not run. It now resolves the config as
+`package-app.sh`'s `default_config` does (`VBX_SIGNING_CONFIG`, then the checkout,
+then the primary through `--git-common-dir`). Test:
+`test_signing_config_resolves_from_a_linked_worktree`.
+
+## 2026-12-18 — History patch rename detection gets a threshold (vbx-1lpv)
+
+`objectStoreExtractor.patch` sets `RenameScore: 50`, so an unrelated delete plus add
+reads as D and A, as git prints it. Using objgit's own `diffTrees`/`detectRenames`
+instead (go-git's detector is JGit's, not git's) remains a possible refinement.
+
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
 The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the

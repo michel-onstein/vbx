@@ -276,6 +276,31 @@ def test_signing_env_is_ignored() -> None:
               "it would hold the same Team ID as signing.env")
 
 
+def resolve_signing_config(root: Path, env: dict[str, str] | None = None) -> Path:
+    """Where the signing config is, the way package-app.sh's `default_config` finds it.
+
+    `VBX_SIGNING_CONFIG` wins; then this checkout's own `scripts/signing.env`;
+    then the primary checkout's, through `--git-common-dir`. The file is
+    gitignored, so in a linked worktree (where every session works) only the
+    primary checkout has it.
+    """
+    env = os.environ if env is None else env
+    explicit = env.get("VBX_SIGNING_CONFIG")
+    if explicit:
+        return Path(explicit)
+    here = root / "scripts" / "signing.env"
+    if here.is_file():
+        return here
+    common = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
+         "--git-common-dir"], capture_output=True, text=True)
+    if common.returncode == 0 and common.stdout.strip():
+        primary = Path(common.stdout.strip()).parent / "scripts" / "signing.env"
+        if primary.is_file():
+            return primary
+    return here
+
+
 def test_no_tracked_file_carries_credentials() -> None:
     """The regression test for the thing that cannot be undone.
 
@@ -286,7 +311,8 @@ def test_no_tracked_file_carries_credentials() -> None:
     """
     print("\nNo credentials in tracked files")
 
-    real_values = parse_config_secrets(ROOT / "scripts" / "signing.env")
+    config = resolve_signing_config(ROOT)
+    real_values = parse_config_secrets(config)
 
     offenders: list[str] = []
     apple_id_re = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
@@ -316,16 +342,51 @@ def test_no_tracked_file_carries_credentials() -> None:
     # identical to the assertion and mean different things to a reader, and
     # reporting the second when the first is true is a lie about coverage —
     # which is what this check exists to avoid in the first place.
-    config = ROOT / "scripts" / "signing.env"
     if real_values:
         names = ", ".join(sorted(key for key, _ in real_values))
         print(f"        (checked against {len(real_values)} configured value(s): {names})")
     elif config.exists():
-        print("        (scripts/signing.env holds only template placeholders — "
+        print(f"        ({config.name} holds only template placeholders — "
               "nothing to scan for yet)")
     else:
         print("        (no scripts/signing.env on this machine — literal-value "
               "check did not run)")
+
+
+def test_signing_config_resolves_from_a_linked_worktree() -> None:
+    """The literal-value check must run where commits are made: a worktree."""
+    print("\nThe signing config is found from a linked worktree")
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    with tempfile.TemporaryDirectory() as tmp:
+        primary = Path(tmp).resolve() / "primary"
+        linked = Path(tmp).resolve() / "linked"
+        (primary / "scripts").mkdir(parents=True)
+        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+            subprocess.run(["git", "-C", str(primary), *cmd], check=True,
+                           env=git_env, capture_output=True)
+        subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q",
+                        str(linked), "-b", "topic"], check=True, env=git_env,
+                       capture_output=True)
+        config = primary / "scripts" / "signing.env"
+        config.write_text("VBX_TEAM_ID=QQ1OTHER77\n")
+        found = resolve_signing_config(linked, {})
+        check("a worktree falls back to the primary checkout's config",
+              found == config, str(found))
+        check("the literal-value check has a value to scan for from there",
+              ("VBX_TEAM_ID", "QQ1OTHER77") in parse_config_secrets(found))
+        other = Path(tmp) / "other.env"
+        check("VBX_SIGNING_CONFIG wins",
+              resolve_signing_config(linked, {"VBX_SIGNING_CONFIG": str(other)}) == other)
+        (linked / "scripts").mkdir()
+        own = linked / "scripts" / "signing.env"
+        own.write_text("VBX_TEAM_ID=QQ1OTHER77\n")
+        check("the checkout's own config beats the primary's",
+              resolve_signing_config(linked, {}) == own)
+        own.unlink()
+        config.unlink()
+        check("with no config anywhere the checkout's own path is returned",
+              resolve_signing_config(linked, {}) == linked / "scripts" / "signing.env")
 
 
 def test_the_leak_scan_still_detects() -> None:
@@ -1260,10 +1321,8 @@ def test_beads_source_repo_check() -> None:
     failing check is what replaces a rule nobody can be relied on to remember.
     """
     print("\nBeads source_repo")
-    result = subprocess.run(
-        [sys.executable, str(BEADS_CHECK)], cwd=ROOT, capture_output=True, text=True)
-    check("every bead is stamped with this repo", result.returncode == 0,
-          (result.stdout + result.stderr).strip())
+    # The live-repo run is its own step in scripts/verify.sh (vbx-cbhs); it is not
+    # repeated here.
 
     # The canonical value comes from git, not a constant, so it is right from a
     # worktree too — which is where nearly every bead is now created.
@@ -1639,11 +1698,7 @@ def test_notices_check_catches_version_drift() -> None:
     its — so the version is part of what the notices attest to.
     """
     print("\nAcknowledgements")
-    result = subprocess.run([sys.executable, str(NOTICES), "--check"], cwd=ROOT,
-                            capture_output=True, text=True)
-    check("the committed notices match go.mod", result.returncode == 0,
-          (result.stdout + result.stderr).strip())
-
+    # The live-repo run is its own step in scripts/verify.sh (vbx-cbhs).
     gomod = ("module example\n\ngo 1.26.0\n\nrequire (\n"
              "\tgithub.com/Dicklesworthstone/beads_viewer v0.25.2\n"
              "\tmodernc.org/sqlite v1.58.0 // indirect\n)\n")
@@ -1689,11 +1744,7 @@ def test_docs_html_check() -> None:
     found.
     """
     print("\nGenerated docs")
-    result = subprocess.run(
-        [sys.executable, str(DOCS_BUILD), "--check"], cwd=ROOT,
-        capture_output=True, text=True)
-    check("docs/html matches docs/*.md", result.returncode == 0,
-          (result.stdout + result.stderr).strip())
+    # The live-repo run is its own step in scripts/verify.sh (vbx-cbhs).
 
     # Offline, like every other --check in the verify block. Asserted on the
     # source because a network call that happens to fail looks like a pass.
@@ -1703,18 +1754,22 @@ def test_docs_html_check() -> None:
     check("...and says so where it renders", "vendor=False" in body)
 
     # And it can actually fail: a check that cannot is worse than none.
-    page = ROOT / "docs" / "html" / "RELEASES.html"
-    original = page.read_bytes()
-    try:
-        page.write_bytes(original + b"\n<!-- drift -->\n")
+    # On a scratch copy: build-docs.py derives its root from its own location, and
+    # editing the tracked page in place would race the live `--check` that
+    # scripts/verify.sh runs in parallel (vbx-cbhs).
+    with tempfile.TemporaryDirectory() as raw:
+        scratch = Path(raw)
+        (scratch / "scripts").mkdir()
+        shutil.copy2(DOCS_BUILD, scratch / "scripts" / DOCS_BUILD.name)
+        shutil.copytree(ROOT / "docs", scratch / "docs")
+        page = scratch / "docs" / "html" / "RELEASES.html"
+        page.write_bytes(page.read_bytes() + b"\n<!-- drift -->\n")
         drifted = subprocess.run(
-            [sys.executable, str(DOCS_BUILD), "--check"], cwd=ROOT,
-            capture_output=True, text=True)
+            [sys.executable, str(scratch / "scripts" / DOCS_BUILD.name), "--check"],
+            cwd=scratch, capture_output=True, text=True)
         check("stale HTML is caught", drifted.returncode != 0)
         check("...and the stale page is named", "RELEASES.html" in drifted.stderr,
               drifted.stderr.strip())
-    finally:
-        page.write_bytes(original)
 
 
 def test_bump_regenerates_the_html() -> None:
@@ -1846,10 +1901,7 @@ def test_release_notes() -> None:
     check("the notes are read from git, not GitHub",
           "gh " not in text and "Change:" in text)
 
-    result = subprocess.run(["python3", str(NOTES), "--check"],
-                            cwd=ROOT, capture_output=True, text=True)
-    check("the committed notes are up to date", result.returncode == 0,
-          result.stderr.strip())
+    # The live-repo `--check` is its own step in scripts/verify.sh (vbx-cbhs).
 
     with tempfile.TemporaryDirectory() as raw:
         stale = Path(raw) / "stale"
@@ -2336,6 +2388,7 @@ def main() -> int:
     test_app_store_entitlements_are_generated_not_committed()
     test_signing_env_is_ignored()
     test_no_tracked_file_carries_credentials()
+    test_signing_config_resolves_from_a_linked_worktree()
     test_the_leak_scan_still_detects()
     test_example_holds_only_placeholders()
     test_short_values_are_not_masked()

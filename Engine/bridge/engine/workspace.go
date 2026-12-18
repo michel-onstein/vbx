@@ -32,6 +32,11 @@ type repoLoad struct {
 	Prefix     string `json:"prefix"`
 	IssueCount int    `json:"issue_count"`
 	Error      string `json:"error,omitempty"`
+	// Path is the member's workspace directory — the one holding the
+	// `.beads` its records came from — so the app can pin `br` to that
+	// member's tracker. Empty when the records were not read from a `.beads`
+	// directory, which leaves nothing to pin.
+	Path string `json:"path,omitempty"`
 
 	// sourcePath is the beads file the member's records were read from, after
 	// any redirect; disabled marks a member the configuration switched off.
@@ -159,6 +164,7 @@ func loadWorkspace(configPath string, reader workspaceReader) (
 			Name:       result.RepoName,
 			Prefix:     result.Prefix,
 			IssueCount: len(result.Issues),
+			Path:       memberWorkspacePath(result.SourcePath),
 			sourcePath: result.SourcePath,
 			disabled:   result.Disabled,
 		}
@@ -176,6 +182,21 @@ func loadWorkspace(configPath string, reader workspaceReader) (
 	sort.SliceStable(loads, func(i, j int) bool { return loads[i].Name < loads[j].Name })
 	return issues, loads, warnings, tombstoneIDs, workspaceWatchDirs(configPath, results),
 		workspaceSourceLoads(results), stderr, nil
+}
+
+// memberWorkspacePath is the directory a member's `.beads` sits in, from the
+// beads file its records were read from: `<dir>/.beads/<file>` gives `<dir>`.
+// A source outside a `.beads` directory names no tracker and gives "", because
+// guessing a parent would aim `br` at an unrelated directory.
+func memberWorkspacePath(sourcePath string) string {
+	if sourcePath == "" {
+		return ""
+	}
+	beads := filepath.Dir(sourcePath)
+	if filepath.Base(beads) != ".beads" {
+		return ""
+	}
+	return filepath.Dir(beads)
 }
 
 // workspaceWatchDirs lists every directory whose contents feed a workspace

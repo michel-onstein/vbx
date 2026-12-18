@@ -70,7 +70,7 @@ jobs:
       # so the runner needs what `build-docs.py` imports. Without it the bump
       # stops rather than committing notes whose HTML disagrees with them.
       - name: Install the docs toolchain
-        run: python3 -m pip install --quiet markdown
+        run: python3 -m pip install --quiet "markdown==$(tr -d "[:space:]" < scripts/lib/markdown.version)"
 
       - name: Bump the version and record it
         env:
