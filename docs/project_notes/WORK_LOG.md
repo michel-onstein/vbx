@@ -16,6 +16,34 @@ engine's `toon` method now taking `output_format` to restamp in place;
 (`BYTE_STABLE_COMMANDS`, run twice each, JSON and TOON). `--pretty` still
 reformats through Foundation, sorted.
 
+## 2026-12-18 — a hand edit of the query ends the recipe; reload re-applies it (vbx-53i)
+
+`ProjectStore.query` clears an active recipe in its `didSet` when the filter,
+labels, assignees or sort change (search still narrows within it), so the
+sidebar, terminal keys, header sort and "show in list" buttons need no recipe
+handling. `reload()` re-runs the active recipe through the engine. Tests:
+`RecipeHandEditTests.swift`, one per scenario in the bead.
+
+## 2026-12-18 — beads.db related-table read failures are reported (vbx-ak4z)
+
+The SQLite loader counts a failed label, dependency or comment read as a read
+error with a warning, so the load is incomplete rather than empty. It also takes
+bv's dependency type column, `COALESCE(priority, 3)`, inline `labels` and the
+compaction columns. A table that is absent stays silent, as in bv.
+
+## 2026-12-18 — search and history walks coalesce instead of dropping calls (vbx-pvb)
+
+`ProjectStore.runEngineSearch` and `loadHistory` rerun when called mid-flight;
+`isUsingEngineSearch` needs `searchResults.query` to match the text. Tests in
+`CoalescedRerunTests.swift` use the `searchOverride` / `historyOverride` seams.
+
+## 2026-12-18 — every drawn input is in BeadTable's row fingerprint (vbx-x7e)
+
+The fingerprint is now one `Hashable` `RowFingerprint` (the whole `IssueRow`,
+the uncommitted mark, the edit refusal, the title accessories and a
+`drawnContext` carrying the store-side inputs), not a joined string of five
+fields. Tests: `RowFingerprintTests`, one case per input.
+
 ## 2026-12-18 — ignore bv's state under every fixture (vbx-akjv)
 
 `.gitignore` now ignores `**/.bv/semantic/` and `**/.bv/baseline.json`, so the
