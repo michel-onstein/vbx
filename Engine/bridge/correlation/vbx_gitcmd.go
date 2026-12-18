@@ -13,7 +13,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"runtime/debug"
 	"sync"
 
 	"github.com/qjam/vbx/engine/objgit"
@@ -125,7 +127,7 @@ func (c *gitCmd) Start() error {
 		stdout = c.stdout
 	}
 	go func() {
-		err := gitRunner(ctx, c.Dir, c.args, stdin, stdout)
+		err := runGuarded(ctx, c.Dir, c.args, stdin, stdout)
 		if c.stdout != nil {
 			// EOF either way, as a process's pipe gives; the error is
 			// Wait's to report.
@@ -153,4 +155,17 @@ func (c *gitCmd) Wait() error {
 		}
 	})
 	return c.waitErr
+}
+
+// runGuarded is gitRunner with a panic turned into an error. Start runs it on
+// its own goroutine, where nothing above can recover: an unrecovered panic
+// there kills the host app, and this runs on every load (the correlator and
+// the objgit walk).
+func runGuarded(ctx context.Context, dir string, args []string, stdin io.Reader, stdout io.Writer) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("engine panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return gitRunner(ctx, dir, args, stdin, stdout)
 }

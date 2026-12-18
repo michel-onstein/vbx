@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"time"
 
@@ -228,7 +229,14 @@ func (s *Session) previewSite(req []byte) ([]byte, error) {
 	// Started on its own goroutine: the server blocks, and the caller wants
 	// the URL back rather than the call never returning.
 	started := make(chan error, 1)
-	go func() { started <- export.StartPreviewWithConfig(config) }()
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				started <- fmt.Errorf("engine panic: %v\n%s", r, debug.Stack())
+			}
+		}()
+		started <- export.StartPreviewWithConfig(config)
+	}()
 
 	select {
 	case err := <-started:

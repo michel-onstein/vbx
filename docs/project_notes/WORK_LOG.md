@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — panic envelope returned from the C ABI (vbx-gwsb)
+
+`vbx_open`, `vbx_call` and `vbx_probe` now run through `guarded`
+(`Engine/bridge/cbridge/bridge.go`), so a recovered panic reaches Swift as an
+error envelope with the stack. The triage-history, git-command and preview
+goroutines recover into their result channels. First cbridge tests added.
+
 ## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
 
 The Swift side no longer decodes and re-encodes the engine's `data`:
