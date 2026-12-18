@@ -40,6 +40,9 @@ type provenanceScope struct {
 	// every visible bead — a label scope's core beads, narrowed to what a
 	// recipe selected. Nil means all.
 	candidates []string
+	// asOf is the revision the payload was answered at, when it was: the
+	// envelope then names it and the beads are that revision's.
+	asOf *asOfInfo
 }
 
 // sourceKindForEnvelope names the loaded source in bv's vocabulary. vbx's
@@ -97,6 +100,9 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 	s.mu.RLock()
 	source, kind, issues, sources := s.source, s.kind, s.issues, s.sourceLoads
 	s.mu.RUnlock()
+	if scope.asOf != nil {
+		return asOfProvenance(dataHash, scope)
+	}
 
 	envelope := map[string]any{
 		"output_format": "json",
@@ -168,4 +174,33 @@ func mergeTopLevel(payload any, keys map[string]any) ([]byte, error) {
 		object[key] = encoded
 	}
 	return json.Marshal(object)
+}
+
+// asOfProvenance is the envelope keys for a payload answered as of a
+// revision: bv names the revision as given, the commit it resolved to, and a
+// git source, and hashes the revision's beads into scope_hash. The session's
+// own load statistics describe the present, so none are reported.
+func asOfProvenance(dataHash string, scope provenanceScope) map[string]any {
+	envelope := map[string]any{
+		"output_format": "json",
+		"scope_hash":    scopeHash(scope.label, scope.recipe, dataHash, scopeIDs(scope.asOf.issues, scope)),
+		"source_path":   ".beads@" + scope.asOf.ref,
+		"source_kind":   "git",
+		"as_of":         scope.asOf.ref,
+		"as_of_commit":  scope.asOf.commit,
+	}
+	named := map[string]any{}
+	if scope.label != "" {
+		named["label"] = scope.label
+	}
+	if scope.recipe != "" {
+		named["recipe"] = scope.recipe
+	}
+	if len(scope.asOf.unsupported) > 0 {
+		named["unsupported"] = scope.asOf.unsupported
+	}
+	if len(named) > 0 {
+		envelope["scope"] = named
+	}
+	return envelope
 }

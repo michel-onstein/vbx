@@ -1743,6 +1743,17 @@ registers extra regexes through `correlation.SetCustomIDPatterns`.
   set `BV_NO_CACHE=1` on both sides, so bv computes rather than recalls.
   On this repository's 200-commit history, `--robot-history --id-pattern`
   with `br`'s shape adds 157 links, identical to bv's.
+- **`--as-of` reaches the nine history commands (vbx-nvs7).** bv 0.26 reads the
+  bead source at the revision and hands its commit to the correlator as
+  `Revision`. vbx resolves the revision through objgit, falls back to bv's
+  date rule (the newest commit at or before it, walked with go-git because
+  objgit has no `rev-list --before`), reads the beads as `snapshot_at` does
+  and keeps the extraction cache keyed by the revision. The envelope's `scope`
+  names `as_of` unsupported on every one of the nine but causality, as bv's
+  does. Divergences: the session's own beads file is read at the revision, not
+  bv's precedence over `PreferredJSONLNames` there; the envelope's
+  `load_stats` is absent, since the session's describe the present; and a
+  revision that fails to resolve is the engine's message, not bv's git exit.
 
 ## ADR-028 — A multi-repository workspace has no time travel, and says so
 

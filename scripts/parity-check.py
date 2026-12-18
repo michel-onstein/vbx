@@ -468,6 +468,17 @@ HISTORY_SCOPED_RUNS = (
     ("robot-impact", ["--files", "src/parser.go,src/cache.go"], ["src/parser.go,src/cache.go"]),
 )
 HISTORY_BEAD_COMMANDS = {"robot-causality", "robot-related"}
+# --as-of on the nine history commands (vbx-nvs7): bv reads the beads as they
+# stood at the revision and walks from its commit. A relative revision, a
+# branch-relative one, HEAD itself and a
+# date, which bv reads where a revision does not resolve. An unresolvable
+# revision is not compared: bv's text is git's exit status, vbx's the object
+# store's, and the engine's tests hold the error.
+# The commands run are HISTORY_SCOPED_RUNS, each under every revision, and the
+# first revision again under each scope.
+HISTORY_AS_OF_REVISIONS = ("HEAD~7", "main~3", "HEAD", "2026-08-05", "2026-08-12 10:00")
+HISTORY_AS_OF_SCOPES = (["--label", "parser"], ["--recipe", "actionable"],
+                        ["--label", "no-such-label"])
 # bv's --id-pattern over the history fixture (vbx-znj). hist-q7x is a
 # br-shaped id — a base36 token, no numeric suffix — which bv's built-in
 # patterns cannot see, and commit 14 names it without touching the beads
@@ -1040,6 +1051,18 @@ COMPARISONS = [
         and "--id" in vbx_args and vbx_args[1] != "all" and "no-such-label" in scope else {})}
     for command, vbx_args, bv_args in HISTORY_SCOPED_RUNS
     for scope in HISTORY_SCOPES if scope
+] + [
+    # --as-of: each command at each revision, then under each scope.
+    {"vbx": command, "bv": command,
+     "name": f"{command} {' '.join([*bv_args, '--as-of', revision, *scope])}".strip(),
+     "vbx_args": [*vbx_args, "--as-of", revision, *scope],
+     "bv_args": [*bv_args, "--as-of", revision, *scope], "only": {"history"},
+     **({"rejects": True} if command in HISTORY_BEAD_COMMANDS | {"robot-impact-network"}
+        and "--id" in vbx_args and vbx_args[1] != "all" and "no-such-label" in scope else {})}
+    for command, vbx_args, bv_args in HISTORY_SCOPED_RUNS
+    for revision, scope in (
+        [(revision, []) for revision in HISTORY_AS_OF_REVISIONS]
+        + [(HISTORY_AS_OF_REVISIONS[0], scope) for scope in HISTORY_AS_OF_SCOPES])
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"history"}}

@@ -274,8 +274,17 @@ public struct UnhonouredModifier: Sendable, Equatable {
 }
 
 extension ModifierRules {
+    /// The nine history and correlation commands, which bv 0.26 answers at
+    /// the revision `--as-of` names rather than the present.
+    public static let asOfHistoryCommands = [
+        "robot-history", "robot-causality", "robot-related", "robot-impact-network",
+        "robot-orphans", "robot-file-beads", "robot-file-hotspots", "robot-file-relations",
+        "robot-impact",
+    ]
+
     public static let unhonoured: [UnhonouredModifier] = [
-        UnhonouredModifier(flags: ["as-of", "revision"], honouredBy: ["robot-snapshot"]),
+        UnhonouredModifier(
+            flags: ["as-of", "revision"], honouredBy: ["robot-snapshot"] + asOfHistoryCommands),
         UnhonouredModifier(flags: ["diff-since"], honouredBy: ["robot-diff"]),
     ]
 

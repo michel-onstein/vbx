@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
+
+`vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
+`-orphans`, `-file-beads`, `-file-hotspots`, `-file-relations` and `-impact`, and the refusal is gone.
+`Engine/bridge/engine/asof.go` resolves the revision through objgit (or a date, as bv's
+`rev-list --before` does), reads the beads at it as `snapshot_at` does, applies the scope to them and
+hands the commit to the correlator and the orphan detector as `Revision`. The envelope names `as_of`,
+`as_of_commit`, a `git` source and bv's `scope.unsupported`. The parity harness compares every
+command at five revisions and three scopes. Tests: `asof_test.go`, `ModifierRuleTests`.
+
 ## 2026-12-18 — Exit 1 for a bad boolean and a bad relations threshold (vbx-a7h5)
 
 `boolValue` and `doubleValue` now serve the `--flag=value` boolean and `--relations-threshold`, giving

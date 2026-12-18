@@ -3,9 +3,8 @@ package engine
 // The nine history commands — history, causality, related, impact network,
 // orphans, file beads, file hotspots, file relations and file impact — are
 // bv 0.25.2's own handlers, ported from cmd/bv/robot_registry.go, over bv's
-// own correlator, with 0.26.0's beads.db-only fallback. bv 0.26.0 also lets
-// --as-of reach the correlator; vbx-cli refuses it for these commands instead
-// of answering for the present (vbx-tgb). The correlator is vbx's copy of bv's pkg/correlation
+// own correlator, with 0.26.0's beads.db-only fallback and its --as-of, which
+// reads the beads at a revision and walks from it (asof.go, vbx-nvs7). The correlator is vbx's copy of bv's pkg/correlation
 // (Engine/bridge/correlation, ADR-027), identical but for how it reaches git:
 // every git command line it runs is answered in-process from the object store
 // (package objgit), because the App Sandbox cannot spawn git (ADR-006).
@@ -76,6 +75,9 @@ type historyRequest struct {
 	OrphansMinScore *int `json:"orphans_min_score"`
 	// Refresh discards the session's cached extraction and walks again.
 	Refresh bool `json:"refresh"`
+	// AsOf is bv's --as-of: a revision at which to read the bead source, and
+	// from which the correlator walks. Empty means the present.
+	AsOf string `json:"as_of"`
 }
 
 func decodeHistoryRequest(req []byte) (historyRequest, error) {
@@ -212,8 +214,8 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 			// which two requests mean the same window.
 			since = o.Since.UTC().Truncate(time.Minute).Format(time.RFC3339)
 		}
-		return fmt.Sprintf("%s|%s|%d|%s|%s|%s|%q", place.workDir, place.beadsPath, o.Limit,
-			since, o.BeadID, o.CausalityBeadID, patterns)
+		return fmt.Sprintf("%s|%s|%d|%s|%s|%s|%s|%q", place.workDir, place.beadsPath, o.Limit,
+			since, o.BeadID, o.CausalityBeadID, o.Revision, patterns)
 	}
 
 	s.historyMu.Lock()
@@ -311,6 +313,10 @@ func (s *Session) historyView(req []byte) (historyRequest, robotView, error) {
 	if err != nil {
 		return r, robotView{}, err
 	}
+	if r.AsOf != "" {
+		v, err := s.viewAsOf(r.AsOf, r.scopeRequest)
+		return r, v, err
+	}
 	v, err := s.view(r.scopeRequest)
 	if err != nil {
 		return r, robotView{}, err
@@ -346,7 +352,7 @@ func (s *Session) historyPayload(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	opts := correlation.CorrelatorOptions{BeadID: r.ID, Limit: r.historyLimit(), Since: since}
-	report, _, err := s.historyReport(v.issues, opts, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(opts), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -382,12 +388,15 @@ func (s *Session) causality(req []byte) ([]byte, error) {
 	if r.ID == "" {
 		return nil, fmt.Errorf("causality requires an \"id\"")
 	}
+	// bv names --as-of unsupported for every history command but this one
+	// (unsupportedScopeFor), which it answers at the resolved commit.
+	v.scope.asOf.clearUnsupported()
 	since, err := r.since()
 	if err != nil {
 		return nil, err
 	}
 	opts := correlation.CorrelatorOptions{Limit: r.historyLimit(), CausalityBeadID: r.ID, Since: since}
-	report, _, err := s.historyReport(v.issues, opts, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(opts), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +420,7 @@ func (s *Session) relatedWork(req []byte) ([]byte, error) {
 	if r.ID == "" {
 		return nil, fmt.Errorf("related requires an \"id\"")
 	}
-	report, _, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: r.historyLimit()}, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +446,7 @@ func (s *Session) impactNetwork(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	report, _, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: r.historyLimit()}, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -469,7 +478,7 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	limit := r.historyLimit()
-	report, place, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: limit}, r.Refresh, false)
+	report, place, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: limit}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +488,7 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 	var orphanReport *correlation.OrphanReport
 	withIDPatterns(patterns, func() {
 		orphanReport, err = correlation.NewOrphanDetectorAt(report, place.workDir, robotNow()).
-			DetectOrphans(correlation.ExtractOptions{Limit: limit})
+			DetectOrphans(correlation.ExtractOptions{Limit: limit, Revision: v.asOfCommit()})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("detecting orphans: %w", err)
@@ -533,7 +542,7 @@ func (s *Session) fileBeads(req []byte) ([]byte, error) {
 	if r.Path == "" {
 		return nil, fmt.Errorf("file_beads requires a \"path\"")
 	}
-	report, _, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: r.historyLimit()}, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -566,7 +575,7 @@ func (s *Session) fileHotspots(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	report, _, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: r.historyLimit()}, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -586,7 +595,7 @@ func (s *Session) fileRelations(req []byte) ([]byte, error) {
 	if r.Path == "" {
 		return nil, fmt.Errorf("file_relations requires a \"path\"")
 	}
-	report, _, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: r.historyLimit()}, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -614,7 +623,7 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("file_impact requires a non-empty \"files\"")
 	}
-	report, _, err := s.historyReport(v.issues, correlation.CorrelatorOptions{Limit: r.historyLimit()}, r.Refresh, false)
+	report, _, err := s.historyReport(v.issues, v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}

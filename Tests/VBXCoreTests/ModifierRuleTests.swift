@@ -187,9 +187,10 @@ func helpLinesFollowTheRule() {
     "--as-of and --diff-since are refused beside a command that does not read them",
     arguments: [
         ("as-of", "robot-triage"), ("as-of", "robot-plan"), ("as-of", "robot-insights"),
-        ("as-of", "robot-alerts"), ("as-of", "robot-history"), ("as-of", "robot-diff"),
+        ("as-of", "robot-alerts"), ("as-of", "robot-diff"),
         ("revision", "robot-triage"), ("diff-since", "robot-triage"),
         ("diff-since", "robot-snapshot"), ("diff-since", "robot-history"),
+        ("as-of", "robot-correlation-stats"),
     ])
 func unhonouredRefused(flag: String, command: String) {
     let name = flag == "revision" ? "as-of" : flag
@@ -208,6 +209,16 @@ func unhonouredAccepted() {
         given: ["diff-since"], command: "robot-diff", exporting: false) == nil)
     #expect(ModifierRules.unhonouredViolation(
         given: ["as-of"], command: nil, exporting: false) == nil)
+}
+
+@Test(
+    "--as-of is read by each of the nine history commands (vbx-nvs7)",
+    arguments: ModifierRules.asOfHistoryCommands)
+func asOfReadByHistoryCommands(command: String) {
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["as-of", command], command: command, exporting: false) == nil)
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["revision", command], command: command, exporting: false) == nil)
 }
 
 @Test("--robot-diff with both flags is refused for --as-of, which vbx-cli does not port")
