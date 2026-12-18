@@ -4,6 +4,24 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a fetched tag made release-notes --check fail on a branch (vbx-kgpj)
+
+**Symptom:** after `git fetch` brought the tag of another PR's merge,
+`release-notes.py --check` failed on a feature branch and told the session to
+regenerate `docs/RELEASES.md` — a file only the release bot's commit should edit.
+
+**Cause:** `releases()` listed every tag in the repository, not those reachable
+from `HEAD`.
+
+**Fix:** `git for-each-ref --merged HEAD` (one process, messages included).
+
+**Regression test:** `test-packaging.py`, "Release notes": a tag on a side branch
+leaves `--check` passing and unlisted.
+
+**Prevention:** a generated file must be derived from the tree it lives in.
+
+---
+
 ## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
 
 **Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding
