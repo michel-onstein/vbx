@@ -155,7 +155,7 @@ def test_default_run_covers_every_fixture(parity) -> None:
           names == ["demo", "readiness", "readiness (beads.db)", "sprints", "feedback",
                     "feedback-few", "search", "recipes", "dropped", "dropped (beads.db)",
                     "dropped (workspace)", "discovery", "history",
-                    "history (vbx baseline)", "dropped (symlinked)",
+                    "history (vbx baseline)", "history (beads.db only)", "dropped (symlinked)",
                     "dropped (workspace, symlinked)"],
           str(names))
     for fixture in parity.FIXTURES:
@@ -263,10 +263,19 @@ def test_history_workspace(parity) -> None:
     savers = {fixture["name"]: bool(fixture.get("vbx_baseline"))
               for fixture in parity.FIXTURES if fixture.get("history")}
     check("one history fixture has bv's baseline and one vbx's",
-          savers == {"history": False, "history (vbx baseline)": True}, str(savers))
+          savers == {"history": False, "history (vbx baseline)": True,
+                     "history (beads.db only)": False}, str(savers))
+    # vbx-tgb: the beads.db-only fixture is walked by the history commands,
+    # not by drift, which needs a saved baseline.
+    baselines = {fixture["name"] for fixture in parity.FIXTURES
+                 if fixture.get("history") and not fixture.get("beads_db_only")}
     scanned = [entry for entry in drift if entry["name"] != "robot-drift no baseline"]
     check("every drift run reads both baselines",
-          all(entry["only"] == set(savers) for entry in scanned), str(scanned))
+          all(entry["only"] == baselines for entry in scanned), str(scanned))
+    walked = [entry for entry in parity.COMPARISONS if entry["vbx"] == "robot-history"]
+    check("the history commands also walk the beads.db-only fixture (vbx-tgb)",
+          walked and any("history (beads.db only)" in entry.get("only", set())
+                         for entry in walked), str(len(walked)))
 
 
 def test_baseline_save(parity) -> None:
