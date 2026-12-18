@@ -17,7 +17,8 @@ import Foundation
 //     arguments were wrong — except after --robot-drift prints its verdict,
 //     where 1 is critical drift and 2 a warning, as bv's --check-drift exits,
 //     and a modifier given without the flag it modifies, which bv refuses
-//     with 1 (``ModifierRules``).
+//     with 1 (``ModifierRules``), as it does a numeric flag's value that does
+//     not parse (``intValue``, ``doubleValue``).
 
 // MARK: - Robot command table
 
@@ -132,6 +133,12 @@ struct RobotCommand {
 struct UsageError: Error {
     let message: String
     var status: Int32 = 2
+    /// cobra's own flag-parse line carries no "Error: " (``intValue``); the
+    /// rest of bv's refusals do.
+    var bare = false
+
+    /// What reaches stderr.
+    var line: String { bare ? message : "Error: \(message)" }
 }
 
 /// bv's --history-limit, which only the history and causality commands take.
@@ -167,12 +174,35 @@ func parsePercentOrFraction(_ raw: String, flag: String) throws -> Int {
     return percent
 }
 
-/// An integer flag's value, refused as a usage error when it is not one.
+/// An integer flag's value, refused when it is not one. bv's flags are pflag
+/// `Int`s, so its parse failure is cobra's: the line below, on stderr, and
+/// **exit 1** — not the 2 of an argument vbx-cli itself rejects (`ModifierRules`
+/// is 1 for the same reason). The text is Go's `strconv.ParseInt` error.
 func intValue(_ raw: String, flag: String) throws -> Int {
-    guard let value = Int(raw.trimmingCharacters(in: .whitespaces)) else {
-        throw UsageError(message: "invalid argument \"\(raw)\" for \(flag)")
+    guard let value = Int(raw) else {
+        let digits = raw.drop { $0 == "-" || $0 == "+" }
+        let overflow = !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
+        throw UsageError(message: flagParseMessage(
+            raw, flag: flag, call: "ParseInt", reason: overflow ? "value out of range" : "invalid syntax"),
+            status: 1, bare: true)
     }
     return value
+}
+
+/// A float flag's value (pflag `Float64`), refused as `intValue` refuses an
+/// integer. Go's `ParseFloat` takes `inf` and `nan` and Swift's `Double` does
+/// too, so the two accept the same spellings.
+func doubleValue(_ raw: String, flag: String) throws -> Double {
+    guard let value = Double(raw) else {
+        throw UsageError(message: flagParseMessage(
+            raw, flag: flag, call: "ParseFloat", reason: "invalid syntax"), status: 1, bare: true)
+    }
+    return value
+}
+
+/// cobra's line for a flag value pflag could not parse.
+private func flagParseMessage(_ raw: String, flag: String, call: String, reason: String) -> String {
+    "invalid argument \"\(raw)\" for \"\(flag)\" flag: strconv.\(call): parsing \"\(raw)\": \(reason)"
 }
 
 func requireID(_ options: Options, for flag: String) throws -> String {
@@ -831,15 +861,15 @@ func parseArguments() throws -> Options {
         case "--capacity-label": options.capacityLabel = try value(arg)
         case "--forecast-label": options.forecastLabel = try value(arg)
         case "--forecast-sprint": options.forecastSprint = try value(arg)
-        case "--forecast-agents": options.forecastAgents = Int(try value(arg)) ?? 1
+        case "--forecast-agents": options.forecastAgents = try intValue(try value(arg), flag: arg)
         case "--graph-format": options.graphFormat = try value(arg)
-        case "--agents": options.agents = Int(try value(arg)) ?? 1
+        case "--agents": options.agents = try intValue(try value(arg), flag: arg)
         case "--graph-root": options.graphRoot = try value(arg)
         case "--graph-depth": options.graphDepth = try intValue(try value(arg), flag: arg)
         case "--search-limit": options.searchLimit = try intValue(try value(arg), flag: arg)
         case "--suggest-bead": options.suggestBead = try value(arg)
-        case "--min-confidence": options.minConfidence = Double(try value(arg))
-        case "--suggest-confidence": options.suggestConfidence = Double(try value(arg))
+        case "--min-confidence": options.minConfidence = try doubleValue(try value(arg), flag: arg)
+        case "--suggest-confidence": options.suggestConfidence = try doubleValue(try value(arg), flag: arg)
         case "--history-limit": options.historyLimit = try intValue(try value(arg), flag: arg)
         case "--history-since": options.historySince = try value(arg)
         case "--hotspots-limit": options.hotspotsLimit = try intValue(try value(arg), flag: arg)
@@ -865,8 +895,8 @@ func parseArguments() throws -> Options {
         case "--robot-not-ready-labels": options.notReadyLabels = try value(arg)
         case "--robot-by-label": options.byLabel = try value(arg)
         case "--robot-by-assignee": options.byAssignee = try value(arg)
-        case "--robot-max-results": options.maxResults = Int(try value(arg))
-        case "--robot-min-confidence": options.robotMinConfidence = Double(try value(arg))
+        case "--robot-max-results": options.maxResults = try intValue(try value(arg), flag: arg)
+        case "--robot-min-confidence": options.robotMinConfidence = try doubleValue(try value(arg), flag: arg)
         case "--pretty": options.pretty = true
         case "--list-commands": options.listCommands = true
         case "--help", "-h": options.showHelp = true
@@ -1244,7 +1274,7 @@ func run() async -> Int32 {
     do {
         options = try parseArguments()
     } catch let error as UsageError {
-        complain("Error: \(error.message)")
+        complain(error.line)
         complain("Run vbx-cli --help for the command list.")
         return error.status
     } catch {
@@ -1311,7 +1341,7 @@ func run() async -> Int32 {
     do {
         request = try command.payload(options)
     } catch let error as UsageError {
-        complain("Error: \(error.message)")
+        complain(error.line)
         return error.status
     } catch {
         complain("Error: \(error)")

@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — six numeric flags took a bad value as the default or nothing (vbx-c7ga)
+
+**Symptom:** `--robot-priority --robot-max-results ten` returned the unbounded
+list, `--agents four` simulated one agent, `--min-confidence high` applied no
+threshold; all exit 0, where bv fails the parse. **Cause:** a bare `Int(...)` /
+`Double(...)` with `?? 1` or nil. **Fix:** `intValue` and `doubleValue`, which
+refuse as bv does: exit 1 (bv's flag-parse failure is `os.Exit(1)`, not 2) and
+cobra's `invalid argument "x" for "--f" flag: strconv.ParseInt: ...` line.
+**Regression test:** the "numeric flag's value that does not parse" entries in
+`scripts/parity-check.py` (an integer and a float flag, six in all).
+
 ## 2026-12-18 — `--format=toon`, `--label=x` and `--robot-triage=true` were unknown flags (vbx-k5ng)
 
 **Symptom:** a script written for bv failed on its first `--flag=value` with

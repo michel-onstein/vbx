@@ -844,6 +844,22 @@ COMPARISONS = [
      "rejects": True, "only": {"demo"}}
     for value in ("2", "-1.5", "abc", "NaN", "inf")
 ] + [
+    # A numeric flag's value that does not parse (vbx-c7ga): bv's pflag
+    # failure is cobra's line and exit 1, for an Int and for a Float64 flag,
+    # where vbx-cli once took the default and answered.
+    {"vbx": vbx_cmd, "bv": bv_cmd, "name": f"{vbx_cmd} {flag} {value}",
+     "vbx_args": [*(["--id", "all"] if vbx_cmd == "robot-forecast" else []), flag, value],
+     "bv_args": [*(["all"] if vbx_cmd == "robot-forecast" else []), flag, value],
+     "rejects": True, "only": {"demo"}}
+    for vbx_cmd, bv_cmd, flag, value in (
+        ("robot-priority", "robot-priority", "--robot-max-results", "ten"),
+        ("robot-capacity", "robot-capacity", "--agents", "four"),
+        ("robot-history", "robot-history", "--min-confidence", "high"),
+        ("robot-suggest", "robot-suggest", "--suggest-confidence", "x"),
+        ("robot-priority", "robot-priority", "--robot-min-confidence", "x"),
+        ("robot-forecast", "robot-forecast", "--forecast-agents", "x"),
+    )
+] + [
     # Search under each scope (vbx-shz): only the scope's beads are eligible
     # results — an exact id outside it included — while the index is the
     # whole workspace's. Compared on the ranking and the scope it names.
