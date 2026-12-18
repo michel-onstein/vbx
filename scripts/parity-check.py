@@ -877,6 +877,17 @@ COMPARISONS = [
         ("robot-forecast", "robot-forecast", "--forecast-agents", "x"),
     )
 ] + [
+    # A bad `--flag=value` boolean and a non-numeric --relations-threshold
+    # (vbx-a7h5): the same cobra line and exit 1.
+    {"vbx": "robot-triage", "bv": "robot-triage", "name": "robot-triage --robot-triage=maybe",
+     "vbx_args": ["--robot-triage=maybe"], "bv_args": ["--robot-triage=maybe"],
+     "rejects": True, "only": {"demo"}},
+    {"vbx": "robot-file-relations", "bv": "robot-file-relations",
+     "name": "robot-file-relations --relations-threshold high",
+     "vbx_args": ["--file", "src/parser.go", "--relations-threshold", "high"],
+     "bv_args": ["src/parser.go", "--relations-threshold", "high"],
+     "rejects": True, "only": {"demo"}},
+] + [
     # Search under each scope (vbx-shz): only the scope's beads are eligible
     # results — an exact id outside it included — while the index is the
     # whole workspace's. Compared on the ranking and the scope it names.

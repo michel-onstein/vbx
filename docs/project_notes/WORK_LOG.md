@@ -5,6 +5,11 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Exit 1 for a bad boolean and a bad relations threshold (vbx-a7h5)
+
+`boolValue` and `doubleValue` now serve the `--flag=value` boolean and `--relations-threshold`, giving
+bv's cobra line and exit 1; two refused parity comparisons hold it. See BUGS.md.
+
 ## 2026-12-18 — Alerts derived from the unfiltered report (vbx-6g9)
 
 `ProjectStore.refreshAlerts` keeps `unfilteredAlerts` beside the filtered `alerts` (one read when no
