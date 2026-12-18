@@ -4,6 +4,7 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+<<<<<<< HEAD
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was
@@ -14,6 +15,20 @@ assignee keep subsequence matching. **Regression test:**
 `descriptionMatchesBySubstringOnly` in `QueryAndLayoutTests.swift`.
 
 ---
+=======
+## 2026-12-18 — parity-check erased data fields named like volatile keys (vbx-9z25)
+
+**Symptom:** `normalise` dropped `path`, `source`, `version` and the other
+path/build-identity keys at every depth, so a wrong or mangled
+`commits[].files[].path` or `window.source` still read as `match`.
+
+**Fix:** those keys moved to `TOP_LEVEL_VOLATILE_KEYS`, dropped from the
+outermost object only; timings and wall-clock keys stay volatile at depth. The
+full parity run over every fixture still matches with the tighter comparison.
+
+**Regression test:** `test_path_like_volatile_keys_are_dropped_only_at_top_level`
+in `scripts/test-parity-check.py`.
+>>>>>>> origin/batch/3b3c3fb7-2
 
 ## 2026-12-18 — a user name in origin leaked into release-notes PR links (vbx-b90a)
 

@@ -339,6 +339,27 @@ def test_bv_zero_times_are_dropped_only_when_zero(parity) -> None:
           parity.strip_bv_zero_times(bv, set()) == bv)
 
 
+def test_path_like_volatile_keys_are_dropped_only_at_top_level(parity) -> None:
+    print("\nvolatile keys that are data when nested (vbx-9z25)")
+    left = {"path": "/a", "version": 1, "generated_at": "x",
+            "commits": [{"files": [{"path": "Sources/A.swift", "action": "M"}]}],
+            "window": {"source": "git"}}
+    right = {"path": "/b", "version": 2, "generated_at": "y",
+             "commits": [{"files": [{"path": "Sources/B.swift", "action": "M"}]}],
+             "window": {"source": "reflog"}}
+    differences = parity.describe_differences(parity.normalise(left), parity.normalise(right))
+    check("a nested path difference is reported", any("path" in d for d in differences),
+          str(differences))
+    check("a nested source difference is reported", any("source" in d for d in differences),
+          str(differences))
+    check("a top-level path and version are still ignored",
+          not any(d.startswith("path") or d.startswith("version") for d in differences),
+          str(differences))
+    nested = {"a": {"generated_at": "x", "ms": 1}}
+    check("a timing or wall-clock key is still dropped at depth",
+          parity.normalise(nested) == {"a": {}}, str(parity.normalise(nested)))
+
+
 def test_envelope_only_keys_are_one_list(parity) -> None:
     print("\nbv's envelope-only keys (ADR-023)")
     keys = parity.ENVELOPE_ONLY_KEYS
@@ -1266,6 +1287,7 @@ def main() -> int:
     test_label_scoped_runs(parity)
     test_every_scoped_command_is_compared_under_scope(parity)
     test_load_warnings_follow_bv(parity)
+    test_path_like_volatile_keys_are_dropped_only_at_top_level(parity)
     test_envelope_only_keys_are_one_list(parity)
     test_declared_differences_are_narrow(parity)
     test_sqlite_workspace_keeps_every_record(parity)
