@@ -5,6 +5,20 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — revisions resolve by git's rules (vbx-rw5p)
+
+`objgit.ResolveCommit` / `ResolveObject` replace go-git's `ResolveRevision` in objgit's
+`log`, `rev-parse` and `cat-file`, and in the engine's time-travel `resolve`. A full hash is a
+hash; a name that is a ref is the ref, before any abbreviated hash; an abbreviated hash needs
+four characters and exactly one match; an annotated tag is the tag object for `rev-parse` and
+peeled to its commit everywhere a commit is wanted. `~`/`^` suffixes still go to go-git, on the
+resolved full hash; `:` and `@{` forms are refused. User-supplied revisions reach this code
+through the app's time-travel field, `--as-of` and `--diff-since`; the correlator only ever passes
+`HEAD`. Tests: `Engine/bridge/objgit/revision_test.go` (differential against git) and
+`TestSnapshotResolvesARefBeforeAHashPrefix`.
+
+---
+
 ## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
 
 `Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is
