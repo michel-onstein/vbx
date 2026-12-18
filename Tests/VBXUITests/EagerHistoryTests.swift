@@ -130,6 +130,33 @@ struct EagerHistoryTests {
         #expect(head == elsewhere.appendingPathComponent("HEAD").path)
     }
 
+    @Test("A relative gitdir pointer resolves against the .git file, not the working directory")
+    func aRelativeGitdirPointerIsFollowed() async throws {
+        // A submodule's `.git` file holds `gitdir: ../.git/modules/x`.
+        let (store, directory) = try await Fixture.writableStore()
+        defer {
+            store.stopWatching()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let elsewhere = directory.appendingPathComponent("pretend-gitdir")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try "ref: refs/heads/main\n".write(
+            to: elsewhere.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        try "gitdir: pretend-gitdir\n".write(
+            to: directory.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+
+        let reopened = ProjectStore()
+        reopened.loadsHistoryEagerly = true
+        await reopened.open(path: directory.path)
+        defer { reopened.stopWatching() }
+
+        let head = try #require(
+            reopened.gitHeadPath, "the relative gitdir pointer was not followed")
+        #expect(
+            URL(fileURLWithPath: head).resolvingSymlinksInPath().path
+                == elsewhere.appendingPathComponent("HEAD").resolvingSymlinksInPath().path)
+    }
+
     @Test("A .git file that is not a gitdir pointer installs no watch")
     func anUnreadableGitFileIsRefused() async throws {
         // Guessing at a `.git` file this does not understand would install a

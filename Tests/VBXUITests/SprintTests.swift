@@ -199,16 +199,18 @@ struct SprintTests {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let burndown = try decoder.decode(Burndown.self, from: Data(json.utf8))
-        #expect(burndown.aheadBy == nil)
         #expect(burndown.verdict.contains("not started"))
     }
 
-    @Test("Ahead-or-behind compares against the ideal for the elapsed day")
-    func aheadCompareToIdeal() throws {
+    @Test("The banner's verdict is the engine's on_track, with no second figure to contradict it")
+    func bannerAgreesWithEngineVerdict() throws {
+        // 8 beads, 4 days, sprint over, 2 still open: a Swift-side comparison
+        // against the ideal line read "+0 ahead" in green while the engine's
+        // on_track was false (vbx-kpri). Only the engine's verdict remains.
         let json = """
-            {"sprint_id":"s1","total_days":4,"elapsed_days":2,"remaining_days":2,
-             "total_issues":8,"completed_issues":5,"remaining_issues":3,
-             "actual_burn_rate":2.5,"on_track":true,
+            {"sprint_id":"s1","total_days":4,"elapsed_days":4,"remaining_days":0,
+             "total_issues":8,"completed_issues":6,"remaining_issues":2,
+             "actual_burn_rate":1.5,"on_track":false,
              "ideal_line":[
                {"date":"2026-01-01T00:00:00Z","remaining":8},
                {"date":"2026-01-02T00:00:00Z","remaining":6},
@@ -220,10 +222,13 @@ struct SprintTests {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let burndown = try decoder.decode(Burndown.self, from: Data(json.utf8))
-        // Two days in the ideal says 6 remaining; 3 actually remain, so the
-        // sprint is 3 beads ahead.
-        #expect(burndown.aheadBy == 3)
-        #expect(burndown.completion == 0.625)
+        #expect(!burndown.onTrack)
+        #expect(burndown.completion == 0.75)
+        let source = try String(
+            contentsOfFile: #filePath.replacingOccurrences(
+                of: "Tests/VBXUITests/SprintTests.swift",
+                with: "Sources/VBXUI/SprintView.swift"), encoding: .utf8)
+        #expect(!source.contains("aheadBy"))
     }
 
     @Test("A sprint with no progress says why, rather than claiming to be on track")
@@ -254,7 +259,6 @@ struct SprintTests {
     @Test("An empty sprint reports no completion rather than dividing by zero")
     func emptySprint() {
         #expect(Burndown.empty.completion == 0)
-        #expect(Burndown.empty.aheadBy == nil)
         #expect(!Burndown.empty.isLoaded)
     }
 

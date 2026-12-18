@@ -399,6 +399,7 @@ the `markdown` version in `scripts/lib/markdown.version` (through `uv`; set
 | `secret-leak` | `python3 scripts/test-secret-leak.py` | the secret-shape scan the dry runs pass through |
 | `release-notes` | `python3 scripts/release-notes.py --check` | `docs/RELEASES.md` matches the tags |
 | `docs-html` | `python3 scripts/build-docs.py --check` | `docs/html` matches `docs/*.md` |
+| `test-build-docs` | `python3 scripts/test-build-docs.py` | the docs build's link rewriting and dead-link check |
 | `markdownlint` | `./scripts/markdownlint.sh` | every hand-written `.md` lints clean (needs `npx`) |
 | `test-markdownlint` | `python3 scripts/test-markdownlint.py` | the lint step's own summary and config |
 | `docs-index` | `python3 scripts/check_docs_index.py` | the index above agrees with `docs/` and `DECISIONS.md` |

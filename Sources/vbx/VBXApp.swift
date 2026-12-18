@@ -58,7 +58,7 @@ struct WorkspaceWindow: View {
     /// The workspace this window shows. Written back so the scene remembers it.
     @Binding var path: String?
 
-    @StateObject private var store = ProjectStore()
+    @StateObject private var store = ProjectStore(defaults: .standard)
     @Environment(\.openWindow) private var openWindow
     @State private var showingExportWizard = false
     @State private var showingReportExport = false
@@ -147,7 +147,7 @@ struct WorkspaceWindow: View {
 /// while being read. Its own store keeps it still.
 struct TutorialWindow: View {
     let section: String?
-    @StateObject private var store = ProjectStore()
+    @StateObject private var store = ProjectStore(defaults: .standard)
 
     var body: some View {
         TutorialView(initialSection: section)

@@ -302,8 +302,15 @@ public final class ProjectStore: ObservableObject {
     /// the inspector would appear to jump around. This follows the bead most
     /// recently added instead, which is the one just clicked.
     @Published public private(set) var focusedID: Issue.ID?
-    @Published public var terminalKeysEnabled = true
-    @Published public var skipPhase2 = false
+    /// The Settings toggles. Each is written to its ``Setting`` key in the
+    /// injected `UserDefaults` when it changes, and read back in ``init(defaults:)``
+    /// so a window's first open already honours them (vbx-nmm).
+    @Published public var terminalKeysEnabled = true {
+        didSet { defaults?.set(terminalKeysEnabled, forKey: Setting.terminalKeys.rawValue) }
+    }
+    @Published public var skipPhase2 = false {
+        didSet { defaults?.set(skipPhase2, forKey: Setting.skipPhase2.rawValue) }
+    }
     @Published public private(set) var isWatching = false
     @Published public private(set) var lastReloadAt: Date?
     @Published public private(set) var lastExportPath: String?
@@ -511,12 +518,22 @@ public final class ProjectStore: ObservableObject {
 
     // MARK: Alerts
     @Published public private(set) var alerts: AlertReport = .empty
+    /// The alert report with no filter applied, kept beside `alerts`: the
+    /// pickers' choices, the empty state and the announced set come from this.
+    @Published public private(set) var unfilteredAlerts: AlertReport = .empty
+    /// Critical alerts already seen by the last good unfiltered read; nil
+    /// before the first one.
+    private var announcedCriticalIDs: Set<String>?
+    /// Replaces the system notification centre in tests.
+    var alertDelivery: (([HealthAlert]) async -> Void)?
     @Published public private(set) var baseline: BaselineInfo = .empty
     @Published public var alertSeverityFilter: AlertSeverity?
     @Published public var alertTypeFilter: String?
     @Published public var alertLabelFilter: String?
     /// Deliver critical alerts as notifications while watching.
-    @Published public var notifyOnCriticalAlerts = false
+    @Published public var notifyOnCriticalAlerts = false {
+        didSet { defaults?.set(notifyOnCriticalAlerts, forKey: Setting.notifyOnCriticalAlerts.rawValue) }
+    }
 
     private let engine = BeadsEngine()
     private let watcher = FileWatchService()
@@ -543,7 +560,29 @@ public final class ProjectStore: ObservableObject {
     /// round-trip resolves.
     private var unblocksCache: [String: [String]] = [:]
 
-    public init() {}
+    /// The preference keys of the persisted Settings toggles.
+    public enum Setting: String {
+        case terminalKeys = "settings.terminalKeysEnabled"
+        case skipPhase2 = "settings.skipPhase2"
+        case notifyOnCriticalAlerts = "settings.notifyOnCriticalAlerts"
+    }
+
+    /// Where the Settings toggles persist; nil keeps them in memory only.
+    private let defaults: UserDefaults?
+
+    /// - Parameter defaults: the preferences the Settings toggles are read from
+    ///   and written to. The app passes `.standard`; the default of nil keeps a
+    ///   store's toggles in memory, so a test setting `skipPhase2` cannot leak
+    ///   into another test or into real preferences.
+    public init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        if let defaults {
+            terminalKeysEnabled =
+                defaults.object(forKey: Setting.terminalKeys.rawValue) as? Bool ?? true
+            skipPhase2 = defaults.bool(forKey: Setting.skipPhase2.rawValue)
+            notifyOnCriticalAlerts = defaults.bool(forKey: Setting.notifyOnCriticalAlerts.rawValue)
+        }
+    }
 
     public var isLoaded: Bool { info != nil }
 
@@ -1004,6 +1043,8 @@ public final class ProjectStore: ObservableObject {
             labelAttention = .empty
             triage = .empty
             alerts = .empty
+            unfilteredAlerts = .empty
+            announcedCriticalIDs = nil
             baseline = .empty
             repos = .empty
         }
@@ -1314,7 +1355,14 @@ public final class ProjectStore: ObservableObject {
             else { return nil }
             let pointed = line.dropFirst("gitdir:".count)
                 .trimmingCharacters(in: .whitespaces)
-            gitDirectory = URL(fileURLWithPath: pointed)
+            // A relative target (a submodule's `../.git/modules/x`, or a
+            // worktree made with relative paths) is relative to the directory
+            // holding the `.git` file — never to the process's working
+            // directory, which is `/` when launched from Finder. Same rule as
+            // the engine's `gitDirOf`.
+            gitDirectory = URL(
+                fileURLWithPath: pointed, relativeTo: dot.deletingLastPathComponent()
+            ).standardizedFileURL
         }
 
         let head = gitDirectory.appendingPathComponent("HEAD")
@@ -2090,30 +2138,77 @@ public final class ProjectStore: ObservableObject {
 
     // MARK: - Alerts
 
+    /// Answers an alert read in place of the engine: the seam a test uses to
+    /// give the demo, which has no critical alert, some.
+    var alertSource: ((AlertSeverity?, String?, String?) async throws -> AlertReport)?
+
+    private func readAlerts(
+        severity: AlertSeverity?, type: String?, alertLabel: String?
+    ) async throws -> AlertReport {
+        if let alertSource { return try await alertSource(severity, type, alertLabel) }
+        return try await engine.alerts(severity: severity, type: type, alertLabel: alertLabel)
+    }
+
+    /// True when any of the three alert filters is set.
+    public var alertFiltersActive: Bool {
+        alertSeverityFilter != nil || alertTypeFilter != nil || alertLabelFilter != nil
+    }
+
     /// Re-runs the drift check with the current filters.
+    ///
+    /// Filtering happens in the engine, so what is displayed (`alerts`) is a
+    /// subset. Everything *derived* from the report — the picker menus, the
+    /// "nothing is wrong" verdict and the set of criticals already announced —
+    /// reads `unfilteredAlerts` instead, which is fetched beside it (and is the
+    /// same read when no filter is set).
     public func refreshAlerts() async {
         guard isLoaded else { return }
-        let previous = Set(alerts.alerts.filter { $0.severity == .critical }.map(\.id))
         let generation = workspaceGeneration
 
-        let freshAlerts =
-            await fetch(.alerts) {
-                try await engine.alerts(
-                    severity: alertSeverityFilter,
-                    type: alertTypeFilter,
-                    alertLabel: alertLabelFilter)
-            } ?? .empty
+        let filtered = await fetch(.alerts) {
+            try await readAlerts(
+                severity: alertSeverityFilter,
+                type: alertTypeFilter,
+                alertLabel: alertLabelFilter)
+        }
+        // A second read only when a filter makes the first a subset. A failure
+        // of either is a failure of the report: `fetch` has recorded it.
+        var unfiltered = filtered
+        if filtered != nil, alertFiltersActive {
+            unfiltered = await fetch(.alerts) {
+                try await readAlerts(severity: nil, type: nil, alertLabel: nil)
+            }
+        }
         let freshBaseline = await fetch(.baseline) { try await engine.baselineInfo() } ?? .empty
         guard generation == workspaceGeneration else { return }
-        alerts = freshAlerts
+        alerts = filtered ?? .empty
+        unfilteredAlerts = unfiltered ?? .empty
         baseline = freshBaseline
+
+        // A failed read tells nothing about which alerts exist, so it leaves
+        // the announced set alone: otherwise the next good read would announce
+        // every standing critical again.
+        guard let unfiltered else { return }
+        let criticals = unfiltered.alerts.filter { $0.severity == .critical }
+        let seen = announcedCriticalIDs
+        announcedCriticalIDs = Set(criticals.map(\.id))
 
         // Only alerts that were not there a moment ago are announced. Without
         // this every reload would re-notify about the same standing problem,
-        // and the notifications would quickly be ignored.
-        let fresh = alerts.alerts.filter { $0.severity == .critical && !previous.contains($0.id) }
+        // and the notifications would quickly be ignored. The first read of a
+        // workspace announces what is standing, as it always did.
+        let fresh = criticals.filter { !(seen ?? []).contains($0.id) }
         if notifyOnCriticalAlerts, !fresh.isEmpty {
-            await notifier.deliver(fresh)
+            if let alertDelivery {
+                await alertDelivery(fresh)
+            } else {
+                await notifier.deliver(fresh) { [weak self] id in
+                    Task { @MainActor in
+                        self?.select(id: id)
+                        self?.surface = .list
+                    }
+                }
+            }
         }
     }
 

@@ -21,7 +21,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/go-git/go-git/v5"
@@ -108,6 +110,18 @@ type repo struct {
 	// renames is diff.renames: rename detection in log's diffs. On by
 	// default since git 2.9.
 	renames bool
+	// renameLimit is diff.renameLimit: inexact rename detection is skipped
+	// when destinations × sources exceeds its square. Git's default is
+	// 1000; zero or less is unlimited.
+	renameLimit int
+	// diffAlgorithm is diff.algorithm, lower-cased, "" for git's default
+	// (myers). The line diff is xdiff's Myers only, so any other value
+	// refuses a command that counts lines (configForDiff).
+	diffAlgorithm string
+	// configErr is a diff setting git itself rejects. git log and git show
+	// read the diff configuration before anything else and die on it, so
+	// both fail with it whatever they were asked.
+	configErr error
 }
 
 func open(dir string) (*repo, error) {
@@ -120,7 +134,7 @@ func open(dir string) (*repo, error) {
 	if err != nil {
 		return nil, fatal("not a git repository (or any of the parent directories): .git")
 	}
-	r := &repo{git: g, quotePath: true, renames: true}
+	r := &repo{git: g, quotePath: true, renames: true, renameLimit: defaultRenameLimit}
 
 	if wt, err := g.Worktree(); err == nil {
 		root := resolve(wt.Filesystem.Root())
@@ -139,8 +153,76 @@ func open(dir string) (*repo, error) {
 		if v := diff.Option("renames"); v != "" {
 			r.renames = gitBool(v, true)
 		}
+		if v := diff.Option("renamelimit"); v != "" {
+			n, ok := gitInt(v)
+			if !ok {
+				r.configErr = fatal("bad numeric config value '%s' for 'diff.renamelimit'", v)
+			}
+			r.renameLimit = n
+		}
+		if v := diff.Option("algorithm"); v != "" {
+			switch alg := strings.ToLower(v); alg {
+			case "myers", "default":
+			case "minimal", "patience", "histogram":
+				r.diffAlgorithm = alg
+			default:
+				r.configErr = fatal("bad config variable 'diff.algorithm': unknown value '%s'", v)
+			}
+		}
 	}
 	return r, nil
+}
+
+// configForDiff is the check git log and git show make before they run: a
+// diff setting git rejects fails them, and a setting objgit does not
+// emulate refuses the formats whose output it changes. diff.algorithm moves
+// the line counts --numstat prints; --name-status and --raw never diff
+// lines, so they are unaffected and still answered.
+func (r *repo) configForDiff(command, diffFormat string) error {
+	if r.configErr != nil {
+		return r.configErr
+	}
+	if r.diffAlgorithm != "" && diffFormat == "numstat" {
+		return unsupported("git %s --numstat under diff.algorithm=%s (only myers is emulated)",
+			command, r.diffAlgorithm)
+	}
+	return nil
+}
+
+// gitInt reads a git integer, git_config_int's way: optional sign, decimal
+// digits (or 0x hex, 0 octal) and an optional k, m or g unit.
+func gitInt(v string) (int, bool) {
+	v = strings.TrimSpace(v)
+	scale := int64(1)
+	if n := len(v); n > 0 {
+		switch v[n-1] {
+		case 'k', 'K':
+			scale = 1 << 10
+		case 'm', 'M':
+			scale = 1 << 20
+		case 'g', 'G':
+			scale = 1 << 30
+		}
+		if scale != 1 {
+			v = v[:n-1]
+		}
+	}
+	// strtoimax with base 0: decimal, 0x hex or 0 octal. Go's base 0 also
+	// takes 0b, 0o and underscores, which C does not.
+	digits := strings.TrimLeft(v, "+-")
+	if strings.Contains(v, "_") || strings.HasPrefix(digits, "0b") || strings.HasPrefix(digits, "0B") ||
+		strings.HasPrefix(digits, "0o") || strings.HasPrefix(digits, "0O") {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(v, 0, 64)
+	if err != nil {
+		return 0, false
+	}
+	n *= scale
+	if n > math.MaxInt32 || n < math.MinInt32 {
+		return 0, false
+	}
+	return int(n), true
 }
 
 // resolve follows symlinks — /tmp and every temporary directory on macOS is

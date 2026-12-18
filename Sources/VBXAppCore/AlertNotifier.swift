@@ -48,10 +48,16 @@ public actor AlertNotifier {
     }
 
     /// Posts one notification per alert, worst first.
-    public func deliver(_ alerts: [HealthAlert]) async {
+    ///
+    /// `onSelect` receives the bead id of a notification that is tapped.
+    public func deliver(
+        _ alerts: [HealthAlert], onSelect: @escaping @Sendable (String) -> Void = { _ in }
+    ) async {
         guard !alerts.isEmpty, await ensureAuthorised() else { return }
 
         let centre = UNUserNotificationCenter.current()
+        AlertNotificationDelegate.shared.onSelect = onSelect
+        centre.delegate = AlertNotificationDelegate.shared
         for alert in alerts.prefix(5) {
             let content = UNMutableNotificationContent()
             content.title = alert.typeDisplayName
@@ -70,5 +76,48 @@ public actor AlertNotifier {
                 identifier: alert.id, content: content, trigger: nil)
             try? await centre.add(request)
         }
+    }
+}
+
+/// Routes a tapped alert notification to the bead it names.
+///
+/// One delegate serves the process (the centre has a single slot), and its
+/// handler is that of the store that posted last.
+public final class AlertNotificationDelegate: NSObject, UNUserNotificationCenterDelegate,
+    @unchecked Sendable
+{
+    public static let shared = AlertNotificationDelegate()
+
+    private let lock = NSLock()
+    private var handler: @Sendable (String) -> Void = { _ in }
+    var onSelect: @Sendable (String) -> Void {
+        get { lock.withLock { handler } }
+        set { lock.withLock { handler = newValue } }
+    }
+
+    /// The bead id a notification's `userInfo` carries, if any.
+    public static func beadID(in userInfo: [AnyHashable: Any]) -> String? {
+        guard let id = userInfo["bead"] as? String, !id.isEmpty else { return nil }
+        return id
+    }
+
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if let id = Self.beadID(in: response.notification.request.content.userInfo) {
+            onSelect(id)
+        }
+        completionHandler()
+    }
+
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler:
+            @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
     }
 }

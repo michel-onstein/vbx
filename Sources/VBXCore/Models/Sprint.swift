@@ -286,18 +286,12 @@ public struct Burndown: Codable, Sendable, Hashable {
 
     public var isLoaded: Bool { !sprintID.isEmpty }
 
-    /// Fraction of the sprint's work that is done.
+    /// Fraction of the sprint's work that is done — formatting of the engine's
+    /// `completed_issues` and `total_issues` for a bar, not a metric of its own.
+    /// There is deliberately no ahead/behind figure: bv's burndown carries none,
+    /// and `on_track` is the engine's only verdict (vbx-kpri).
     public var completion: Double {
         totalIssues > 0 ? Double(completedIssues) / Double(totalIssues) : 0
-    }
-
-    /// How far ahead or behind the ideal the sprint is, in beads.
-    ///
-    /// Nil before the sprint starts, when there is nothing to compare.
-    public var aheadBy: Int? {
-        guard elapsedDays > 0, elapsedDays <= idealLine.count else { return nil }
-        let idealRemaining = idealLine[elapsedDays - 1].remaining
-        return idealRemaining - remainingIssues
     }
 
     /// Why the sprint is or is not on track, in a sentence.

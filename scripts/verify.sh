@@ -61,6 +61,7 @@ STEPS=(
   "secret-leak|static||python3 scripts/test-secret-leak.py"
   "release-notes|static||$PY scripts/release-notes.py --check"
   "docs-html|static||$PY scripts/build-docs.py --check"
+  "test-build-docs|static||$PY scripts/test-build-docs.py"
   "markdownlint|static||./scripts/markdownlint.sh"
   "test-markdownlint|static||python3 scripts/test-markdownlint.py"
   "docs-index|static||python3 scripts/check_docs_index.py"

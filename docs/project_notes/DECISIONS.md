@@ -1663,9 +1663,20 @@ and feedback applies at once.
   on any command line outside `objgit`'s supported set. An exec added
   outside `gitCommand` fails `TestNoSourceStartsAProcess`.
 - **What differs from git, by construction.** `objgit` reads the repository's
-  own configuration (`core.quotePath`, `diff.renames`) and no global or
-  system file. It does not read `.gitattributes` (binary or diff drivers).
-  `diff.renames=copies` is treated as renames.
+  own configuration (`core.quotePath`, `diff.renames`, `diff.renameLimit`,
+  `diff.algorithm`) and no global or system file — the sandboxed app cannot
+  read `~/.gitconfig`. It does not read `.gitattributes` (binary or diff
+  drivers). `diff.renames=copies` is treated as renames.
+- **Diff settings are honoured or refused, never ignored (vbx-6xk2,
+  2026-12-18).** `diff.renameLimit` is honoured, git's
+  `too_many_rename_candidates` included: zero is unlimited, and `--follow`'s
+  copy search drops unchanged sources before it gives up. The line diff is
+  xdiff's Myers only, so under `diff.algorithm` = `histogram`, `patience` or
+  `minimal` a `--numstat` command line is refused; `--name-status`, `--raw`
+  and the walk never diff lines and are still answered. A value git itself
+  rejects fails `log` and `show` as it does in git. Differential tests:
+  `TestRenameLimitMatchesGit`, `TestFollowUnderARenameLimitMatchesGit`,
+  `TestDiffAlgorithmRefusesLineCounts`, `TestRejectedDiffConfigFailsAsGitDoes`.
 - **What differs from bv, by choice.** vbx's history needs no `.git` in the
   workspace directory itself: a workspace nested in a repository has a
   history in vbx where bv says "not a git repository". Triage still applies
