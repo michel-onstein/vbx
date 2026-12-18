@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — the live release.sh test scrubs VBX_* (vbx-7q1n)
+
+`test-packaging.py` ran the real `release.sh --tag 99.0.0` with all of `os.environ` and only
+`VBX_SIGNING_CONFIG` pinned, but `package-app.sh` lets the environment supply every setting, so an
+exported `VBX_DEVELOPER_ID_APP` plus notary credentials could pass preflight and cut a release.
+`release_live_env` now drops every `VBX_*` variable, and the test asserts it did, on a polluted
+environment and on the one actually passed.
+
 ## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
 
 `IssueFilter.open` keeps every status except closed and tombstone
