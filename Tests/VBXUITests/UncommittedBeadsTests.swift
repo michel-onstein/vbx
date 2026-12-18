@@ -216,7 +216,7 @@ struct UncommittedBeadsTests {
         }
         try #require(!rows.isEmpty)
 
-        func fingerprint(marking marked: Set<Bead.ID>) -> [BeadTable.RowFingerprint] {
+        func fingerprint(marking marked: Set<Bead.ID>) -> Int {
             let table = BeadTable(
                 rows: Array(rows), specs: IssueListView.specs,
                 selection: .constant([]), sort: .constant(.default),

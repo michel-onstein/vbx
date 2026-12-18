@@ -121,17 +121,14 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 // resolveCommit turns a revision into a commit hash, failing as git log
 // does on one it cannot resolve.
 func (r *repo) resolveCommit(rev string) (plumbing.Hash, error) {
-	h, err := r.git.ResolveRevision(plumbing.Revision(rev))
+	h, err := ResolveCommit(r.git, rev)
 	if err != nil {
 		if rev == "HEAD" {
 			return plumbing.ZeroHash, fatal("your current branch does not have any commits yet")
 		}
 		return plumbing.ZeroHash, fatal("bad revision '%s'", rev)
 	}
-	if _, err := r.git.CommitObject(*h); err != nil {
-		return plumbing.ZeroHash, fatal("bad revision '%s'", rev)
-	}
-	return *h, nil
+	return h, nil
 }
 
 func (r *repo) log(ctx context.Context, args []string, stdout io.Writer) error {
@@ -150,18 +147,16 @@ func (r *repo) log(ctx context.Context, args []string, stdout io.Writer) error {
 		if err != nil {
 			return false, err
 		}
-		if req.paths != nil && !req.follow && len(c.ParentHashes) > 1 {
-			// A merge under a pathspec is shown unless, on those paths, it
-			// is the same as one of its parents (TREESAME) — and then
-			// without a diff, as for any merge.
-			same, err := r.treesameToAParent(c, req.paths)
+		if !req.follow {
+			hidden, err := r.hiddenByPaths(c, req.paths)
 			if err != nil {
 				return false, err
 			}
-			if same {
+			if hidden {
 				return true, nil
 			}
-		} else if req.paths != nil && len(pairs) == 0 {
+		}
+		if req.paths != nil && (req.follow || len(c.ParentHashes) <= 1) && len(pairs) == 0 {
 			// Limited to paths it does not touch: not shown at all.
 			return true, nil
 		}
@@ -186,6 +181,17 @@ func (r *repo) log(ctx context.Context, args []string, stdout io.Writer) error {
 		return req.limit < 0 || shown < req.limit, nil
 	})
 	return err
+}
+
+// hiddenByPaths reports whether a commit prints nothing under a pathspec:
+// a merge that, on those paths, is the same as one of its parents
+// (TREESAME). It is the one rule log --no-walk and show share; a nil
+// pathspec hides nothing, and a non-merge is never hidden here.
+func (r *repo) hiddenByPaths(c *object.Commit, ps *pathspec) (bool, error) {
+	if ps == nil || len(c.ParentHashes) < 2 {
+		return false, nil
+	}
+	return r.treesameToAParent(c, ps)
 }
 
 // treesameToAParent reports whether a commit's tree, limited to ps, equals

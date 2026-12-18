@@ -15,6 +15,55 @@ one pair. **Fix:** the search starts only for a single creation pair. **Regressi
 
 ---
 
+## 2026-12-18 — a window's scene value froze at its first workspace (vbx-500)
+
+**Symptom:** the workspace `WindowGroup` is keyed on a path, written once after launch
+discovery. Switching a window from `/a` to `/b` with Open…, Choose Workspace… or a `vbx://`
+link left it keyed `/a`: relaunch restored `/a`, Recent ▸ a raised the window showing `/b`,
+and Recent ▸ b opened a second store on `/b`. Separately, File ▸ New Window opened by id
+alone, so its nil value was the launch window's and it reopened the most recent workspace
+instead of presenting the open panel its comment promised. **Fix:** `open(path:)` publishes
+`openedPath`, standardised as Recent Workspaces records it, and the window writes it into
+its scene value on every change; New Window passes a unique token that
+`WorkspaceWindowScene.launch(for:)` maps to presenting the panel. **Regression test:**
+`WorkspaceWindowSceneTests` (switch, recents match, failed open, launch action per value).
+SwiftUI's raise and restore are not observable headless; the tests assert the value fed to them.
+
+---
+
+## 2026-12-18 — objgit's show printed a TREESAME merge under a pathspec (vbx-jidq)
+
+**Symptom:** `show --numstat --format= <merge> -- . ':(exclude,glob)vendor/**'` printed the
+first-parent diff where git prints nothing, for a merge that matches its second parent on the
+pathspec. **Cause:** the TREESAME rule lived only in `log`; `showDiff` never asked it. Latent: no
+caller reached it. **Fix:** `hiddenByPaths` is the one rule, used by `log --no-walk` and `show`.
+**Regression test:** `TestShowOfAMergeTreesameUnderAPathspecMatchesGit`.
+
+---
+
+## 2026-12-18 — a branch named like a hash resolved to a commit (vbx-rw5p)
+
+**Symptom:** a branch or tag named `42`, `2025` or `beef` resolved to whichever commit's hash
+began that way; an ambiguous short SHA resolved silently; `rev-parse <annotated-tag>` printed the
+commit. **Cause:** go-git's `ResolveRevision` tries a hash prefix before a ref, has no
+four-character minimum and takes the first match. **Fix:** `objgit.ResolveCommit` /
+`ResolveObject` follow git's order. **Regression tests:** `TestARefIsResolvedBeforeAHashPrefix`,
+`TestANumericBranchNameIsABranch`, `TestAShortPrefixIsRefused`, `TestAnAmbiguousPrefixIsRefused`,
+`TestAnAnnotatedTagIsTheTagObject` (each against real git) and
+`TestSnapshotResolvesARefBeforeAHashPrefix`.
+
+---
+
+## 2026-12-18 — a hidden-column marker kept a stale run (vbx-7oq)
+
+**Symptom:** hide "Blocks", then the adjacent "Blocked by": a double-click on the rule
+restored one column, not both. **Cause:** `refresh()` compared marker x positions and count
+only; the rule does not move when its run grows, so the titles stayed stale. **Fix:** markers
+are compared whole and carry column identifiers. **Test:** `HiddenColumnMarkerTests`,
+"Hiding a column next to a hidden one changes what the marker restores".
+
+---
+
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 
 **Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach

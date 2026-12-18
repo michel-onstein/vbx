@@ -11,6 +11,53 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 creation pair, as git's `diff_might_be_rename` does. Test:
 `TestFollowDoesNotSearchWhenADirectoryBecomesTheFile`. Bug log entry added.
 
+## 2026-12-18 — a window's scene value follows its workspace (vbx-500)
+
+`ProjectStore.openedPath` is set by every successful `open(path:)`, and `WorkspaceWindow`
+writes it into its scene value, so relaunch and Recent Workspaces see the workspace the
+window actually shows. File ▸ New Window now opens a window that presents the open panel,
+as its comment said, through a per-call token (`WorkspaceWindowScene`). Test:
+`WorkspaceWindowSceneTests`.
+
+---
+
+## 2026-12-18 — BeadTable stops churning on every update (vbx-amp5)
+
+`updateNSView` sanitises the layout once and passes it down; the header menu and the sort
+indicator are rebuilt only when their inputs change; the row fingerprint is one hash; and
+column widths are written to the layout once when the drag ends (`commitPendingWidths`) rather
+than per resize notification. Tests: `UpdateChurnTests`.
+
+## 2026-12-18 — objgit show and log share one TREESAME rule (vbx-jidq)
+
+`repo.hiddenByPaths` decides when a merge prints nothing under a pathspec; `log` and `showDiff`
+both call it, so `show` no longer prints a first-parent diff git would suppress. Differential
+test `TestShowOfAMergeTreesameUnderAPathspecMatchesGit` runs the merge shape against real git.
+
+---
+
+## 2026-12-18 — revisions resolve by git's rules (vbx-rw5p)
+
+`objgit.ResolveCommit` / `ResolveObject` replace go-git's `ResolveRevision` in objgit's
+`log`, `rev-parse` and `cat-file`, and in the engine's time-travel `resolve`. A full hash is a
+hash; a name that is a ref is the ref, before any abbreviated hash; an abbreviated hash needs
+four characters and exactly one match; an annotated tag is the tag object for `rev-parse` and
+peeled to its commit everywhere a commit is wanted. `~`/`^` suffixes still go to go-git, on the
+resolved full hash; `:` and `@{` forms are refused. User-supplied revisions reach this code
+through the app's time-travel field, `--as-of` and `--diff-since`; the correlator only ever passes
+`HEAD`. Tests: `Engine/bridge/objgit/revision_test.go` (differential against git) and
+`TestSnapshotResolvesARefBeforeAHashPrefix`.
+
+---
+
+## 2026-12-18 — hidden-column markers keyed by identifier, table handed over (vbx-7oq)
+
+`HiddenColumnMarkerView.refresh()` now compares markers whole (position and run), so hiding
+the column beside an already hidden one updates what the double-click restores. Runs are
+keyed by column identifier, not header title, and `BeadTable` hands its table to the markers
+through a `TableReference` instead of the markers searching the window. Regression test:
+`Hiding a column next to a hidden one changes what the marker restores`.
+
 ## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
 
 `Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is

@@ -73,18 +73,31 @@ struct WorkspaceWindow: View {
             // the wrong window would be worse than one that is disabled.
             .focusedSceneValue(\.projectStore, store)
             .task {
-                if let path {
+                switch WorkspaceWindowScene.launch(for: path) {
+                case .restore(let path):
                     // Not `open(path:)`: a restored window's workspace is not
                     // something the user chose this launch, so one that has
                     // since moved lands in the neutral empty state instead of
                     // reporting an error nobody asked for.
                     await store.openRestoredWorkspace(path: path)
-                } else {
+                case .discover:
                     await store.openInitialWorkspace()
-                    // Record what the window landed on, so reopening it later
-                    // returns to the same workspace.
-                    path = store.info.map { workspaceRoot(of: $0.source) } ?? nil
+                case .choose:
+                    // File ▸ New Window: a window with no workspace yet. A
+                    // cancelled panel leaves it in the empty state, whose
+                    // Choose Workspace… button offers the panel again.
+                    store.presentOpenPanel()
                 }
+            }
+            // Every route that switches this window's workspace — the open
+            // panel, Choose Workspace…, a `vbx://` link, discovery above —
+            // ends in `open(path:)`, which sets `openedPath`. Writing it back
+            // here, rather than at each route, is what keeps the scene value
+            // honest: relaunch restores what the window last showed, and
+            // Recent Workspaces raises this window for its workspace instead
+            // of opening a second store on it (vbx-500).
+            .onChange(of: store.openedPath) { _, opened in
+                path = WorkspaceWindowScene.value(current: path, opened: opened)
             }
             // vbx://open?workspace=...&bead=... — the same shape the inspector's
             // inline bead links use, so one handler serves links from inside and
@@ -232,8 +245,13 @@ struct VBXCommands: Commands {
         CommandGroup(replacing: .newItem) {
             // A window with no workspace yet; it opens the panel itself.
             //
-            // By **id**, not by value. This was `openWindow(value: String?.none)`
-            // and did nothing at all: `openWindow(value:)` is generic over any
+            // By id *and* a New Window token (``WorkspaceWindowScene``). By id
+            // alone the window's value is nil, which is the launch window's
+            // value, so New Window ran launch discovery and reopened the most
+            // recent workspace instead of offering a choice (vbx-500).
+            //
+            // And the token is a `String`, never `String?`. This was
+            // `openWindow(value: String?.none)` and did nothing at all: `openWindow(value:)` is generic over any
             // `Codable & Hashable`, so `String?` compiles happily — and then
             // SwiftUI resolves the scene by the *type* of that value. The group
             // is declared `for: String.self`; nothing declares `String?`, so no
@@ -242,7 +260,9 @@ struct VBXCommands: Commands {
             //
             // The recents menu below never had the problem: it passes a plain
             // `String`, which is why one route worked and the other did not.
-            Button("New Window") { openWindow(id: VBXApp.workspaceWindowID) }
+            Button("New Window") {
+                openWindow(id: VBXApp.workspaceWindowID, value: WorkspaceWindowScene.newWindowValue())
+            }
                 .keyboardShortcut("n", modifiers: .command)
             Button("Open Workspace…") { store?.presentOpenPanel() }
                 .keyboardShortcut("o", modifiers: .command)

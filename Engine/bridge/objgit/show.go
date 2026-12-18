@@ -112,6 +112,13 @@ func (r *repo) showCommit(rev string) (*object.Commit, error) {
 // against the first parent, because git shows every stat format that way
 // even in a combined diff.
 func (r *repo) showDiff(ctx context.Context, w *bytes.Buffer, c *object.Commit, diffFormat string, ps *pathspec) error {
+	hidden, err := r.hiddenByPaths(c, ps)
+	if err != nil {
+		return err
+	}
+	if hidden {
+		return nil
+	}
 	if len(c.ParentHashes) > 1 && diffFormat == "name-status" {
 		return r.combinedNameStatus(w, c, ps)
 	}

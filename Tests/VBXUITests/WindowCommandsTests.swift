@@ -48,12 +48,30 @@ struct WindowCommandsTests {
             "an optional is being passed where SwiftUI resolves a scene by type")
     }
 
-    @Test("A window with no workspace is opened by id")
+    @Test("New Window is opened by id with a New Window token")
     func newWindowOpensByID() throws {
         let code = try Self.code()
-        // The only way to present a value-based group with no value.
-        #expect(code.contains("openWindow(id: VBXApp.workspaceWindowID)"))
+        // By id alone the window's value is nil — the launch window's — and
+        // it ran discovery, reopening the most recent workspace instead of
+        // presenting the open panel (vbx-500). The token is what
+        // `WorkspaceWindowScene.launch(for:)` maps to `.choose`; that half is
+        // asserted in `WorkspaceWindowSceneTests`.
+        #expect(
+            code.contains(
+                "openWindow(id: VBXApp.workspaceWindowID, value: WorkspaceWindowScene.newWindowValue())"))
+        #expect(!code.contains("openWindow(id: VBXApp.workspaceWindowID)"))
         #expect(code.contains("static let workspaceWindowID"))
+    }
+
+    @Test("A window writes the store's opened path back to its scene value")
+    func windowFollowsItsWorkspace() throws {
+        // Written once after discovery, the value froze at the first
+        // workspace: relaunch restored it, and Recent Workspaces raised this
+        // window for a workspace it no longer showed (vbx-500).
+        let code = try Self.code()
+        #expect(code.contains(".onChange(of: store.openedPath)"))
+        #expect(code.contains("WorkspaceWindowScene.value(current: path, opened: opened)"))
+        #expect(code.contains("WorkspaceWindowScene.launch(for: path)"))
     }
 
     @Test("The group carries the identifier the command opens")
