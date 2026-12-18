@@ -134,4 +134,40 @@ struct ImmutableClosedBeadsTests {
             BeadTable.Coordinator.tooltip(
                 editRefusal: nil, columnEdits: true, uncommittedReason: nil) == "")
     }
+
+    @Test("A refused edit is a banner over the list, not the 'Could not open workspace' pane (vbx-ajn)")
+    func refusedEditKeepsTheList() async throws {
+        let (store, directory) = try await Fixture.writableStore()
+        defer {
+            store.stopWatching()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let closed = try #require(store.issues.first(where: { $0.status.isImmutable })?.id)
+
+        let before = try Snapshot.render(
+            ContentView().environmentObject(store),
+            name: "content-before-refused-edit",
+            size: CGSize(width: 1100, height: 600))
+
+        #expect(await store.setTitle("renamed", for: closed) == false)
+
+        #expect(store.operationError != nil, "the refusal was not reported")
+        #expect(store.loadError == nil, "an edit refusal must not read as a failed open")
+        #expect(store.isLoaded)
+        #expect(!store.visibleIssues.isEmpty)
+
+        // The banner is drawn at the top; the pane below it is still the list,
+        // so its ink stays what it was rather than collapsing to an empty state.
+        let after = try Snapshot.render(
+            ContentView().environmentObject(store),
+            name: "content-after-refused-edit",
+            size: CGSize(width: 1100, height: 600))
+        let region = CGRect(x: 300, y: 120, width: 500, height: 380)
+        #expect(
+            abs(after.inkCoverage(in: region) - before.inkCoverage(in: region)) < 0.05,
+            "the list was replaced by something else")
+
+        store.dismissOperationError()
+        #expect(store.operationError == nil)
+    }
 }

@@ -1,0 +1,2284 @@
+import AppKit
+import UniformTypeIdentifiers
+import VBXCore
+import VBXEngine
+import Combine
+import SwiftUI
+
+/// The view surfaces in the sidebar.
+public enum ViewSurface: String, CaseIterable, Identifiable, Sendable {
+    case list, board, graph, tree, insights, plan, labels, flow, attention, history, alerts, sprint
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .list: "List"
+        case .board: "Board"
+        case .graph: "Graph"
+        case .tree: "Tree"
+        case .insights: "Insights"
+        case .plan: "Plan"
+        case .labels: "Labels"
+        case .flow: "Flow"
+        case .attention: "Attention"
+        case .history: "History"
+        case .alerts: "Alerts"
+        case .sprint: "Sprint"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .list: "list.bullet"
+        case .board: "rectangle.split.3x1"
+        case .graph: "point.3.connected.trianglepath.dotted"
+        case .tree: "list.bullet.indent"
+        case .insights: "chart.bar.xaxis"
+        case .plan: "flowchart"
+        case .labels: "tag"
+        case .flow: "square.grid.3x3"
+        case .attention: "exclamationmark.bubble"
+        case .history: "clock.arrow.circlepath"
+        case .alerts: "bell.badge"
+        case .sprint: "chart.line.downtrend.xyaxis"
+        }
+    }
+
+    /// Command-key equivalent. bv's own single-letter binding is applied
+    /// separately by the terminal-keys layer.
+    public var keyEquivalent: KeyEquivalent {
+        switch self {
+        case .list: "1"
+        case .board: "2"
+        case .graph: "3"
+        case .tree: "4"
+        case .insights: "5"
+        case .plan: "6"
+        case .labels: "7"
+        case .flow: "8"
+        case .attention: "9"
+        case .history: "0"
+        case .alerts: "-"
+        case .sprint: "="
+        }
+    }
+
+    /// Whether the toolbar's Sort menu belongs on this surface.
+    ///
+    /// Named for one control because it now gates one. It gated the Filter
+    /// picker too until that was removed: the sidebar's Filters section shows
+    /// all four filters with counts, and the View menu carries them as
+    /// commands, so the toolbar copy was the third way to set one value.
+    ///
+    /// The control writes to ``ProjectStore/query``, which is read in exactly
+    /// one place — `visibleIssues`. A surface that renders an engine payload of
+    /// its own never consults it, so the control sits there answering nothing:
+    /// changing it produces no visible effect at all. It is hidden rather than
+    /// disabled, because a disabled control still claims the view has an
+    /// ordering that happens to be unavailable, and these views have no bead
+    /// ordering to begin with.
+    ///
+    /// This is a question about the toolbar, not a claim about the data: it is
+    /// deliberately not derived from whether the view reads `visibleIssues`, so
+    /// a surface can be left showing the control while what it should do is
+    /// still being decided.
+    ///
+    /// ``history`` was the one such case, and the answer was to drop them. It
+    /// reads `store.history` and consults neither `query` nor `visibleIssues`,
+    /// so both controls were as inert there as on the seven below. Giving it a
+    /// filter and sort meaning something in its own terms — narrowing the
+    /// commit walk, ordering the correlated beads — would be a feature nobody
+    /// has asked for, and inventing one to justify a control already on screen
+    /// is the wrong way round. If a real need appears it arrives as its own
+    /// request, with its own idea of what filtering a history means.
+    public var showsSort: Bool {
+        switch self {
+        case .list, .board, .graph, .tree: true
+        case .insights, .plan, .labels, .flow, .attention, .alerts, .sprint, .history: false
+        }
+    }
+
+    /// bv's single-key shortcut for this surface.
+    public var terminalKey: Character {
+        switch self {
+        case .list: "l"
+        case .board: "b"
+        case .graph: "g"
+        case .tree: "E"
+        case .insights: "i"
+        case .plan: "p"
+        case .labels: "]"
+        case .flow: "F"
+        case .attention: "A"
+        case .history: "t"
+        case .alerts: "!"
+        case .sprint: "S"
+        }
+    }
+}
+
+/// Observable application state for one workspace.
+@MainActor
+public final class ProjectStore: ObservableObject {
+    @Published public private(set) var issues: [Issue] = []
+    @Published public private(set) var metrics: GraphMetrics = .empty
+    @Published public private(set) var actionable: Set<String> = []
+    /// Beads a `defer_until` still in the future withholds from Ready.
+    ///
+    /// The engine's answer, read at its pinned clock in the same call as
+    /// ``actionable`` — so a bead's deferral is shown exactly when the engine
+    /// is the reason it is not ready, and never from a date compared against
+    /// this Mac's clock.
+    @Published public private(set) var deferred: Set<String> = []
+    @Published public private(set) var plan: ExecutionPlan = .empty
+    @Published public private(set) var edges: [GraphEdge] = []
+    @Published public private(set) var labelAnalysis: LabelAnalysis = .empty
+    @Published public private(set) var labelFlow: LabelFlow = .empty
+    @Published public private(set) var labelAttention: LabelAttention = .empty
+    @Published public private(set) var triage: Triage = .empty
+    /// The triage feedback summary the panel shows: the block triage was
+    /// scored with, or — when triage omits it, as bv does with no verdict on
+    /// file — the engine's `triage_feedback`, which still names how many
+    /// verdicts the weights wait for. Nil only until the first triage loads.
+    @Published public private(set) var triageFeedbackState: TriageFeedback?
+    /// Verdicts given from this window, by bead, so a row shows which one it
+    /// got. Cleared by a reset and by opening another workspace; the counts
+    /// themselves always come from the engine.
+    @Published public private(set) var triageVerdicts: [String: TriageVerdict] = [:]
+    /// Why the last feedback write failed — say, a workspace this process may
+    /// read but not write. Cleared by the next one that succeeds.
+    @Published public private(set) var triageFeedbackError: String?
+    @Published public private(set) var info: WorkspaceInfo?
+    @Published public private(set) var loadError: String?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var phase2InFlight = false
+
+    @Published public var surface: ViewSurface = .list {
+        didSet {
+            guard surface != oldValue else { return }
+            recordNavigation()
+        }
+    }
+    @Published public var query = IssueQuery()
+
+    // MARK: Navigation history
+    //
+    // Where the user has been, so back and forward can return. See
+    // ``NavigationEntry`` for what counts as a position and why plain row
+    // selection does not push one.
+
+    /// Visited positions, oldest first, capped at ``navigationHistoryLimit``.
+    @Published public internal(set) var navigationHistory: [NavigationEntry] = []
+
+    /// Index into ``navigationHistory`` of where the user is now.
+    ///
+    /// A cursor rather than a stack pointer: going back moves it down and
+    /// leaves the entries above intact, which is the only reason forward has
+    /// anywhere to go.
+    @Published public internal(set) var navigationCursor: Int = -1
+
+    /// True while an entry is being restored.
+    ///
+    /// Restoring writes `surface` and `selection`, which are the very things
+    /// that record history — without this, going back would record the arrival
+    /// as a fresh navigation and forward would be truncated away instantly.
+    var isRestoringNavigation = false
+
+    /// True while ``select(id:)`` is deliberately jumping to a bead.
+    ///
+    /// A jump always records a position of its own and never coalesces: two
+    /// bead links followed in quick succession are two deliberate moves, not
+    /// one run of browsing.
+    var isJumpingToBead = false
+
+    /// When the last selection-driven position was recorded.
+    ///
+    /// Only used to decide whether a selection continues the previous run —
+    /// see ``noteFocusChanged()``.
+    var lastSelectionRecordedAt: Date?
+
+    /// The clock the coalescing window is measured against.
+    ///
+    /// Injected so tests can drive a run of selections deterministically
+    /// instead of racing a real interval.
+    var navigationClock: () -> Date = Date.init
+
+    /// Workspaces opened recently, for the File menu. Written by
+    /// ``open(path:)`` once a load has actually succeeded.
+    ///
+    /// Defaults to the shared list because the menu is app-wide: every window
+    /// contributes to one history. Tests substitute their own so they never
+    /// write into real preferences.
+    @Published public var recents = RecentWorkspaces.shared
+
+    /// The only thing that writes bead data. See ``BeadWriter`` for why it
+    /// goes through `br` rather than touching the JSONL.
+    @Published public var writer = BeadWriter()
+
+    /// Every selected bead. Bound directly to the list's `Table`.
+    ///
+    /// A set rather than a single id, because the table supports shift- and
+    /// command-click. Most of the app still means *one* bead, and reaches for
+    /// ``focusedID`` or ``select(id:)`` instead.
+    @Published public var selection: Set<Issue.ID> = [] {
+        didSet { updateFocus(from: oldValue) }
+    }
+
+    /// The one bead the inspector shows and `j`/`k` move between.
+    ///
+    /// Distinct from the selection because a `Set` has no order: with three
+    /// beads selected, "the first" is whichever the hash happens to yield, and
+    /// the inspector would appear to jump around. This follows the bead most
+    /// recently added instead, which is the one just clicked.
+    @Published public private(set) var focusedID: Issue.ID?
+    @Published public var terminalKeysEnabled = true
+    @Published public var skipPhase2 = false
+    @Published public private(set) var isWatching = false
+    @Published public private(set) var lastReloadAt: Date?
+    @Published public private(set) var lastExportPath: String?
+    /// Why the last report export failed, shown in the export sheet rather
+    /// than as a load error: the workspace itself is fine.
+    @Published public private(set) var reportError: String?
+
+    // MARK: Unavailable reports
+
+    /// Why each report the engine could not build is missing, keyed by report.
+    ///
+    /// **An unavailable report is shown as unavailable, never as an empty
+    /// one.** The report's own property holds its empty value meanwhile, so
+    /// nothing has to unwrap it, but a view showing it asks
+    /// ``unavailableReason(_:)`` first. See ``EngineReport``.
+    @Published public internal(set) var unavailable: [EngineReport: String] = [:]
+
+    /// Why `report` is unavailable, or nil when its last read succeeded.
+    public func unavailableReason(_ report: EngineReport) -> String? {
+        unavailable[report]
+    }
+
+    /// Failures to answer in place of the engine, by report: the seam a test
+    /// injects an engine failure through. Consulted by ``fetch(_:_:)``, so a
+    /// test proves the call site goes through it rather than past it.
+    var injectedFailures: [EngineReport: any Error] = [:]
+
+    /// Swallows an injected failure the way every call site did before
+    /// vbx-twy — an empty report and nothing on record — so a snapshot can
+    /// draw the panel as it looked then, beside the panel as it looks now.
+    /// A view's `.task` re-reads during a render, which is why the old look
+    /// cannot be had by clearing the reason alone.
+    var swallowsInjectedFailures = false
+
+    /// The one way the store reads a report it displays.
+    ///
+    /// Publishes the outcome under `report` — the failure on a throw, nothing
+    /// on success — and returns the value, or nil when there is none. A caller
+    /// falls back to the report's empty value, which is safe only because the
+    /// failure is now on record for the view to show instead of it.
+    func fetch<Value>(
+        _ report: EngineReport, _ call: () async throws -> Value
+    ) async -> Value? {
+        do {
+            if let failure = injectedFailures[report] {
+                if swallowsInjectedFailures { return nil }
+                throw failure
+            }
+            let value = try await call()
+            unavailable[report] = nil
+            return value
+        } catch {
+            unavailable[report] = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Reads `report` again, through whichever load produces it — the Try
+    /// Again of its unavailable state.
+    public func retry(_ report: EngineReport) async {
+        switch report {
+        case .orphans, .hotspots, .correlationFeedback:
+            await loadHistory(refresh: true)
+        case .labelHealth, .labelFlow, .labelAttention, .repos, .triage, .triageFeedback:
+            await reload(force: true)
+        case .alerts, .baseline:
+            await refreshAlerts()
+        case .searchPresets:
+            await loadSearchPresets()
+        case .search:
+            await runEngineSearch()
+        case .sprints:
+            await loadSprints()
+        case .capacity:
+            await loadCapacity()
+        case .recipes:
+            await loadRecipes()
+        case .revisions:
+            await loadRevisions()
+        case .causality, .fileLookup, .patch, .unblocks, .cloudflareInstructions:
+            // Read for one bead, path or commit, so the view that asked
+            // repeats its own question.
+            break
+        }
+    }
+
+    // MARK: Correlation
+    //
+    // History is loaded on demand rather than with the workspace: walking the
+    // object store is the most expensive thing the engine does, and most
+    // sessions never open the History view at all.
+    @Published public private(set) var history: HistoryReport = .empty
+    @Published public private(set) var orphans: OrphanReport = .empty
+    @Published public private(set) var hotspots: FileHotspots = .empty
+    @Published public private(set) var feedback: CorrelationFeedbackReport = .empty
+    @Published public private(set) var historyLoaded = false
+
+    /// Whether this store walks git of its own accord.
+    ///
+    /// True in the app: the report is wanted before anything asks for it. The
+    /// test suite turns it off for the stores whose subject is something else,
+    /// the same bargain ``skipPhase2`` strikes — dozens of stores opening at
+    /// once, each starting a git walk, is contention the harness pays for and
+    /// learns nothing from. The History view's own `loadHistory()` is not gated
+    /// by this, so a view that asks still gets an answer.
+    @Published public var loadsHistoryEagerly = true
+
+    /// The walk in flight, so opening another workspace can cancel it.
+    private var historyTask: Task<Void, Never>?
+
+    /// Bumped by every open. A walk carries the generation it started under and
+    /// publishes nothing if that is no longer the current one.
+    private var historyGeneration = 0
+    @Published public private(set) var historyLoading = false
+    /// Why history is unavailable — most often "not a git repository".
+    @Published public private(set) var historyError: String?
+
+    // MARK: Time travel
+    //
+    // Time travel is an overlay rather than a mode switch: the workspace's own
+    // analysis stays on the current bead set, and the chosen revision supplies
+    // a comparison. Swapping the loaded set wholesale would leave every metric
+    // describing a graph that is no longer on screen.
+    @Published public private(set) var revisions: RevisionList = .empty
+    @Published public private(set) var timeTravel: TimeTravelDiff = .empty
+    /// The historical bead set, for showing a bead as it was.
+    @Published public private(set) var pastIssues: [String: Issue] = [:]
+    @Published public private(set) var timeTravelLoading = false
+
+    // MARK: Static site export
+    @Published public private(set) var siteBundle: SiteBundle = .empty
+    @Published public private(set) var sitePreview: SitePreview = .empty
+    @Published public private(set) var siteDeployment: SiteDeployment = .empty
+    @Published public private(set) var siteBusy = false
+    @Published public private(set) var siteError: String?
+
+    // MARK: Repositories
+    @Published public private(set) var repos: RepoList = .empty
+    /// Repositories the list is narrowed to. Empty means all of them.
+    @Published public var repoFilter: Set<String> = []
+
+    // MARK: Search
+    //
+    // The scope bar's mode. `.text` is the default because it is what the
+    // fuzzy search in `IssueQuery` already approximates; hybrid is a
+    // deliberate choice, because it reorders by things other than the words
+    // you typed.
+    @Published public var searchMode: SearchMode = .text
+    @Published public var searchPreset: String = "default"
+    @Published public var searchWeights: SearchWeights?
+    /// bv's `--search-min-score` for hybrid search: hits whose raw text
+    /// similarity is below it are dropped before re-ranking. Nil — the
+    /// default — is no threshold, which is what search did before it existed.
+    /// Per window, like the mode and the preset beside it in the scope bar.
+    @Published public var searchMinScore: Double?
+    @Published public private(set) var searchPresets: SearchPresetList = .empty
+    @Published public private(set) var searchResults: SearchResults = .empty
+    @Published public private(set) var searchInFlight = false
+
+    // MARK: Sprints
+    @Published public private(set) var sprints: SprintList = .empty
+    @Published public private(set) var burndown: Burndown = .empty
+    @Published public private(set) var capacity: Capacity = .empty
+    @Published public private(set) var sprintError: String?
+    /// Which sprint the dashboard is showing. Empty means the active one.
+    @Published public var selectedSprintID: String = ""
+    @Published public var capacityAgents: Int = 1
+
+    // MARK: Recipes
+    @Published public private(set) var recipes: RecipeList = .empty
+    /// The recipe currently applied, if any.
+    @Published public private(set) var activeRecipe: Recipe?
+    /// The ids that recipe selected, in its order. Nil when none is applied.
+    @Published public private(set) var recipeIDs: [String]?
+    @Published public private(set) var recipeTruncated = false
+
+    // MARK: Alerts
+    @Published public private(set) var alerts: AlertReport = .empty
+    @Published public private(set) var baseline: BaselineInfo = .empty
+    @Published public var alertSeverityFilter: AlertSeverity?
+    @Published public var alertTypeFilter: String?
+    @Published public var alertLabelFilter: String?
+    /// Deliver critical alerts as notifications while watching.
+    @Published public var notifyOnCriticalAlerts = false
+
+    private let engine = BeadsEngine()
+    private let watcher = FileWatchService()
+
+    /// Watches `.git` so a commit made outside vbx is noticed.
+    ///
+    /// The bead file does not change when someone commits — `HEAD` moves and
+    /// every dirty bead becomes clean while the export sits untouched. The
+    /// existing watch would never fire, and the list would keep marking rows
+    /// that are now committed.
+    private let gitWatcher = FileWatchService()
+
+    /// Whether the repository watch is running.
+    ///
+    /// Exposed because the interesting case is it being *off*: a workspace in
+    /// no repository must not leave the previous workspace's `.git` watch
+    /// running, and nothing observable from outside says so otherwise.
+    var isWatchingGit: Bool { gitWatcher.isWatching }
+    private let notifier = AlertNotifier()
+    private let spotlight = SpotlightIndexer()
+    private var triageNeedsRefresh = false
+    /// Unblocks lists already reported by the plan and triage, so the inspector
+    /// can show the count immediately instead of flashing 0 while an async
+    /// round-trip resolves.
+    private var unblocksCache: [String: [String]] = [:]
+
+    public init() {}
+
+    public var isLoaded: Bool { info != nil }
+
+    /// Issues after the active recipe or filter, search and sort.
+    ///
+    /// A recipe replaces the filter and the sort — that is what applying one
+    /// means — but the search box still narrows, because searching within a
+    /// recipe's results is the obvious thing to want and losing the recipe on
+    /// the first keystroke is not.
+    public var visibleIssues: [Issue] {
+        narrowToRepos(unfilteredVisibleIssues)
+    }
+
+    private var unfilteredVisibleIssues: [Issue] {
+        // Hybrid search replaces the ordering entirely: its whole point is to
+        // rank by things other than the words typed, so re-sorting afterwards
+        // would discard the ranking that was asked for.
+        if isUsingEngineSearch {
+            let byID = issuesByID
+            return searchResults.rankedIDs.compactMap { byID[$0] }
+        }
+        guard let recipeIDs else {
+            return query.apply(
+                to: issues, actionable: actionable, metrics: metrics, commits: commitCounts)
+        }
+        let byID = issuesByID
+        let selected = recipeIDs.compactMap { byID[$0] }
+        guard !query.searchText.isEmpty else { return selected }
+        return IssueQuery.rank(selected, query: query.searchText)
+    }
+
+    /// Narrows to the selected repositories, if any are selected.
+    ///
+    /// Applied last, on top of whatever chose the set — so a recipe, a search
+    /// and a repository selection compose instead of overriding each other.
+    private func narrowToRepos(_ candidates: [Issue]) -> [Issue] {
+        guard !repoFilter.isEmpty, repos.isWorkspace else { return candidates }
+        return candidates.filter { issue in
+            guard let repo = repos.repo(owning: issue.id) else { return false }
+            return repoFilter.contains(repo.name)
+        }
+    }
+
+    /// The repository a bead belongs to, in a multi-repository workspace.
+    public func repo(of id: Issue.ID) -> RepoInfo? {
+        repos.repo(owning: id)
+    }
+
+    /// True when this bead sits on a dependency that crosses repositories.
+    public func isCrossRepo(_ id: Issue.ID) -> Bool {
+        repos.crossRepoIDs.contains(id)
+    }
+
+    /// Toggles one repository in the filter.
+    public func toggleRepo(_ name: String) {
+        if repoFilter.contains(name) {
+            repoFilter.remove(name)
+        } else {
+            repoFilter.insert(name)
+        }
+    }
+
+    /// The bead the inspector shows: the focused one, not "the first
+    /// selected", which a `Set` cannot meaningfully offer.
+    public var selectedIssue: Issue? {
+        guard let focusedID else { return nil }
+        return issues.first { $0.id == focusedID }
+    }
+
+    /// Every selected bead, in on-screen order.
+    public var selectedIssues: [Issue] {
+        let byID = issuesByID
+        return orderedSelection().compactMap { byID[$0] }
+    }
+
+    public var issuesByID: [String: Issue] {
+        Dictionary(uniqueKeysWithValues: issues.map { ($0.id, $0) })
+    }
+
+    /// Bead titles keyed by id, for linkifying ids mentioned in prose.
+    ///
+    /// Deliberately tolerant of a duplicate id — a multi-repository workspace
+    /// can carry one — because a tooltip is not worth trapping over.
+    public var beadTitles: [String: String] {
+        Dictionary(issues.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    // MARK: - Automation entry points
+
+    /// Handles a `vbx://` URL, opening a workspace and selecting a bead.
+    ///
+    /// Returns whether anything was acted on, so a caller can fall back to the
+    /// system for a URL that was not ours.
+    @discardableResult
+    public func open(url: URL) async -> Bool {
+        guard let workspace = BeadURL.workspace(in: url) ?? BeadURL.bead(in: url).map({ _ in "" })
+        else { return false }
+
+        // A workspace switch has to finish before the bead can be selected —
+        // the bead may not exist until it does.
+        if !workspace.isEmpty, workspace != info?.source {
+            await open(path: workspace)
+        }
+        if let bead = BeadURL.bead(in: url) {
+            return select(id: bead)
+        }
+        return !workspace.isEmpty
+    }
+
+    /// Handles a Spotlight activation.
+    @discardableResult
+    public func openSpotlightItem(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let id = SpotlightIndexer.beadID(from: userInfo) else { return false }
+        return select(id: id)
+    }
+
+    /// Publishes the loaded beads to Spotlight.
+    public func updateSpotlightIndex() async {
+        guard let info else { return }
+        await spotlight.index(issues, workspace: info.source)
+    }
+
+    /// Selects `id` alone, if the workspace holds it. Returns whether it did.
+    ///
+    /// *Replaces* the selection rather than extending it. Every caller — an
+    /// inline bead link, a `vbx://` URL, a Spotlight hit, a drilldown from the
+    /// flow matrix, alerts or the sprint critical path — means "show me this
+    /// one", and adding to a selection the user built by hand would be a
+    /// surprising way to answer that.
+    ///
+    /// The membership guard is what keeps a stale reference — in prose, or in
+    /// a URL from outside the app — from clearing the current selection.
+    /// Open one label's beads in the list.
+    ///
+    /// Labels is one of the surfaces that no longer offers a filter control, so
+    /// it is worth being explicit that this is not that control: it narrows to
+    /// the label and clears the status filter to set up the view it is
+    /// navigating *to*. Hiding a picker on a surface does not make the query
+    /// read-only there.
+    ///
+    /// It lives here rather than in the button that calls it so the sequence
+    /// can be tested — a test that re-typed these three lines would agree with
+    /// itself no matter what the button did.
+    public func showLabelInList(_ label: String) {
+        query.labels = [label]
+        query.filter = .all
+        surface = .list
+    }
+
+    @discardableResult
+    public func select(id: String) -> Bool {
+        guard issues.contains(where: { $0.id == id }) else { return false }
+        // Jumping, not browsing: the position being left keeps the bead it was
+        // recorded with, and the arrival is pushed as a position of its own so
+        // back returns to where the jump started.
+        isJumpingToBead = true
+        selection = [id]
+        isJumpingToBead = false
+        recordNavigation()
+        // A jump ends any run of browsing: the next selection is a fresh move
+        // and records its own position rather than replacing this one.
+        lastSelectionRecordedAt = nil
+        return true
+    }
+
+    /// True when `id` is part of the selection.
+    public func isSelected(_ id: Issue.ID) -> Bool { selection.contains(id) }
+
+    /// The ids as a single line, in on-screen order, joined with `", "`.
+    ///
+    /// Pure, so the joining and the ordering can be tested without a
+    /// pasteboard.
+    public func idList(for ids: Set<Issue.ID>) -> String {
+        orderedSelection(ids).joined(separator: ", ")
+    }
+
+    /// Puts the ids on the general pasteboard.
+    ///
+    /// Returns what was written, or nil when there was nothing to write —
+    /// copying an empty string would silently replace whatever the user had
+    /// on the clipboard with nothing.
+    @discardableResult
+    public func copyIDs(_ ids: Set<Issue.ID>) -> String? {
+        let text = idList(for: ids)
+        guard !text.isEmpty else { return nil }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        return text
+    }
+
+    /// Keeps ``focusedID`` pointing at something sensible as the set changes.
+    private func updateFocus(from previous: Set<Issue.ID>) {
+        if let added = selection.subtracting(previous).first {
+            // Newly added wins: it is the row the user just clicked.
+            focusedID = added
+        } else if let current = focusedID, !selection.contains(current) {
+            // The focused bead was deselected. Anything still selected will
+            // do; nothing selected means nothing focused.
+            focusedID = selection.first
+        } else if selection.isEmpty {
+            focusedID = nil
+        }
+        noteFocusChanged()
+    }
+
+    /// The selected ids in the order they appear on screen.
+    ///
+    /// A `Set` is unordered, so anything user-visible built from the selection
+    /// — a copied list of ids, a count read aloud — has to impose an order or
+    /// it changes between identical actions.
+    public func orderedSelection(_ ids: Set<Issue.ID>? = nil) -> [Issue.ID] {
+        let wanted = ids ?? selection
+        guard !wanted.isEmpty else { return [] }
+        var ordered = visibleIssues.map(\.id).filter { wanted.contains($0) }
+        // Anything selected but not currently visible — the filter changed
+        // under it — still belongs in the list, sorted so the result is
+        // reproducible.
+        let missing = wanted.subtracting(ordered).sorted()
+        ordered.append(contentsOf: missing)
+        return ordered
+    }
+
+    // MARK: - Loading
+
+    /// Whether `path` would open, asked without loading it.
+    ///
+    /// Routed through ``OpenPanelGuard/engineProbe(_:)`` rather than calling
+    /// the engine again here, so launch discovery, the Open panel and the
+    /// loader all answer from one predicate. A probe that could not answer
+    /// counts as "no".
+    static func canOpen(_ path: String) -> Bool {
+        OpenPanelGuard.engineProbe(path).canOpen
+    }
+
+    /// Opens whichever workspace launch should land on, or none.
+    ///
+    /// Candidates, in order: a path argument, `VBX_WORKSPACE`, the most
+    /// recently opened workspaces, and finally the current directory.
+    ///
+    /// Each is *probed* rather than opened. Launched from the Dock or Finder a
+    /// GUI app's current directory is `/`, which holds no beads, so attempting
+    /// it set ``loadError`` and every launch opened onto "Could not open
+    /// workspace" before the user had asked for anything. `loadError` means
+    /// *you pointed at something and it did not work*; discovery pointing at
+    /// nothing is not that. When no candidate probes openable this opens
+    /// nothing and leaves `loadError` nil, and the "No workspace open" empty
+    /// state — with its Choose Workspace… button — appears on its own.
+    public func openInitialWorkspace() async {
+        await openInitialWorkspace(
+            arguments: Array(CommandLine.arguments.dropFirst()),
+            environment: ProcessInfo.processInfo.environment,
+            currentDirectory: FileManager.default.currentDirectoryPath,
+            probe: Self.canOpen)
+    }
+
+    /// - Parameter probe: injected so tests can drive discovery without a
+    ///   workspace on disk for every candidate.
+    func openInitialWorkspace(
+        arguments: [String],
+        environment: [String: String],
+        currentDirectory: String,
+        probe: (String) -> Bool
+    ) async {
+        // Flags are dropped: a Finder or Xcode launch adds its own, and none
+        // of them name a workspace.
+        let requested = [
+            arguments.first { !$0.hasPrefix("-") },
+            environment["VBX_WORKSPACE"],
+        ].compactMap { $0 }
+
+        // All the recents rather than only the newest: a list whose head has
+        // been deleted should still return the user to where they were, and
+        // `entries` has already dropped the paths that no longer exist.
+        let candidates = requested + recents.entries.map(\.path) + [currentDirectory]
+
+        if let openable = candidates.first(where: probe) {
+            await open(path: openable)
+            return
+        }
+
+        // Nothing opened — but a path the user named on the command line or in
+        // the environment is still something they pointed at, so it is worth an
+        // error rather than silence. Only when it exists: an argument that is
+        // not a path at all is launch noise, not a request.
+        if let named = requested.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+            await open(path: named)
+            return
+        }
+
+        loadError = nil
+    }
+
+    /// Opens the workspace a restored window was showing, or nothing.
+    ///
+    /// Same rule as discovery: the user did not choose this path *this* launch,
+    /// so a workspace that has since moved leaves the window in the neutral
+    /// empty state rather than reporting a failure nobody asked for.
+    public func openRestoredWorkspace(path: String) async {
+        await openRestoredWorkspace(path: path, probe: Self.canOpen)
+    }
+
+    func openRestoredWorkspace(path: String, probe: (String) -> Bool) async {
+        guard probe(path) else {
+            loadError = nil
+            return
+        }
+        await open(path: path)
+    }
+
+    public func presentOpenPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a project folder, a .beads directory, or a bead data file."
+        panel.prompt = "Open"
+        // Held for the panel's lifetime: `delegate` is unowned, and the guard
+        // is also the probe cache, so it must not be collected mid-browse.
+        let guardDelegate = OpenPanelGuard()
+        panel.delegate = guardDelegate
+        defer { panel.delegate = nil }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await open(path: url.path) }
+    }
+
+    public func open(path: String) async {
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+
+        // Captured before the swap: the resolved source is what identifies a
+        // workspace, so this is what says whether the filters below belong to
+        // the workspace being left or the one being opened.
+        let previousSource = info?.source
+        // Before anything else: a walk started for the previous workspace must
+        // not publish into this one, and cancelling is not enough on its own
+        // because it may already be past its last cancellation point.
+        historyGeneration &+= 1
+        historyTask?.cancel()
+
+        do {
+            // The app links a commit naming any of the workspace's br-minted
+            // ids, which bv's own patterns miss; bv needs --id-pattern for
+            // that, and the app has no command line (ADR-027, vbx-znj).
+            let info = try await engine.open(
+                path: path, skipPhase2: skipPhase2, idPatternsFromPrefix: true)
+            self.info = info
+            // Before refreshAll, so the first render of the new workspace is
+            // already unfiltered rather than briefly showing someone else's
+            // filters — or nothing at all.
+            if info.source != previousSource {
+                resetWorkspaceFilters()
+                // The report describes a repository, and this is a different
+                // one. Left in place it would be the previous workspace's
+                // commits shown against these beads — and for a workspace with
+                // no repository at all, where no walk runs to overwrite it, it
+                // would simply stay.
+                resetHistory()
+                // The same goes for time travel: the revisions are the
+                // previous repository's commits, and a comparison in progress
+                // describes its beads. Left in place, a workspace opened after
+                // a single repository offered that repository's commits
+                // (vbx-bcq). The scrubber reloads per source.
+                revisions = .empty
+                returnToNow()
+                // Every failure on record was a failure to read the
+                // workspace being left.
+                unavailable = [:]
+                // Verdicts name beads of the workspace being left.
+                triageVerdicts = [:]
+                triageFeedbackError = nil
+            }
+            try await refreshAll()
+            // Positions name beads, and the previous workspace's beads do not
+            // exist in this one.
+            resetNavigationHistory()
+            // Recorded only once the open has succeeded: a path that failed to
+            // load is not somewhere the user has been, and offering it again
+            // in the menu would just reproduce the error.
+            recents.record(path)
+            // A workspace with no repository does not offer History, and the
+            // user may have been on it when they opened this one. Left alone,
+            // `surface` would name a view nothing offers — hidden from every
+            // control and still rendered, which is a worse bug than the one
+            // hiding it fixes.
+            if !availableSurfaces.contains(surface) {
+                surface = .list
+            }
+            // Loaded here rather than from the sidebar section that shows
+            // them: that view renders before any workspace has, so its `.task`
+            // ran while `isLoaded` was still false, returned early, and never
+            // ran again. The recipes existed the whole time and the list was
+            // always empty.
+            await loadRecipes()
+            startWatching()
+            await refreshDirtyState()
+            // In the background: the report is wanted by more than the History
+            // view now, and waiting for git here would make every open wait for
+            // it.
+            startHistoryWalk(refresh: true)
+            if !skipPhase2 { await computePhase2() }
+        } catch {
+            stopWatching()
+            self.loadError = error.localizedDescription
+            self.info = nil
+            self.issues = []
+            self.metrics = .empty
+            self.actionable = []
+            self.deferred = []
+            self.plan = .empty
+            self.edges = []
+        }
+    }
+
+    /// Re-reads the source. When the engine reports the data hash unchanged,
+    /// nothing is republished — this is what makes watching cheap enough to
+    /// leave on.
+    @discardableResult
+    public func reload(force: Bool = false) async -> Bool {
+        guard isLoaded else { return false }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let fresh = try await engine.reload()
+            info = fresh
+            // Before the hash gate: a workspace can gain or lose a member
+            // without its bead set changing, and the watch has to follow the
+            // membership either way or the new member is never heard from.
+            if isWatching, watcher.paths != fresh.watchDirectories {
+                startBeadWatch()
+            }
+            // Likewise the repositories: a new member brings its own `.git`.
+            if isWatching, gitWatcher.paths != gitWatchDirectories {
+                startGitWatch()
+            }
+            guard fresh.changed || force else { return false }
+
+            try await refreshAll()
+            // Recipes live in the workspace, so one can be added or removed by
+            // an edit on disk — the same reason the beads themselves are
+            // re-read here.
+            await loadRecipes()
+            if !skipPhase2 { await computePhase2() }
+            // Every correlation attribution was computed against the old bead
+            // set, so the report is stale. It is marked unloaded rather than
+            // re-walked here: the walk is expensive and only matters if the
+            // History view is actually open.
+            historyLoaded = false
+            lastReloadAt = Date()
+            // Every write reloads, so this is where an edit made in vbx becomes
+            // visible as uncommitted — and where an external `br` run does too.
+            await refreshDirtyState()
+            return true
+        } catch {
+            loadError = error.localizedDescription
+            return false
+        }
+    }
+
+    // MARK: - Watching
+
+    /// Starts live reload for the currently open workspace.
+    ///
+    /// Aimed at whatever is open *now*, every time. It used to return early
+    /// while a watch was already running, which is right for the workspace it
+    /// was started on and wrong for the next one: opening a second workspace
+    /// left the stream on the first, so nothing written to the open one ever
+    /// arrived. Everything else looked correct — loaded, listed, and reporting
+    /// that it was watching — which is why it read as "vbx does not pick up
+    /// external changes" rather than as anything to do with switching
+    /// workspaces. Opening the demo and then a real workspace is enough to
+    /// reach it. See vbx-d9p.
+    ///
+    /// Restarting is cheap, and `FileWatchService.start` stops its own stream
+    /// first, so this is safe to call again for the same source.
+    public func startWatching() {
+        guard info != nil else { return }
+        startBeadWatch()
+        startGitWatch()
+        isWatching = watcher.isWatching
+    }
+
+    /// Points the repository watch at every git directory behind the open
+    /// workspace.
+    ///
+    /// A commit does not touch the export, so the bead watch cannot see one.
+    /// This does — and only the dirty state is recomputed, because nothing
+    /// about the beads themselves has changed.
+    private func startGitWatch() {
+        let directories = gitWatchDirectories
+        guard !directories.isEmpty else {
+            // The workspace being opened is in no repository. Left running,
+            // the previous workspace's `.git` watch would go on recomputing
+            // this one's dirty state against a repository it is not in.
+            gitWatcher.stop()
+            return
+        }
+        gitWatcher.start(directories: directories) { [weak self] in
+            Task { @MainActor in
+                await self?.refreshDirtyState()
+                // A commit changes which commits are attributed to which
+                // beads, so the report describes a repository that no
+                // longer exists. Re-walked rather than marked stale: the
+                // whole point of this watch is that nothing has to ask.
+                self?.startHistoryWalk(refresh: true)
+            }
+        }
+    }
+
+    /// The git directories a commit can move for this workspace.
+    ///
+    /// The repository the workspace root is in, plus — for a multi-repository
+    /// workspace — each member's own, which the engine names because it owns
+    /// membership. A member is normally a repository of its own, and a commit
+    /// in it used to leave its uncommitted marks standing (vbx-d1c).
+    /// Deduplicated on the resolved path: a member inside the root repository
+    /// names the same `.git` the root does.
+    var gitWatchDirectories: [String] {
+        var directories: [String] = []
+        var seen: Set<String> = []
+        let candidates =
+            [gitHeadPath.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }]
+            + (info?.gitWatchPaths ?? []).map(Optional.some)
+        for case let directory? in candidates {
+            let key = URL(fileURLWithPath: directory).resolvingSymlinksInPath().standardizedFileURL.path
+            if seen.insert(key).inserted { directories.append(directory) }
+        }
+        return directories
+    }
+
+    /// The directories the repository watch is following, for tests.
+    var watchedGitDirectories: [String] { gitWatcher.paths }
+
+    /// Points the bead watch at every directory the engine reads from.
+    ///
+    /// For a multi-repository workspace the source is `.bv/workspace.yaml`,
+    /// and watching only its directory meant an edit to any member's beads —
+    /// or to the root's `feedback.json` — never reloaded anything (vbx-zot).
+    /// The list comes from the engine, which knows the members; reloads stay
+    /// gated on its hash, so a busy member costs a hash and nothing more.
+    private func startBeadWatch() {
+        guard let directories = info?.watchDirectories, !directories.isEmpty else {
+            // Nothing to follow here, and a stream left on the previous
+            // workspace would be vbx-d9p again.
+            watcher.stop()
+            isWatching = false
+            return
+        }
+        watcher.start(directories: directories) { [weak self] in
+            Task { @MainActor in
+                await self?.reload()
+            }
+        }
+        isWatching = watcher.isWatching
+    }
+
+    /// The directories the bead watch is following, for tests.
+    var watchedDirectories: [String] { watcher.paths }
+
+    public func stopWatching() {
+        watcher.stop()
+        gitWatcher.stop()
+        isWatching = false
+    }
+
+    /// The repository the workspace is in, or nil when it is in none.
+    ///
+    /// Walks up from the workspace rather than testing `<workspace>/.git`,
+    /// because a `.beads` directory in a *subdirectory* of a repository is in
+    /// that repository — and History works there. Testing one level would call
+    /// it "no repository" and hide a surface that would have worked, which is
+    /// the more annoying of the two possible mistakes.
+    ///
+    /// `.git` is accepted as a **file** as well as a directory: that is what it
+    /// is inside a git worktree or a submodule, where it holds a `gitdir:`
+    /// pointer. This repository's own discipline puts every session in a
+    /// worktree, so the file form is the common case here, not an exotic one.
+    ///
+    /// Synchronous and cheap — a handful of `stat` calls up a path that is
+    /// rarely deep. The alternative, asking the engine for revisions, is exact
+    /// but loaded lazily, so "no revisions yet" and "no repository" would be
+    /// the same answer until the load had run: absent read as zero, which is
+    /// the trap ADR-015 exists to avoid.
+    public var gitRepositoryRoot: String? {
+        guard let workspace = workspaceDirectory else { return nil }
+        var directory = URL(fileURLWithPath: workspace).standardizedFileURL
+        let manager = FileManager.default
+        while true {
+            let dot = directory.appendingPathComponent(".git")
+            if manager.fileExists(atPath: dot.path) { return directory.path }
+            let parent = directory.deletingLastPathComponent().standardizedFileURL
+            // `/` is its own parent; stopping on that is what ends the walk.
+            if parent.path == directory.path { return nil }
+            directory = parent
+        }
+    }
+
+    /// Whether this workspace has a repository behind it at all.
+    public var hasGitRepository: Bool { gitRepositoryRoot != nil }
+
+    /// Why time travel is not offered here, or nil when it is.
+    ///
+    /// Not a failure, so never an entry in ``unavailable``: both are normal
+    /// states the engine would throw for, and they are guarded before the call
+    /// rather than shown as "Revisions unavailable" with a retry that cannot
+    /// help.
+    ///
+    /// **A multi-repository workspace has no time travel** (ADR-028,
+    /// vbx-bcq). A member is normally its own repository, so a revision names
+    /// a commit in at most one of them; the engine refuses every revision but
+    /// `HEAD` there. Before, the scrubber offered the root repository's commits
+    /// to `.bv/workspace.yaml` and a comparison read that file as the beads,
+    /// so every bead showed as new.
+    public var timeTravelUnavailableReason: String? {
+        if info?.kind == .workspace {
+            return "Time travel compares one repository's history, and this workspace spans several"
+        }
+        if !hasGitRepository {
+            return "This workspace is not in a git repository"
+        }
+        return nil
+    }
+
+    /// The surfaces worth offering for this workspace.
+    ///
+    /// Read by everything that offers a surface — the toolbar picker, the
+    /// sidebar's Views section and the View menu — so the three cannot come
+    /// apart. A surface hidden in one place and present in another is worse
+    /// than one that is always offered.
+    ///
+    /// History correlates beads to commits, so without a repository it has
+    /// nothing to correlate and is left out. Time travel is a toolbar control
+    /// rather than a surface, and reads ``timeTravelUnavailableReason``.
+    public var availableSurfaces: [ViewSurface] {
+        guard !hasGitRepository else { return ViewSurface.allCases }
+        return ViewSurface.allCases.filter { $0 != .history }
+    }
+
+    /// The `HEAD` to watch for this workspace, or nil when there is none.
+    ///
+    /// Watching the file rather than the directory: `FileWatchService` watches
+    /// a path's *parent*, so this ends up watching the git directory, which is
+    /// what also catches the index moving.
+    ///
+    /// **Resolved through ``gitRepositoryRoot`` rather than by testing
+    /// `<workspace>/.git/HEAD`.** Two cases the old, one-level version missed,
+    /// and both of them matter now that more than the dirty marks depend on
+    /// this watch:
+    ///
+    /// - a workspace in a *subdirectory* of a repository, where `.git` is
+    ///   further up;
+    /// - a **git worktree**, where `.git` is a file holding a `gitdir:` pointer
+    ///   and `HEAD` lives at the far end of it. Every session in this project
+    ///   works in a worktree, so this was the case that silently did not work.
+    public var gitHeadPath: String? {
+        guard let root = gitRepositoryRoot else { return nil }
+        let dot = URL(fileURLWithPath: root).appendingPathComponent(".git")
+
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dot.path, isDirectory: &isDirectory)
+        else { return nil }
+
+        let gitDirectory: URL
+        if isDirectory.boolValue {
+            gitDirectory = dot
+        } else {
+            // `gitdir: /path/to/repo/.git/worktrees/topic`, one line. Anything
+            // else is a `.git` file this does not understand, and guessing at
+            // it would install a watch on a path that does not exist.
+            guard let contents = try? String(contentsOf: dot, encoding: .utf8),
+                let line = contents.split(separator: "\n").first,
+                line.hasPrefix("gitdir:")
+            else { return nil }
+            let pointed = line.dropFirst("gitdir:".count)
+                .trimmingCharacters(in: .whitespaces)
+            gitDirectory = URL(fileURLWithPath: pointed)
+        }
+
+        let head = gitDirectory.appendingPathComponent("HEAD")
+        return FileManager.default.fileExists(atPath: head.path) ? head.path : nil
+    }
+
+    private func refreshAll() async throws {
+        issues = try await engine.issues()
+        metrics = try await engine.metrics()
+        applyReadiness(try await engine.readiness())
+        plan = try await engine.executionPlan()
+        edges = try await engine.graphEdges()
+        // Label analytics are advisory, so a failure here must not block the
+        // load — but it is published, not swallowed: a failed report shown as
+        // "No labels" is a claim about the workspace nobody made.
+        labelAnalysis = await fetch(.labelHealth) { try await engine.labelHealth() } ?? .empty
+        labelFlow = await fetch(.labelFlow) { try await engine.labelFlow() } ?? .empty
+        labelAttention = await fetch(.labelAttention) { try await engine.labelAttention() } ?? .empty
+        repos = await fetch(.repos) { try await engine.repos() } ?? .empty
+        // Spotlight is refreshed on every load so a deleted bead stops being
+        // findable; the indexer replaces rather than merges for that reason.
+        await updateSpotlightIndex()
+        // Alerts are cheap once the analysis exists, and they are the one
+        // thing a user wants to see without asking.
+        await refreshAlerts()
+        // Triage depends on Phase-2 scores; it is refreshed again once they land.
+        await publishTriage(await fetch(.triage) { try await engine.triage() })
+        rebuildUnblocksCache()
+        // Drop ids the reload removed, and fall back to the first row when
+        // that empties the selection — an empty inspector after a reload reads
+        // as a broken app rather than as a changed bead set.
+        let surviving = selection.filter { id in issues.contains { $0.id == id } }
+        if surviving.isEmpty {
+            selection = visibleIssues.first.map { [$0.id] } ?? []
+        } else if surviving != selection {
+            selection = surviving
+        }
+    }
+
+    private func applyReadiness(_ readiness: Readiness) {
+        actionable = readiness.actionable
+        deferred = readiness.deferred
+    }
+
+    /// Waits for the expensive metrics off the main actor, then republishes.
+    ///
+    /// Gating on `hasPhase2Values` rather than `phase2Ready` matters: a session
+    /// opened with metrics skipped reports ready with nothing in it, and
+    /// waiting again would return the same emptiness forever.
+    public func computePhase2() async {
+        guard isLoaded, !metrics.hasPhase2Values, !phase2InFlight else { return }
+        phase2InFlight = true
+        defer { phase2InFlight = false }
+        do {
+            triageNeedsRefresh = true
+            metrics =
+                metrics.phase2Ready
+                ? try await engine.computeFullMetrics()
+                : try await engine.waitForPhase2()
+            applyReadiness(try await engine.readiness())
+            // Recommendations are scored from PageRank and betweenness, so
+            // they are only meaningful once Phase 2 has landed.
+            if triageNeedsRefresh {
+                await publishTriage(await fetch(.triage) { try await engine.triage() })
+                triageNeedsRefresh = false
+            }
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    public func close() async {
+        stopWatching()
+        await engine.close()
+    }
+
+    // MARK: - Search
+
+    public func loadSearchPresets() async {
+        guard isLoaded, searchPresets.presets.isEmpty else { return }
+        searchPresets = await fetch(.searchPresets) { try await engine.searchPresets() } ?? .empty
+    }
+
+    /// Runs the engine-backed search for the current query text.
+    ///
+    /// Only used in hybrid mode. The plain path stays on `IssueQuery`'s fuzzy
+    /// ranking, which is synchronous and needs no index — searching should not
+    /// wait on a round trip while someone is still typing.
+    public func runEngineSearch() async {
+        let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isLoaded, searchMode == .hybrid, !text.isEmpty else {
+            searchResults = .empty
+            return
+        }
+        guard !searchInFlight else { return }
+
+        searchInFlight = true
+        defer { searchInFlight = false }
+        // A failure leaves the list on the fuzzy ranking, which is still a
+        // ranking — so the scope bar says hybrid is unavailable, or the list
+        // would quietly be ordered by something other than what was chosen.
+        searchResults =
+            await fetch(.search) {
+                try await engine.search(
+                    text, mode: searchMode, limit: 50,
+                    preset: searchWeights == nil ? searchPreset : nil,
+                    weights: searchWeights, minScore: searchMinScore)
+            } ?? .empty
+    }
+
+    /// True when the list should show engine-ranked results.
+    ///
+    /// Including an *empty* ranking when a threshold emptied it: that is the
+    /// answer to what was asked, and falling back to the fuzzy ranking would
+    /// show beads the threshold just excluded.
+    public var isUsingEngineSearch: Bool {
+        searchMode == .hybrid && !query.searchText.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ).isEmpty && (!searchResults.isEmpty || searchThresholdExcludedAll != nil)
+    }
+
+    /// The threshold, when it is the reason hybrid search found nothing.
+    ///
+    /// Only for an answer the engine actually gave to the current query and
+    /// threshold. A failed search leaves `.empty`, whose echoed threshold is
+    /// nil, so a failure is never mistaken for "nothing scored high enough" —
+    /// that case is the scope bar's unavailable report.
+    public var searchThresholdExcludedAll: Double? {
+        let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard searchMode == .hybrid, !text.isEmpty, searchResults.isEmpty,
+            let echoed = searchResults.minScore, echoed == searchMinScore,
+            searchResults.query == text
+        else { return nil }
+        return echoed
+    }
+
+    // MARK: - Sprints
+
+    /// Loads the sprint list, the selected sprint's burndown and the capacity
+    /// simulation.
+    public func loadSprints() async {
+        guard isLoaded else { return }
+        sprintError = nil
+
+        sprints = await fetch(.sprints) { try await engine.sprints() } ?? .empty
+        // No sprint file at all is a normal state for a workspace, not an
+        // error, so it is reported by the empty list rather than a message.
+        // The engine answers it with an empty list; a throw is a failure, and
+        // is on record as one.
+        guard !sprints.sprints.isEmpty else {
+            burndown = .empty
+            await loadCapacity()
+            return
+        }
+
+        do {
+            let target = selectedSprintID.isEmpty ? "current" : selectedSprintID
+            burndown = try await engine.burndown(sprintID: target)
+        } catch {
+            // The commonest case by far: sprints exist but none spans today.
+            burndown = .empty
+            sprintError = error.localizedDescription
+        }
+        await loadCapacity()
+    }
+
+    /// Re-runs the capacity simulation at the current agent count.
+    public func loadCapacity() async {
+        guard isLoaded else { return }
+        capacity = await fetch(.capacity) { try await engine.capacity(agents: capacityAgents) } ?? .empty
+    }
+
+    // MARK: - Recipes
+
+    public func loadRecipes() async {
+        guard isLoaded else { return }
+        recipes = await fetch(.recipes) { try await engine.recipes() } ?? .empty
+    }
+
+    /// Applies a recipe: filter, sort and view, together.
+    ///
+    /// The selection and its order come from the engine, so a recipe means the
+    /// same thing here as it does to `bv --recipe`.
+    public func applyRecipe(named name: String) async {
+        guard isLoaded else { return }
+        do {
+            let applied = try await engine.applyRecipe(named: name)
+            activeRecipe = applied.recipe
+            recipeIDs = applied.issueIDs
+            recipeTruncated = applied.truncated
+            // A recipe that asks for the graph gets it; the rest leave the
+            // current surface alone rather than yanking the user elsewhere.
+            if applied.recipe.view.impliedSurface == "graph" { surface = .graph }
+            // A recipe changes what is on screen, so a selection pointing
+            // outside its results would leave the inspector showing a bead the
+            // list no longer contains.
+            let surviving = selection.intersection(applied.issueIDs)
+            if surviving.isEmpty {
+                selection = applied.issueIDs.first.map { [$0] } ?? []
+            } else {
+                selection = surviving
+            }
+        } catch {
+            loadError = error.localizedDescription
+            clearRecipe()
+        }
+    }
+
+    /// Drops every filter that named something in the previous workspace.
+    ///
+    /// Labels, assignees, repository names and a recipe's ids are all
+    /// workspace-specific strings, so carried across a switch they typically
+    /// match nothing: the list comes up empty with no visible cause, and an
+    /// empty table reads as "this workspace has no beads" rather than "you are
+    /// still looking through the last workspace's filter".
+    ///
+    /// The same rule already governs the navigation history and the selection
+    /// in ``open(path:)`` — a label is workspace-specific in exactly the way a
+    /// recorded position or a selected id is.
+    ///
+    /// ``surface`` is deliberately left alone. Which view you are on is not a
+    /// filter, it names nothing inside the workspace, and carrying it across is
+    /// what someone comparing two workspaces in the same view would want.
+    func resetWorkspaceFilters() {
+        query = IssueQuery()
+        repoFilter = []
+        clearRecipe()
+        alertSeverityFilter = nil
+        alertTypeFilter = nil
+    }
+
+    /// Whether beads can be edited right now.
+    ///
+    /// Two reasons they cannot. `br` may not be installed, which is a normal
+    /// state — vbx stays a viewer and the affordance says why. And while time
+    /// travelling the list shows a *past* revision, so an edit would write
+    /// today's data from a view of last week's; refusing is the honest answer.
+    public var canEditBeads: Bool {
+        writer.isAvailable && isLoaded && !isTimeTravelling && trackerUnavailableReason == nil
+    }
+
+    /// The workspace `br` can be pinned to, or nil where none can.
+    ///
+    /// Only a source that sits in a `.beads` directory names a tracker
+    /// (`<workspace>/.beads/issues.jsonl`); a data file opened directly does
+    /// not, and guessing "two levels up" would aim `br` at an unrelated
+    /// directory. Every write is pinned to `<workspace>/.beads/beads.db`
+    /// (``BeadWriter/childEnvironment(_:workspace:)``), so a linked worktree
+    /// edits its own export rather than the main checkout's.
+    var writeWorkspace: String? {
+        guard trackerUnavailableReason == nil else { return nil }
+        return workspaceDirectory
+    }
+
+    /// Why no tracker can be pinned for writing, or nil when one can.
+    ///
+    /// A multi-repository workspace has no single tracker, and the engine does
+    /// not report where each member lives, so a write could not be sent to the
+    /// member owning the bead; refusing beats writing to the wrong one.
+    var trackerUnavailableReason: String? {
+        guard let source = info?.source else { return nil }
+        if repos.isWorkspace {
+            return "Editing is not available in a multi-repository workspace."
+        }
+        if BeadWriter.workspace(forSource: source) == nil {
+            return "Editing needs a .beads workspace; this was opened as a data file."
+        }
+        return nil
+    }
+
+    /// Why editing is unavailable, for the disabled control to explain itself.
+    public var editingUnavailableReason: String? {
+        if !writer.isAvailable {
+            return "Install br to edit beads from vbx."
+        }
+        if isTimeTravelling {
+            return "Editing is unavailable while viewing a past revision."
+        }
+        return trackerUnavailableReason
+    }
+
+    /// Why these beads cannot be edited, or nil when they can.
+    ///
+    /// The whole-app reasons first — no `br`, or time travel — because they
+    /// apply whatever is selected. Then the per-bead one: a closed bead is a
+    /// record of what happened (see ``Issue/Status/isImmutable``).
+    ///
+    /// **A mixed selection refuses outright** rather than applying to the open
+    /// beads and skipping the closed ones. Partial success is the kind of thing
+    /// noticed a week later, when the beads that did not change look like beads
+    /// nobody got to; refusing is one rule to hold in your head, and the
+    /// selection is the user's to narrow. The reason says how many stood in the
+    /// way, so the refusal is never mysterious.
+    ///
+    /// Ids that are not in the workspace are ignored rather than treated as
+    /// immutable: a stale selection is a reason to write nothing for that id,
+    /// not to refuse the ones that are real.
+    public func editingUnavailableReason(for ids: Set<Issue.ID>) -> String? {
+        if let global = editingUnavailableReason { return global }
+        let byID = issuesByID
+        let immutable = ids.filter { byID[$0]?.status.isImmutable == true }
+        guard !immutable.isEmpty else { return nil }
+        let present = ids.filter { byID[$0] != nil }
+        if immutable.count == present.count {
+            return immutable.count == 1
+                ? "A closed bead is a record of what happened. Reopen it to edit."
+                : "All \(immutable.count) selected beads are closed. Reopen them to edit."
+        }
+        return "\(immutable.count) of \(present.count) selected beads are closed. "
+            + "Reopen them, or narrow the selection."
+    }
+
+    /// Whether these beads can be edited at all.
+    public func canEdit(_ ids: Set<Issue.ID>) -> Bool {
+        editingUnavailableReason(for: ids) == nil
+    }
+
+    // MARK: - Uncommitted beads
+
+    /// Which beads differ from the last commit.
+    ///
+    /// ``BeadDirtyState/unknown`` until it has been computed, and again
+    /// whenever there is nothing to compare against — a workspace with no git
+    /// repository, or one with no commits yet. That is not the same as clean,
+    /// and the UI must not render it as such.
+    @Published public private(set) var dirtyBeads: BeadDirtyState = .unknown
+
+    /// Recomputes the dirty state against `HEAD`.
+    ///
+    /// The committed bead set comes from the engine's `snapshot_at`, which
+    /// reads the git object store directly — the same path time travel uses,
+    /// and the reason this works in a sandbox where shelling out to `git` would
+    /// not (ADR-006).
+    ///
+    /// A failure means there is nothing to compare against rather than that
+    /// something went wrong: an unopened workspace, a directory that is not a
+    /// repository, a repository with no commits. None of those is an error
+    /// worth showing, and all of them are "unknown" rather than "clean".
+    public func refreshDirtyState() async {
+        guard isLoaded, !isTimeTravelling else {
+            dirtyBeads = .unknown
+            return
+        }
+        do {
+            let head = try await engine.snapshot(at: "HEAD")
+            // In a multi-repository workspace each member is compared against
+            // its own HEAD; one with no history to compare against reports its
+            // beads as unknown, and they are left unmarked rather than shown
+            // as added (vbx-d1c).
+            let working =
+                head.unknownIDs.isEmpty ? issues : issues.filter { !head.unknownIDs.contains($0.id) }
+            dirtyBeads = BeadDirtyState.compare(working: working, committed: head.issues)
+        } catch {
+            dirtyBeads = .unknown
+        }
+    }
+
+    /// Whether this bead has changes that are not committed.
+    public func isDirty(_ id: Issue.ID) -> Bool { dirtyBeads.isDirty(id) }
+
+    /// Sets a bead's priority, through `br`.
+    ///
+    /// Reloads afterwards rather than patching the in-memory bead: `br` owns
+    /// the database and the export, so the file on disk is what is true and
+    /// the copy in memory is stale the moment the command returns.
+    ///
+    /// Guarded by the displayed record's `updated_at` (``displayedStamp(of:)``),
+    /// so a bead another writer changed meanwhile is not overwritten.
+    @discardableResult
+    public func setPriority(_ priority: Int, for id: Issue.ID) async -> Bool {
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        do {
+            try await writer.setPriority(
+                priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
+            await reload(force: true)
+            return true
+        } catch {
+            await reportWriteFailure(error)
+            return false
+        }
+    }
+
+    /// The `updated_at` of the record vbx is showing for `id`, verbatim.
+    ///
+    /// What a single-bead edit passes to `br update --if-unchanged`: the edit
+    /// was decided against *this* version of the record, so it should land
+    /// only on this version.
+    func displayedStamp(of id: Issue.ID) -> String? {
+        issuesByID[id]?.updatedAtStamp
+    }
+
+    /// Shows why a write failed — and, when it failed because the bead moved
+    /// on, reloads first so the newer record is what the user is looking at
+    /// while they read the message.
+    private func reportWriteFailure(_ error: Error) async {
+        if case BeadWriter.WriteError.changedSinceRead = error {
+            await reload(force: true)
+        }
+        loadError = error.localizedDescription
+    }
+
+    /// Sets the priority of every bead in `ids`, through `br`.
+    ///
+    /// Sequential rather than concurrent: `br` owns the database, and several
+    /// processes writing it at once is how a sqlite lock error becomes a
+    /// half-applied change. One reload at the end rather than one per bead,
+    /// because reloading is the expensive part and the intermediate states are
+    /// not worth rendering.
+    ///
+    /// Returns the ids it could not write. An empty set is complete success;
+    /// a partial failure still reloads, because the beads that did change are
+    /// on disk and the list must not keep showing their old values.
+    @discardableResult
+    public func setPriority(_ priority: Int, for ids: Set<Issue.ID>) async -> Set<Issue.ID> {
+        guard canEditBeads, let workspace = writeWorkspace else { return ids }
+        // Refused here as well as hidden in the UI. The affordance is gated on
+        // the same rule, so reaching this with a closed bead means the view was
+        // stale — and a stale view must not be able to rewrite a record.
+        if let reason = editingUnavailableReason(for: ids) {
+            loadError = reason
+            return ids
+        }
+
+        // One `br update` per bead, so each is guarded by its own displayed
+        // `updated_at` — unlike a label change, which is one command for many.
+        // A bead that moved on is refused and counted as failed; the reload
+        // below then shows its newer record.
+        var failed: Set<Issue.ID> = []
+        var lastError: String?
+        for id in ids.sorted() {
+            do {
+                try await writer.setPriority(
+                    priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
+            } catch {
+                failed.insert(id)
+                lastError = error.localizedDescription
+            }
+        }
+        await reload(force: true)
+        if let lastError {
+            loadError = failed.count == 1
+                ? lastError
+                : "\(failed.count) of \(ids.count) beads could not be updated: \(lastError)"
+        }
+        return failed
+    }
+
+    /// Adds or removes a label across a selection, through `br`.
+    ///
+    /// One `br` invocation for the whole selection rather than one per bead:
+    /// `br label add` accepts several issues, so there is no half-applied
+    /// state to report. Returns whether it wrote.
+    ///
+    /// Gated by the same rule as every other edit
+    /// (``editingUnavailableReason(for:)``), so a closed bead refuses here as
+    /// it does for title and priority — ADR-017.
+    @discardableResult
+    public func setLabel(
+        _ label: String, on ids: Set<Issue.ID>, present: Bool
+    ) async -> Bool {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        guard !trimmed.isEmpty, !ids.isEmpty else { return false }
+        if let reason = editingUnavailableReason(for: ids) {
+            loadError = reason
+            return false
+        }
+        do {
+            if present {
+                try await writer.addLabel(trimmed, to: Array(ids), in: workspace)
+            } else {
+                try await writer.removeLabel(trimmed, from: Array(ids), in: workspace)
+            }
+            await reload(force: true)
+            return true
+        } catch {
+            loadError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// How much of `ids` already carries `label`.
+    ///
+    /// Three answers, not two: across a selection a label may be on some beads
+    /// and not others, and a checkmark that rounded that to on or off would
+    /// misreport what a click is about to do.
+    public func labelPresence(_ label: String, on ids: Set<Issue.ID>) -> LabelPresence {
+        let byID = issuesByID
+        let present = ids.filter { byID[$0]?.labels.contains(label) == true }
+        if present.isEmpty { return .none }
+        return present.count == ids.count ? .all : .some
+    }
+
+    public enum LabelPresence: Sendable, Equatable {
+        case none, some, all
+    }
+
+    /// Renames a bead, through `br`.
+    ///
+    /// An unchanged or empty title is refused rather than written. Empty
+    /// because a bead with no title is unusable in every list that shows one,
+    /// and unchanged because committing a field editor the user only clicked
+    /// into should not produce a write, a reload and a history entry.
+    @discardableResult
+    public func setTitle(_ title: String, for id: Issue.ID) async -> Bool {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canEditBeads, let workspace = writeWorkspace else { return false }
+        // As above: the field editor does not open on a closed bead, so getting
+        // here with one means the view was stale.
+        if let reason = editingUnavailableReason(for: [id]) {
+            loadError = reason
+            return false
+        }
+        guard !trimmed.isEmpty else { return false }
+        guard trimmed != issues.first(where: { $0.id == id })?.title else { return false }
+        do {
+            try await writer.setTitle(
+                trimmed, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
+            await reload(force: true)
+            return true
+        } catch {
+            await reportWriteFailure(error)
+            return false
+        }
+    }
+
+    /// The directory `br` should run in — the workspace, not the data file.
+    var workspaceDirectory: String? {
+        guard let source = info?.source else { return nil }
+        // `<workspace>/.beads/issues.jsonl` → `<workspace>`.
+        return BeadWriter.workspace(forSource: source)
+            ?? URL(fileURLWithPath: source)
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .path
+    }
+
+    /// Adds a label to the filter, or removes it if it is already there.
+    ///
+    /// One gesture in both directions, so the pill reads as a toggle rather
+    /// than two different commands depending on state.
+    ///
+    /// An active recipe is cleared. A recipe owns the filter and the sort
+    /// wholesale — `applyRecipe(named:)` writes `query` outright — so a filter
+    /// the user has since edited by hand is no longer the recipe's. Leaving it
+    /// active would keep the sidebar claiming a recipe that no longer
+    /// describes what is on screen.
+    public func toggleLabelFilter(_ label: String) {
+        if query.labels.contains(label) {
+            query.labels.remove(label)
+        } else {
+            query.labels.insert(label)
+        }
+        if activeRecipe != nil { clearRecipe() }
+    }
+
+    /// Returns to the ordinary filter and sort.
+    public func clearRecipe() {
+        activeRecipe = nil
+        recipeIDs = nil
+        recipeTruncated = false
+    }
+
+    public func saveRecipe(_ recipe: Recipe) async {
+        do {
+            try await engine.saveRecipe(recipe)
+            await loadRecipes()
+            // Re-apply so the edit is visible immediately rather than after
+            // the next click.
+            if activeRecipe?.name == recipe.name {
+                await applyRecipe(named: recipe.name)
+            }
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    public func deleteRecipe(named name: String) async {
+        do {
+            try await engine.deleteRecipe(named: name)
+            if activeRecipe?.name == name { clearRecipe() }
+            await loadRecipes()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Triage feedback
+
+    /// Publishes a triage, with the feedback summary the panel shows beside it.
+    ///
+    /// Triage carries bv's `feedback` block only once a verdict exists. With
+    /// none, the engine's `triage_feedback` answers instead, so the panel can
+    /// still say how many verdicts the weights wait for — a number that is
+    /// bv's, not one written down here.
+    ///
+    /// A failed triage (nil) clears the last one rather than keeping it: after
+    /// Phase 2 lands, the old ranking was scored without the metrics it now
+    /// needs, so it is as wrong as an empty one — and the panels say the
+    /// ranking is unavailable instead of "Nothing is actionable right now".
+    private func publishTriage(_ fresh: Triage?) async {
+        triage = fresh ?? .empty
+        if let block = fresh?.feedback {
+            triageFeedbackState = block
+            unavailable[.triageFeedback] = nil
+        } else if fresh == nil {
+            // No triage, so no feedback block to describe it either; the
+            // triage's own failure is the one on record.
+            triageFeedbackState = nil
+            unavailable[.triageFeedback] = nil
+        } else {
+            triageFeedbackState =
+                await fetch(.triageFeedback) { try await engine.triageFeedback() }?.feedback
+        }
+    }
+
+    /// Records a verdict on a triage recommendation, then reloads.
+    ///
+    /// The engine writes `.beads/feedback.json` in-process, through bv's own
+    /// functions; the score it records is the engine's. It deliberately leaves
+    /// the session's copy of the feedback alone, so the reload sees the file
+    /// changed and re-ranks — the same path a `bv --feedback-accept` from a
+    /// terminal takes through the watch. Reloading here rather than waiting
+    /// for the watch makes the panel answer the click at once; the watch's own
+    /// reload then finds nothing changed and costs nothing.
+    ///
+    /// A write the process is not allowed to make — the App Store build holds
+    /// the workspace read-only (ADR-025) — lands in ``triageFeedbackError``
+    /// and changes nothing else.
+    public func recordTriageFeedback(_ verdict: TriageVerdict, for id: String) async {
+        guard isLoaded else { return }
+        do {
+            try await engine.recordTriageFeedback(id: id, verdict: verdict)
+        } catch {
+            triageFeedbackError = error.localizedDescription
+            return
+        }
+        triageFeedbackError = nil
+        triageVerdicts[id] = verdict
+        await reload()
+    }
+
+    /// Drops every triage verdict, as `bv --feedback-reset` does, then
+    /// reloads so the ranking returns to the default weights.
+    public func resetTriageFeedback() async {
+        guard isLoaded else { return }
+        do {
+            try await engine.resetTriageFeedback()
+        } catch {
+            triageFeedbackError = error.localizedDescription
+            return
+        }
+        triageFeedbackError = nil
+        triageVerdicts = [:]
+        await reload()
+    }
+
+    // MARK: - Alerts
+
+    /// Re-runs the drift check with the current filters.
+    public func refreshAlerts() async {
+        guard isLoaded else { return }
+        let previous = Set(alerts.alerts.filter { $0.severity == .critical }.map(\.id))
+
+        alerts =
+            await fetch(.alerts) {
+                try await engine.alerts(
+                    severity: alertSeverityFilter,
+                    type: alertTypeFilter,
+                    alertLabel: alertLabelFilter)
+            } ?? .empty
+        baseline = await fetch(.baseline) { try await engine.baselineInfo() } ?? .empty
+
+        // Only alerts that were not there a moment ago are announced. Without
+        // this every reload would re-notify about the same standing problem,
+        // and the notifications would quickly be ignored.
+        let fresh = alerts.alerts.filter { $0.severity == .critical && !previous.contains($0.id) }
+        if notifyOnCriticalAlerts, !fresh.isEmpty {
+            await notifier.deliver(fresh)
+        }
+    }
+
+    /// Records the current graph as the point drift is measured from.
+    public func saveBaseline(description: String) async {
+        guard isLoaded else { return }
+        do {
+            baseline = try await engine.saveBaseline(description: description)
+            // A new baseline changes every delta, so the alerts are recomputed
+            // rather than left describing the previous one.
+            await refreshAlerts()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Time travel
+
+    /// True when a revision is selected and the list is showing diff badges.
+    public var isTimeTravelling: Bool { !timeTravel.resolvedRevision.isEmpty }
+
+    /// Loads the revisions the scrubber can jump to.
+    public func loadRevisions() async {
+        guard isLoaded, revisions.revisions.isEmpty else { return }
+        // No repository, or a workspace of several, is a normal state with no
+        // revisions in it, not a failed read: the engine throws for both, and
+        // showing that as "Revisions unavailable" would report a fault that is
+        // not there. The scrubber says why instead.
+        guard timeTravelUnavailableReason == nil else {
+            revisions = .empty
+            unavailable[.revisions] = nil
+            return
+        }
+        revisions = await fetch(.revisions) { try await engine.revisions() } ?? .empty
+    }
+
+    /// Compares the current bead set against `revision`.
+    ///
+    /// Any expression git accepts works; what gets displayed afterwards is the
+    /// *resolved* commit, because `HEAD~3` names a different commit tomorrow.
+    public func travel(to revision: String) async {
+        guard isLoaded, !timeTravelLoading, timeTravelUnavailableReason == nil else { return }
+        timeTravelLoading = true
+        defer { timeTravelLoading = false }
+
+        do {
+            timeTravel = try await engine.diff(since: revision)
+            let snapshot = try await engine.snapshot(at: revision)
+            pastIssues = Dictionary(
+                snapshot.issues.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        } catch {
+            historyError = error.localizedDescription
+            returnToNow()
+        }
+    }
+
+    /// Leaves time travel.
+    public func returnToNow() {
+        timeTravel = .empty
+        pastIssues = [:]
+    }
+
+    /// The badge a bead earned between the chosen revision and now.
+    public func badge(for id: Issue.ID) -> DiffBadge? {
+        timeTravel.badges[id]
+    }
+
+    /// The bead as it was at the chosen revision, if it existed then.
+    public func pastIssue(_ id: Issue.ID) -> Issue? {
+        pastIssues[id]
+    }
+
+    // MARK: - Correlation
+
+    /// How many commits the engine attributed to each bead, or nil when that
+    /// is not known yet.
+    ///
+    /// **Nil is not empty.** A workspace whose walk has not finished, and one
+    /// with no repository at all, have no counts — which is a different fact
+    /// from a bead the walk found no commits for. Anything rendering this has
+    /// to keep them apart, or it tells the user their work is uncorrelated when
+    /// nothing has been read.
+    ///
+    /// `.count` of what the engine attributed, and nothing more: which commits
+    /// belong to a bead is the engine's judgement — explicit reference,
+    /// co-commit pattern, file overlap, temporal proximity — and re-deriving
+    /// any part of that here is the drift ADR-001 exists to prevent.
+    public var commitCounts: [String: Int]? {
+        guard historyLoaded else { return nil }
+        return history.histories.mapValues { $0.commits.count }
+    }
+
+    /// The commit count for one bead, or nil when the report is not loaded.
+    ///
+    /// A bead the report has no entry for is zero, not nil: the walk ran and
+    /// attributed nothing to it.
+    public func commitCount(for id: Issue.ID) -> Int? {
+        guard historyLoaded else { return nil }
+        return history.histories[id]?.commits.count ?? 0
+    }
+
+    /// Forgets the correlation report and everything read alongside it.
+    ///
+    /// Called when the workspace changes, for the same reason the filters and
+    /// the navigation history are: all of it describes the workspace being
+    /// left. Cancelling the walk is not enough on its own — a workspace with no
+    /// repository starts no walk, so there would be nothing to overwrite what
+    /// the previous one published.
+    private func resetHistory() {
+        history = .empty
+        orphans = .empty
+        hotspots = .empty
+        feedback = .empty
+        forgetHistoryFailures()
+        historyLoaded = false
+        historyError = nil
+    }
+
+    /// Drops the failures of the reports read alongside the walk: they
+    /// describe a history that is no longer the one on offer.
+    private func forgetHistoryFailures() {
+        for report in EngineReport.allCases where report.isHistory {
+            unavailable[report] = nil
+        }
+    }
+
+    /// Starts the correlation walk in the background, for the workspace that
+    /// is open now.
+    ///
+    /// Called on open and whenever `HEAD` moves, so the report is there before
+    /// anything asks for it and does not describe a repository that has since
+    /// moved on. **Off the critical path**: the walk is the expensive thing
+    /// this app does, and an open that waited for it would be an open that
+    /// waits for git.
+    ///
+    /// A workspace with no repository is left alone — not loaded, and **not an
+    /// error**. There is nothing to walk, which is a normal state; recording a
+    /// failure would make it look like something went wrong.
+    func startHistoryWalk(refresh: Bool = false) {
+        historyTask?.cancel()
+        guard isLoaded, hasGitRepository, loadsHistoryEagerly else {
+            historyTask = nil
+            return
+        }
+        let generation = historyGeneration
+        historyTask = Task { @MainActor [weak self] in
+            await self?.loadHistory(refresh: refresh, generation: generation)
+        }
+    }
+
+    /// Loads the git correlation report, once.
+    ///
+    /// Idempotent, so a view can call it from `.task` on every appearance
+    /// without paying for a second walk. Pass `refresh` to force one.
+    public func loadHistory(refresh: Bool = false) async {
+        await loadHistory(refresh: refresh, generation: historyGeneration)
+    }
+
+    /// The walk itself, tagged with the generation that asked for it.
+    ///
+    /// **Nothing is published if the workspace changed while git was being
+    /// read.** The engine is re-opened by `open(path:)`, so a walk in flight
+    /// returns whatever the engine holds *now* — without this guard, opening a
+    /// second workspace during the first one's walk publishes a report into a
+    /// store that has moved on, and the user sees another project's commits.
+    private func loadHistory(refresh: Bool, generation: Int) async {
+        guard isLoaded, !historyLoading else { return }
+        guard refresh || !historyLoaded else { return }
+
+        historyLoading = true
+        historyError = nil
+        defer { historyLoading = false }
+
+        do {
+            let report = try await engine.history(refresh: refresh)
+            guard generation == historyGeneration else { return }
+            history = report
+            // These read the same cached report, so they are cheap once the
+            // walk is done.
+            //
+            // A failure clears the report rather than keeping the last one:
+            // after a refresh the old list describes a history that has moved
+            // on, so it is as wrong as an empty one.
+            orphans = await fetch(.orphans) { try await engine.orphanCommits() } ?? .empty
+            hotspots = await fetch(.hotspots) { try await engine.fileHotspots() } ?? .empty
+            feedback =
+                await fetch(.correlationFeedback) { try await engine.correlationFeedback() }
+                ?? .empty
+            guard generation == historyGeneration else { return }
+            historyLoaded = true
+        } catch {
+            // A workspace outside a git repository is a normal state, not a
+            // failure of the app — the History view says so rather than the
+            // whole window showing an error.
+            historyError = error.localizedDescription
+            historyLoaded = false
+            history = .empty
+            orphans = .empty
+            hotspots = .empty
+            feedback = .empty
+            // The whole history is unavailable, and `historyError` says so
+            // once; a failure per report under it would say it six times.
+            forgetHistoryFailures()
+        }
+    }
+
+    /// The commits linked to one bead, newest first.
+    public func commits(for id: Issue.ID) -> [CorrelatedCommit] {
+        history.histories[id]?.commits ?? []
+    }
+
+    /// One bead's causal chain, fetched on demand.
+    ///
+    /// Nil when the engine could not build it, with the reason under
+    /// ``EngineReport/causality``.
+    public func causality(for id: Issue.ID) async -> CausalityResult? {
+        await fetch(.causality) { try await engine.causality(id) }
+    }
+
+    /// Which beads touched `path`; nil when the engine could not say, with
+    /// the reason under ``EngineReport/fileLookup``.
+    public func beads(touching path: String) async -> FileBeadLookup? {
+        await fetch(.fileLookup) { try await engine.beads(touching: path) }
+    }
+
+    /// One commit's diff; nil when the engine could not produce it, with the
+    /// reason under ``EngineReport/patch``.
+    public func patch(sha: String, path: String? = nil) async -> CommitPatch? {
+        await fetch(.patch) { try await engine.commitPatch(sha: sha, path: path) }
+    }
+
+    /// Records a verdict on one commit-to-bead link and republishes the report.
+    ///
+    /// The report is re-read rather than patched locally: rejecting a link
+    /// also rebuilds the commit index and the orphan list, and reproducing
+    /// that here would be a second implementation of the same rule.
+    public func recordCorrelation(
+        sha: String, beadID: String, confirmed: Bool, reason: String = ""
+    ) async {
+        do {
+            if confirmed {
+                try await engine.confirmCorrelation(sha: sha, beadID: beadID, reason: reason)
+            } else {
+                try await engine.rejectCorrelation(sha: sha, beadID: beadID, reason: reason)
+            }
+            history = try await engine.history()
+            orphans = await fetch(.orphans) { try await engine.orphanCommits() } ?? .empty
+            feedback =
+                await fetch(.correlationFeedback) { try await engine.correlationFeedback() }
+                ?? .empty
+        } catch {
+            historyError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Export
+
+    /// The report's default title: bv's heading is a fixed "Beads Export",
+    /// which says nothing about which workspace a saved file came from.
+    public var reportTitle: String? {
+        info.map { "\($0.displayName) — Bead Report" }
+    }
+
+    /// Renders a report — bv's `--export` — without saving it.
+    ///
+    /// Errors are recorded in ``reportError`` and the result is nil, so the
+    /// sheet can say what was wrong with the options it was given.
+    public func renderReport(_ request: ReportRequest) async -> ReportExport? {
+        guard isLoaded else { return nil }
+        var request = request
+        if request.title == nil { request.title = reportTitle }
+        do {
+            let report = try await engine.exportReport(request)
+            reportError = nil
+            return report
+        } catch {
+            reportError = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Renders a report and asks the user where to save it. Returns whether a
+    /// file was written.
+    ///
+    /// The engine returns the content and this writes it, rather than letting
+    /// the engine write directly, so the save panel's grant is what authorises
+    /// the write — which is what keeps it working under the App Sandbox.
+    @discardableResult
+    public func exportReport(_ request: ReportRequest) async -> Bool {
+        guard let info, let report = await renderReport(request) else { return false }
+        let format = ReportFormat(rawValue: report.format) ?? .markdown
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(info.displayName)-beads.\(format.fileExtension)"
+        panel.allowedContentTypes = [.init(filenameExtension: format.fileExtension) ?? .plainText]
+        panel.message = "Save the \(format.displayName) report"
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return saveReport(report, to: url)
+    }
+
+    /// Writes a rendered report, recording the path or the failure.
+    @discardableResult
+    public func saveReport(_ report: ReportExport, to url: URL) -> Bool {
+        do {
+            try Data(report.content.utf8).write(to: url, options: .atomic)
+            lastExportPath = url.path
+            reportError = nil
+            return true
+        } catch {
+            reportError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Asks for a Markdown template. The open panel's grant is what lets the
+    /// engine, in this process, read it under the App Sandbox.
+    public func chooseReportTemplate() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a Go text/template for the Markdown report."
+        panel.prompt = "Use Template"
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    // MARK: - Static site export
+
+    /// Asks where to put the bundle, then builds it.
+    ///
+    /// The directory comes from an open panel because that grant is what
+    /// authorises writing outside the app's container.
+    public func chooseBundleDirectory() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.message = "Choose a folder for the static site bundle."
+        panel.prompt = "Export Here"
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    public func buildSite(
+        into directory: URL, title: String,
+        interactiveGraph: Bool, githubWorkflow: Bool
+    ) async {
+        guard isLoaded, !siteBusy else { return }
+        siteBusy = true
+        siteError = nil
+        defer { siteBusy = false }
+
+        do {
+            siteBundle = try await engine.exportSite(
+                outputDir: directory.path, title: title,
+                interactiveGraph: interactiveGraph, githubWorkflow: githubWorkflow)
+            // A new bundle invalidates any previous deployment result.
+            siteDeployment = .empty
+        } catch {
+            siteError = error.localizedDescription
+            siteBundle = .empty
+        }
+    }
+
+    /// Starts the local preview server for the built bundle.
+    public func previewSite() async {
+        guard siteBundle.isBuilt, !siteBusy else { return }
+        siteBusy = true
+        defer { siteBusy = false }
+        do {
+            sitePreview = try await engine.previewSite(bundlePath: siteBundle.outputDir)
+        } catch {
+            siteError = error.localizedDescription
+            sitePreview = .empty
+        }
+    }
+
+    /// Publishes the bundle to GitHub Pages using the stored token.
+    public func deploySite(repo: String, isPrivate: Bool) async {
+        guard siteBundle.isBuilt, !siteBusy else { return }
+        guard let token = Keychain.read(.githubToken) else {
+            siteError = "No GitHub token is stored. Add one in Settings first."
+            return
+        }
+
+        siteBusy = true
+        siteError = nil
+        defer { siteBusy = false }
+
+        do {
+            siteDeployment = try await engine.deployToGitHub(
+                bundlePath: siteBundle.outputDir, repo: repo,
+                token: token, isPrivate: isPrivate)
+        } catch {
+            siteError = error.localizedDescription
+            siteDeployment = .empty
+        }
+    }
+
+    /// What to run for a Cloudflare deployment, which needs `wrangler`.
+    public func cloudflareInstructions(project: String) async -> DeployInstructions {
+        guard siteBundle.isBuilt else { return .empty }
+        return await fetch(.cloudflareInstructions) {
+            try await engine.cloudflareInstructions(
+                bundlePath: siteBundle.outputDir, project: project)
+        } ?? .empty
+    }
+
+    /// Clears the wizard's state so a second run starts fresh.
+    public func resetSiteExport() {
+        siteBundle = .empty
+        sitePreview = .empty
+        siteDeployment = .empty
+        siteError = nil
+    }
+
+    // MARK: - Derived data
+
+    /// Ids that closing `id` would make actionable.
+    ///
+    /// Answers from the cache when the plan or triage already reported it,
+    /// falling back to the engine for beads neither covers.
+    ///
+    /// Nil when the engine could not say, and nothing is cached: an empty
+    /// list is "closing this unblocks nothing", which the failed call never
+    /// established, and caching it would show that zero for the session.
+    public func unblocks(_ id: String) async -> [String]? {
+        if let cached = unblocksCache[id] { return cached }
+        guard let fetched = await fetch(.unblocks, { try await engine.unblocks(id) }) else {
+            return nil
+        }
+        unblocksCache[id] = fetched
+        return fetched
+    }
+
+    /// Synchronous lookup for views that must render without awaiting.
+    /// Returns nil when the value is not yet known, which the UI shows as
+    /// "—" rather than as a misleading zero.
+    public func knownUnblocks(_ id: String) -> [String]? { unblocksCache[id] }
+
+    private func rebuildUnblocksCache() {
+        var cache: [String: [String]] = [:]
+        for track in plan.tracks {
+            for item in track.items { cache[item.id] = item.unblocks }
+        }
+        for rec in triage.recommendations where cache[rec.id] == nil {
+            cache[rec.id] = rec.unblocksIDs
+        }
+        for win in triage.quickWins where cache[win.id] == nil {
+            cache[win.id] = win.unblocksIDs
+        }
+        for blocker in triage.blockersToClear where cache[blocker.id] == nil {
+            cache[blocker.id] = blocker.unblocksIDs
+        }
+        unblocksCache = cache
+    }
+
+    public var labelCounts: [(label: String, count: Int)] { issues.labelCounts }
+
+    /// Dependencies of `issue` paired with the issue they point at.
+    public func blockers(of issue: Issue) -> [(Dependency, Issue?)] {
+        let byID = issuesByID
+        return issue.dependencies.map { ($0, byID[$0.dependsOnID]) }
+    }
+
+    /// Issues that list `issue` as a dependency.
+    public func dependents(of issue: Issue) -> [Issue] {
+        issues.filter { candidate in
+            candidate.dependencies.contains { $0.dependsOnID == issue.id }
+        }
+    }
+
+    /// A one-line health report used by the headless self-check and the
+    /// status bar, so both describe the workspace the same way.
+    public func summaryLine() -> String {
+        guard let info else { return "no workspace" }
+        return "\(info.displayName): \(issues.count) beads, \(actionable.count) ready, "
+            + "\(metrics.nodeCount) nodes / \(metrics.edgeCount) edges, "
+            + "phase2=\(metrics.phase2Ready)"
+    }
+}

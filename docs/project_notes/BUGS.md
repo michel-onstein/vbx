@@ -4,6 +4,19 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A refused edit replaced the window with "Could not open workspace" (vbx-ajn)
+
+**Symptom:** renaming a bead an agent had updated with `br` meanwhile (the
+ADR-022 refusal), or editing a closed bead, turned the whole detail pane into
+"Could not open workspace"; Reload did not bring the list back.
+
+**Cause:** twelve operation paths wrote `loadError`, whose only reader replaces
+the pane, and only an open cleared it.
+
+**Fix:** a separate `operationError`, drawn as a banner, cleared by the next
+successful reload. **Regression test:** `ImmutableClosedBeadsTests`
+`refusedEditKeepsTheList`, and the changed-since-read case in `BeadWriterTests`.
+
 ## 2026-12-18 — The app's br writes landed in the main checkout from a worktree (vbx-m0d)
 
 **Symptom:** opening `<repo>/.claude/worktrees/topic` and changing a priority

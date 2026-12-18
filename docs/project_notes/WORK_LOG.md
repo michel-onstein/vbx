@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Operation failures stop showing as "Could not open workspace" (vbx-ajn)
+
+`ProjectStore.operationError` is a separate channel for failures of an
+operation on an open workspace (refused or failed writes, recipe and baseline
+saves, Phase 2, a failed reload). `ContentView` draws it as a dismissible
+`OperationErrorBanner` over the list; a successful `reload()` and opening a
+workspace clear it. `loadError` is now written only by an open that failed.
+
 ## 2026-12-18 — The app pins br to the workspace it shows (vbx-m0d)
 
 `BeadWriter.childEnvironment` pins `BEADS_DB` beside the shown export and
