@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — `--format=toon`, `--label=x` and `--robot-triage=true` were unknown flags (vbx-k5ng)
+
+**Symptom:** a script written for bv failed on its first `--flag=value` with
+`unknown flag`, exit 2. **Cause:** the inline-value split applied only to
+`--export*` and `--id-pattern=`. **Fix:** it applies to every `--` argument; a
+flag with no value takes `=true`/`=false` as pflag does. **Regression test:**
+the `=` runs in `MODIFIER_RUNS` in `scripts/parity-check.py` (vbx-cli against
+bv 0.26.0; `vbx-cli` is an executable, so its argument parsing has no unit
+test target).
+
 ## 2026-12-18 — vbx-cli printed Foundation's JSON, not the engine's (vbx-kp8c)
 
 **Symptom:** `vbx-cli --robot-priority` gave different bytes on each run of an

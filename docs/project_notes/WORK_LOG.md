@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — every vbx-cli flag takes `--flag=value` (vbx-k5ng)
+
+`parseArguments` splits the inline value off every `--` argument, as bv's pflag
+does, and every value flag reads it through `value(_:)`. A flag that takes no
+value (commands, `--json`, `--pretty`, `--no-hooks` and the rest, named in
+`isBooleanFlag`) accepts `=true`/`=false` by Go's `ParseBool`; `=false` leaves it
+as if not given. `parity-check.py` compares a string, a numeric and a boolean
+flag in the `=` spelling (`MODIFIER_RUNS`).
+
 ## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
 
 The Swift side no longer decodes and re-encodes the engine's `data`:
