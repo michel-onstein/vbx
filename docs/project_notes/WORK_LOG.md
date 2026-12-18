@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — a window's scene value follows its workspace (vbx-500)
+
+`ProjectStore.openedPath` is set by every successful `open(path:)`, and `WorkspaceWindow`
+writes it into its scene value, so relaunch and Recent Workspaces see the workspace the
+window actually shows. File ▸ New Window now opens a window that presents the open panel,
+as its comment said, through a per-call token (`WorkspaceWindowScene`). Test:
+`WorkspaceWindowSceneTests`.
+
 ## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
 
 `Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is

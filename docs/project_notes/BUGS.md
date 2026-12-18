@@ -4,6 +4,22 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a window's scene value froze at its first workspace (vbx-500)
+
+**Symptom:** the workspace `WindowGroup` is keyed on a path, written once after launch
+discovery. Switching a window from `/a` to `/b` with Open…, Choose Workspace… or a `vbx://`
+link left it keyed `/a`: relaunch restored `/a`, Recent ▸ a raised the window showing `/b`,
+and Recent ▸ b opened a second store on `/b`. Separately, File ▸ New Window opened by id
+alone, so its nil value was the launch window's and it reopened the most recent workspace
+instead of presenting the open panel its comment promised. **Fix:** `open(path:)` publishes
+`openedPath`, standardised as Recent Workspaces records it, and the window writes it into
+its scene value on every change; New Window passes a unique token that
+`WorkspaceWindowScene.launch(for:)` maps to presenting the panel. **Regression test:**
+`WorkspaceWindowSceneTests` (switch, recents match, failed open, launch action per value).
+SwiftUI's raise and restore are not observable headless; the tests assert the value fed to them.
+
+---
+
 ## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
 
 **Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach
