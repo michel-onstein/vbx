@@ -131,6 +131,24 @@ struct GraphGestureTests {
         #expect(empty == GraphCamera(zoom: 2, pan: CGSize(width: 5, height: 6)))
     }
 
+    @Test("The layout key follows the visible ids and edges, not their count (vbx-rjp)")
+    func layoutKey() {
+        let edge = GraphEdge(from: "a", to: "b", type: DependencyType(rawValue: "blocks"))
+        let a = GraphLayoutKey.make(ids: ["a", "b", "c"], edges: [edge])
+        // Same count, different beads: the graph must be rebuilt.
+        #expect(a != GraphLayoutKey.make(ids: ["a", "b", "d"], edges: [edge]))
+        #expect(a != GraphLayoutKey.make(ids: ["a", "b", "c"], edges: []))
+        #expect(a == GraphLayoutKey.make(ids: ["a", "b", "c"], edges: [edge]))
+    }
+
+    @Test("Reset view centres through the camera rather than a bare camera (vbx-rjp)")
+    func resetCentres() {
+        let framed = GraphCamera().centred(
+            content: CGSize(width: 400, height: 300), in: CGSize(width: 1000, height: 600))
+        #expect(framed.pan.width == 300)
+        #expect(framed != GraphCamera())
+    }
+
     // MARK: - Hit-testing
 
     @Test("A click lands on the node drawn under it, at any zoom")
@@ -138,8 +156,8 @@ struct GraphGestureTests {
         let layout = GraphLayoutEngine.layout(
             nodes: ["a", "b", "c"],
             edges: [
-                GraphEdge(from: "a", to: "b", type: .blocks),
-                GraphEdge(from: "b", to: "c", type: .blocks),
+                GraphEdge(from: "a", to: "b", type: DependencyType(rawValue: "blocks")),
+                GraphEdge(from: "b", to: "c", type: DependencyType(rawValue: "blocks")),
             ])
         let node = try #require(layout.nodes.first)
 
@@ -265,9 +283,9 @@ struct GraphGestureTests {
         let layout = GraphLayoutEngine.layout(
             nodes: ["a", "b", "c", "d"],
             edges: [
-                GraphEdge(from: "a", to: "b", type: .blocks),
-                GraphEdge(from: "b", to: "c", type: .blocks),
-                GraphEdge(from: "a", to: "d", type: .blocks),
+                GraphEdge(from: "a", to: "b", type: DependencyType(rawValue: "blocks")),
+                GraphEdge(from: "b", to: "c", type: DependencyType(rawValue: "blocks")),
+                GraphEdge(from: "a", to: "d", type: DependencyType(rawValue: "blocks")),
             ])
         let issues = ["a", "b", "c", "d"].reduce(into: [String: VBXCore.Issue]()) {
             $0[$1] = VBXCore.Issue(id: $1, title: $1.uppercased(), status: .open)

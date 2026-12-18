@@ -15,6 +15,22 @@ separately, so `"a\r\nb"` became `["a", "", "b"]`. **Fix:** the three sites shar
 `crlfNumberedList`, `crlfTable`, `crlfFence` and `crlfParagraph` in
 `MarkdownTests.swift`.
 
+## 2026-12-18 — the graph kept drawing the old filter, and sat at the left edge (vbx-rjp)
+
+**Symptom:** switching from one label filter to another with the same number of
+beads left the graph drawing the first filter's nodes; a graph narrower than the
+pane sat at the left edge; a slow layout from an earlier search could land after
+a newer one. **Cause:** `GraphView.layoutKey` was counts plus filter text, so
+equal-sized sets were equal keys; `rebuild()` wrote its result without checking
+cancellation; and `centred` ran in `onAppear` while the layout was still empty,
+with nothing calling it afterwards. **Fix:** the key is `GraphLayoutKey`, a hash
+of the visible ids and edges; a cancelled rebuild returns before writing; the
+camera is centred through `GraphCamera.centred` when the first layout lands (or
+the pane is first measured) and on Reset view. **Regression test:**
+`Graph gestures` — "The layout key follows the visible ids and edges" and
+"Reset view centres through the camera". The cancellation guard is
+timing-dependent and has no test.
+
 ## 2026-12-18 — the first CI run failed two checks that pass on a Mac (vbx-cbhs)
 
 **Symptom:** the first `verify.yml` run failed `beads` (125 of 215 records
