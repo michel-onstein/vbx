@@ -13,6 +13,13 @@ failing `gh` stub.
 
 ---
 
+## 2026-12-18 — View-switcher tooltips follow the picker's list (vbx-lo3)
+
+`ContentView.surfaceTooltips` became `surfaceTooltips(for:)`, fed `store.availableSurfaces`, so a
+workspace without History no longer shifts every later tooltip onto its neighbour. See BUGS.md.
+
+---
+
 ## 2026-12-18 — Spotlight: a domain per workspace, vanished beads removed (vbx-kbr)
 
 `SpotlightIndexer` is one process-wide actor. Each workspace has its own domain, and an item's
