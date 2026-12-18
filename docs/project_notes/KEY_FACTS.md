@@ -48,6 +48,7 @@ swift test                          # Swift suite
 cd Engine/bridge && go test ./...   # Go suite
 python3 scripts/test-packaging.py   # signing config, redaction, leak guard
 python3 scripts/build-docs.py       # regenerate docs/html
+./scripts/install-hooks.sh          # once per clone: refuse commits on main in the shared checkout
 python3 scripts/vendor-correlation.py          # regenerate Engine/bridge/correlation
 python3 scripts/vendor-correlation.py --check  # prove it is bv's, as go.mod pins it
 ```

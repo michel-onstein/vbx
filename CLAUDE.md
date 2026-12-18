@@ -13,6 +13,7 @@ box, the README title.
 
 | Document | ADR | Description | State |
 |---|---|---|---|
+| [README.md](docs/README.md) | — | Documentation home: what vbx is, and where to read on | Living |
 | [VBX_DESIGN.md](docs/VBX_DESIGN.md) | ADR-001 | Architecture: engine reuse, C ABI bridge, data model, UI, distribution | Built |
 | [FEATURE_PARITY.md](docs/FEATURE_PARITY.md) | — | Every bv capability mapped to a vbx surface and delivery phase | Living |
 | [RELEASES.md](docs/RELEASES.md) | ADR-013 | User-facing changes per release — generated from the git tags, never edited | Generated |
@@ -20,6 +21,11 @@ box, the README title.
 | [project_notes/DECISIONS.md](docs/project_notes/DECISIONS.md) | ADR-001…028 | Architectural decisions and their trade-offs | Living |
 | [project_notes/KEY_FACTS.md](docs/project_notes/KEY_FACTS.md) | — | Toolchain, commands, layout, gotchas | Living |
 | [project_notes/WORK_LOG.md](docs/project_notes/WORK_LOG.md) | — | Dated work log | Living |
+
+`scripts/check_docs_index.py` holds this table to `docs/`: every document has
+a row, every ADR a row names exists, and a row's state agrees with its
+document's `**Status**`, drawn from Proposed, Accepted, Built, Living,
+Generated or Superseded.
 
 `docs/html/` is generated from `docs/*.md` by `scripts/build-docs.py`; never
 edit it by hand. `--check` proves it still matches its Markdown, and
@@ -361,6 +367,9 @@ python3 scripts/build-notices.py --check  # every dependency is acknowledged
 python3 scripts/test-packaging.py   # signing, redaction, universal, version, cask
 python3 scripts/release-notes.py --check  # docs/RELEASES.md matches the tags
 python3 scripts/build-docs.py --check     # docs/html matches docs/*.md
+python3 scripts/check_docs_index.py       # the index above agrees with docs/ and DECISIONS.md
+python3 scripts/test_check_docs_index.py  # the index check itself
+python3 scripts/test-hooks.py             # the pre-commit hook refuses main in the shared tree
 python3 scripts/beads-check.py            # every bead is stamped with this repo
 python3 scripts/vendor-correlation.py --check  # Engine/bridge/correlation is bv's
 swift test                          # Swift suite

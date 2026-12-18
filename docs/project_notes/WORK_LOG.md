@@ -5,6 +5,24 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — The document index is checked, and main refuses shared-tree commits
+
+Two pieces of qjam/project-template's tooling, adapted to vbx.
+`scripts/check_docs_index.py` holds `CLAUDE.md`'s document index to `docs/`
+and `DECISIONS.md`. The vbx-specific parts are named constants at the top of
+the file: the index file, its `Document` header, `## ADR-0xx —` headings,
+table-form `| **Status** |` lines, no index table in DECISIONS.md, and a status
+vocabulary of Proposed, Accepted, Built, Living, Generated and Superseded. Its
+first run found that `docs/README.md` had no row and that `VBX_DESIGN.md`'s
+status said "Implemented" where the index said "Built". Both are fixed.
+`scripts/git-hooks/pre-commit`, installed by `scripts/install-hooks.sh`,
+refuses a commit on `main` in the primary checkout. `version-bump.sh`'s
+release-notes commit is the one deliberate exception and passes
+`VBX_ALLOW_MAIN_COMMIT=1`. Tests: `test_check_docs_index.py` (the template's
+cases, plus vbx's shapes) and `test-hooks.py`.
+
+---
+
 ## 2026-11-13 — The engine runs on bv v0.26.0 (vbx-xhh, vbx-rst, vbx-hj1, vbx-e9j)
 
 `go.mod` now pins beads_viewer v0.26.0. The vendored correlation package is
