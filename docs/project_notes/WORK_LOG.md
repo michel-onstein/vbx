@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Settings toggles persist (vbx-nmm)
+
+`terminalKeysEnabled`, `skipPhase2` and `notifyOnCriticalAlerts` are written to `UserDefaults` on
+change and read in `ProjectStore.init(defaults:)`, so a window's first open honours "Skip expensive
+metrics" and a new window shares the stored values. The app passes `.standard`; the default `nil`
+keeps tests in memory. Tests: `Settings persistence`.
+
+---
+
 ## 2026-12-18 — Sprint banner drops its Swift-computed ahead/behind (vbx-kpri)
 
 `Burndown.aheadBy` compared the ideal line with the remaining count in Swift and could show a

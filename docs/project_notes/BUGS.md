@@ -4,6 +4,15 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — Settings toggles were lost on quit and never applied to the first open (vbx-nmm)
+
+**Symptom:** "Skip expensive metrics on open" could not affect the open it names, and all three
+Settings toggles reset on quit and differed between windows. **Cause:** plain `@Published` fields
+on a per-window store, never written to `UserDefaults`. **Fix:** persisted through an injected
+`UserDefaults`, read in `init`. **Regression test:** `newStoreSeesStoredValues`.
+
+---
+
 ## 2026-12-18 — A relative gitdir pointer was resolved against the working directory (vbx-avq)
 
 **Symptom:** a workspace inside a submodule, or a worktree made with relative paths, had no
