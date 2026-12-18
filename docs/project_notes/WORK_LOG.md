@@ -5,6 +5,22 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Packaging dry runs are scanned for secret shapes
+
+vbx's redaction masks the values it knows: the Team ID, certificate names and the
+profile path. It did not catch a secret by its shape. vbx now has
+qjam/project-template's secret-leak check, `scripts/check-secret-leak.sh` with
+`scripts/lib/secret_leak.py` and `scripts/lib/shell.py`. It finds PEM private
+keys, bearer tokens, JWTs, passwords in URLs, unmasked `password=`-style fields,
+long cookies and `vbx-canary-` values, and it never prints the secret itself.
+`test-packaging.py` runs every `--sign`, `--dmg` and `--app-store` dry run's
+output through it, which covers the notary key and app-specific password if a
+change ever echoes them. The template's unit tests are ported as
+`scripts/test-secret-leak.py`, without the npm gate class, which has no
+counterpart here.
+
+---
+
 ## 2026-12-18 — Markdown is linted, with the template's markdownlint step
 
 vbx linted no Markdown. It now has qjam/project-template's step, applied

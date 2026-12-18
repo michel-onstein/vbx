@@ -49,6 +49,7 @@ formatted with `gofmt`. Markdown is linted with `./scripts/markdownlint.sh`
 swift test                          # Swift suite
 cd Engine/bridge && go test ./...   # Go suite
 python3 scripts/test-packaging.py   # signing config, redaction, leak guard
+./scripts/check-secret-leak.sh LOG  # fail if LOG holds a secret's shape or a vbx-canary- value
 python3 scripts/build-docs.py       # regenerate docs/html
 ./scripts/markdownlint.sh           # lint the hand-written Markdown (--fix repairs)
 python3 scripts/vendor-correlation.py          # regenerate Engine/bridge/correlation
