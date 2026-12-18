@@ -14,6 +14,17 @@ the `=` runs in `MODIFIER_RUNS` in `scripts/parity-check.py` (vbx-cli against
 bv 0.26.0; `vbx-cli` is an executable, so its argument parsing has no unit
 test target).
 
+## 2026-12-18 — objgit's log --follow failed on a control character in any path (vbx-nhg1)
+
+**Symptom:** with the beads file created in a non-root commit and a path such as
+`tab\tname` or `Icon\r` anywhere in the repository, `log --follow` returned
+`invalid path ...: contains control character` and no output, so the history
+report failed; git prints the history. **Cause:** the rename search listed the
+parent tree with go-git's `Tree.Files()`, whose walker validates every path.
+**Fix:** one manual walk over `Tree.Entries` (`unchangedSides`), which also
+drops the blob read per file and the second `gitlinks` walk. **Regression
+test:** `TestFollowSurvivesControlCharacterPaths` in `objgit_test.go`.
+
 ## 2026-12-18 — vbx-cli printed Foundation's JSON, not the engine's (vbx-kp8c)
 
 **Symptom:** `vbx-cli --robot-priority` gave different bytes on each run of an
