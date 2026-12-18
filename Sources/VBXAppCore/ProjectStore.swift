@@ -2610,6 +2610,18 @@ public final class ProjectStore: ObservableObject {
         }
     }
 
+    /// Stops the local preview server, if one is running.
+    public func stopSitePreview() async {
+        let path = sitePreview.bundlePath
+        guard sitePreview.isRunning, !path.isEmpty else { return }
+        sitePreview = .empty
+        do {
+            try await engine.stopPreview(bundlePath: path)
+        } catch {
+            siteError = error.localizedDescription
+        }
+    }
+
     /// Publishes the bundle to GitHub Pages using the stored token.
     public func deploySite(repo: String, isPrivate: Bool) async {
         guard siteBundle.isBuilt, !siteBusy else { return }
@@ -2644,6 +2656,10 @@ public final class ProjectStore: ObservableObject {
     /// Clears the wizard's state so a second run starts fresh.
     public func resetSiteExport() {
         siteBundle = .empty
+        if sitePreview.isRunning {
+            let path = sitePreview.bundlePath
+            Task { [engine] in try? await engine.stopPreview(bundlePath: path) }
+        }
         sitePreview = .empty
         siteDeployment = .empty
         siteError = nil

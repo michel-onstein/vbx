@@ -6,9 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"sort"
-	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	bvcorrelation "github.com/Dicklesworthstone/beads_viewer/pkg/correlation"
@@ -198,72 +196,4 @@ func bundleContents(dir string) ([]bundleFile, int64) {
 		return files[i].Path < files[j].Path
 	})
 	return files, total
-}
-
-// previewRequest starts or stops the local preview server.
-type previewRequest struct {
-	BundlePath string `json:"bundle_path"`
-	Port       int    `json:"port"`
-}
-
-// previewSite serves a built bundle locally.
-//
-// The server runs in-process, so no subprocess is involved and it works under
-// the sandbox. It is started detached; the session owns it until close.
-func (s *Session) previewSite(req []byte) ([]byte, error) {
-	var r previewRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("export_preview requires a \"bundle_path\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
-		return nil, err
-	}
-	if r.BundlePath == "" {
-		return nil, fmt.Errorf("export_preview requires a non-empty \"bundle_path\"")
-	}
-	if _, err := os.Stat(filepath.Join(r.BundlePath, "index.html")); err != nil {
-		return nil, fmt.Errorf("%s does not look like a built bundle", r.BundlePath)
-	}
-
-	port := r.Port
-	if port == 0 {
-		found, err := export.FindAvailablePort(8787, 8887)
-		if err != nil {
-			return nil, fmt.Errorf("finding a free port: %w", err)
-		}
-		port = found
-	}
-
-	config := export.PreviewConfig{
-		BundlePath:  r.BundlePath,
-		Port:        port,
-		OpenBrowser: false,
-		Quiet:       true,
-		LiveReload:  true,
-	}
-
-	// Started on its own goroutine: the server blocks, and the caller wants
-	// the URL back rather than the call never returning.
-	started := make(chan error, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				started <- fmt.Errorf("engine panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		started <- export.StartPreviewWithConfig(config)
-	}()
-
-	select {
-	case err := <-started:
-		// Returning this fast means it failed to bind.
-		return nil, fmt.Errorf("starting the preview server: %w", err)
-	case <-time.After(300 * time.Millisecond):
-	}
-
-	return json.Marshal(map[string]any{
-		"url":         fmt.Sprintf("http://localhost:%d", port),
-		"port":        port,
-		"bundle_path": r.BundlePath,
-	})
 }

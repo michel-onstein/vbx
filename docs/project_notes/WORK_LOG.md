@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Preview server has a stop path (vbx-qfd1)
+
+`export_preview` now serves from a per-session `http.Server` held by bundle path: a repeat preview
+reuses it, `export_preview_stop` and `Session.Close` shut it down, and no signal handler is
+installed. The wizard gains a Stop Preview button; resetting the wizard stops the preview. Tests:
+`preview_test.go`, `ExportWizardTests`. See BUGS.md, 2026-12-18 (vbx-qfd1).
+
+---
+
 ## 2026-12-18 — Alerts derived from the unfiltered report (vbx-6g9)
 
 `ProjectStore.refreshAlerts` keeps `unfilteredAlerts` beside the filtered `alerts` (one read when no
