@@ -276,6 +276,31 @@ def test_signing_env_is_ignored() -> None:
               "it would hold the same Team ID as signing.env")
 
 
+def resolve_signing_config(root: Path, env: dict[str, str] | None = None) -> Path:
+    """Where the signing config is, the way package-app.sh's `default_config` finds it.
+
+    `VBX_SIGNING_CONFIG` wins; then this checkout's own `scripts/signing.env`;
+    then the primary checkout's, through `--git-common-dir`. The file is
+    gitignored, so in a linked worktree (where every session works) only the
+    primary checkout has it.
+    """
+    env = os.environ if env is None else env
+    explicit = env.get("VBX_SIGNING_CONFIG")
+    if explicit:
+        return Path(explicit)
+    here = root / "scripts" / "signing.env"
+    if here.is_file():
+        return here
+    common = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
+         "--git-common-dir"], capture_output=True, text=True)
+    if common.returncode == 0 and common.stdout.strip():
+        primary = Path(common.stdout.strip()).parent / "scripts" / "signing.env"
+        if primary.is_file():
+            return primary
+    return here
+
+
 def test_no_tracked_file_carries_credentials() -> None:
     """The regression test for the thing that cannot be undone.
 
@@ -286,7 +311,8 @@ def test_no_tracked_file_carries_credentials() -> None:
     """
     print("\nNo credentials in tracked files")
 
-    real_values = parse_config_secrets(ROOT / "scripts" / "signing.env")
+    config = resolve_signing_config(ROOT)
+    real_values = parse_config_secrets(config)
 
     offenders: list[str] = []
     apple_id_re = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
@@ -316,16 +342,51 @@ def test_no_tracked_file_carries_credentials() -> None:
     # identical to the assertion and mean different things to a reader, and
     # reporting the second when the first is true is a lie about coverage —
     # which is what this check exists to avoid in the first place.
-    config = ROOT / "scripts" / "signing.env"
     if real_values:
         names = ", ".join(sorted(key for key, _ in real_values))
         print(f"        (checked against {len(real_values)} configured value(s): {names})")
     elif config.exists():
-        print("        (scripts/signing.env holds only template placeholders — "
+        print(f"        ({config.name} holds only template placeholders — "
               "nothing to scan for yet)")
     else:
         print("        (no scripts/signing.env on this machine — literal-value "
               "check did not run)")
+
+
+def test_signing_config_resolves_from_a_linked_worktree() -> None:
+    """The literal-value check must run where commits are made: a worktree."""
+    print("\nThe signing config is found from a linked worktree")
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    with tempfile.TemporaryDirectory() as tmp:
+        primary = Path(tmp).resolve() / "primary"
+        linked = Path(tmp).resolve() / "linked"
+        (primary / "scripts").mkdir(parents=True)
+        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+            subprocess.run(["git", "-C", str(primary), *cmd], check=True,
+                           env=git_env, capture_output=True)
+        subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q",
+                        str(linked), "-b", "topic"], check=True, env=git_env,
+                       capture_output=True)
+        config = primary / "scripts" / "signing.env"
+        config.write_text("VBX_TEAM_ID=QQ1OTHER77\n")
+        found = resolve_signing_config(linked, {})
+        check("a worktree falls back to the primary checkout's config",
+              found == config, str(found))
+        check("the literal-value check has a value to scan for from there",
+              ("VBX_TEAM_ID", "QQ1OTHER77") in parse_config_secrets(found))
+        other = Path(tmp) / "other.env"
+        check("VBX_SIGNING_CONFIG wins",
+              resolve_signing_config(linked, {"VBX_SIGNING_CONFIG": str(other)}) == other)
+        (linked / "scripts").mkdir()
+        own = linked / "scripts" / "signing.env"
+        own.write_text("VBX_TEAM_ID=QQ1OTHER77\n")
+        check("the checkout's own config beats the primary's",
+              resolve_signing_config(linked, {}) == own)
+        own.unlink()
+        config.unlink()
+        check("with no config anywhere the checkout's own path is returned",
+              resolve_signing_config(linked, {}) == linked / "scripts" / "signing.env")
 
 
 def test_the_leak_scan_still_detects() -> None:
@@ -2336,6 +2397,7 @@ def main() -> int:
     test_app_store_entitlements_are_generated_not_committed()
     test_signing_env_is_ignored()
     test_no_tracked_file_carries_credentials()
+    test_signing_config_resolves_from_a_linked_worktree()
     test_the_leak_scan_still_detects()
     test_example_holds_only_placeholders()
     test_short_values_are_not_masked()
