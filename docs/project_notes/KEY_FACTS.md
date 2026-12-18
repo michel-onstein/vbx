@@ -117,6 +117,7 @@ view snapshots for inspection.
 | `Resources` | App icon: generated `vbx-icon.svg` and the committed `vbx.icns` |
 | `Resources/entitlements` | Developer ID entitlements, plus the App Store *template* |
 | `docs/images` | `vbx-icon.png`, the same artwork at 512px for the README |
+| `media/logos` | The logo proposals in the Q-Jam style, and Loop's lockups; written by its `generate.py` |
 | `scripts/signing.env` | Signing configuration — **gitignored**, from `signing.env.example` |
 
 ## Gotchas
@@ -125,13 +126,15 @@ view snapshots for inspection.
   clone must run `./scripts/build-engine.sh` before `swift build`. The generated
   *header* is committed, because the Swift C target needs it to compile.
 - **The app icon is generated, and the `.icns` is committed.** Edit the
-  control points in `scripts/make-icon.py`, never `Resources/vbx-icon.svg`.
+  geometry in `scripts/make-icon.py`, never `Resources/vbx-icon.svg`. The
+  artwork is the Loop mark (ADR-029), and its geometry is also the `loop` mark
+  of `media/logos/generate.py`: change both together.
   Unlike the engine archive the `.icns` *is* committed, because rasterising it
   needs `rsvg-convert` (`brew install librsvg`) and `build-app.sh` must be able
   to bundle an icon without it. The same run also emits
   `docs/images/vbx-icon.png` for the README, so the two cannot drift — a test
-  asserts they are pixel-identical. `scripts/make-icon.py <dir> --variants`
-  re-renders the palettes that were considered. See ADR-008.
+  asserts they are pixel-identical. The five logo proposals, Loop's
+  siblings, are in `media/logos/`. See ADR-008.
 - **`vbx-cli --export` runs the repository's `.bv/hooks.yaml`**, as
   `bv --export` does: each hook is `sh -c <command>` with your user's rights,
   read from the *working directory* (bv's choice, not `--path`). So exporting
