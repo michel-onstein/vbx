@@ -14,6 +14,15 @@ and `Coordinator.commitEdit` resets the field from the row on refusal; the field
 between the double-click and the commit. **Regression test:** `TitleEditingTests` "A refused rename
 puts the row's title back in the field".
 
+## 2026-12-18 — export_deploy created the Pages repository under the token's user, not the named owner (vbx-farq)
+
+**Symptom:** `repo: "acme/dashboard"` with `acme` an organisation and no such repository created
+`<user>/dashboard`, then failed the push to `acme/dashboard` and left the stray repository behind.
+**Cause:** `ensureRepository` always POSTed `/user/repos`. **Fix:** bv runs `gh repo create
+owner/name`, which creates under the owner, so the engine does the same: `/user/repos` when the owner
+is the token's login (case-insensitive), `/orgs/{owner}/repos` otherwise, and a 404/403 there names
+the owner in the error. **Regression test:** `TestEnsureRepositoryCreatesUnderTheNamedOwner`.
+
 ## 2026-12-18 — Alert menus, empty state and notifications were built from the filtered report (vbx-6g9)
 
 **Symptom:** picking Type = "Stale issue" left only that type in the menu; a severity filter with

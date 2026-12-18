@@ -10,6 +10,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 `BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
 `EditableCell` is editable only around `editColumn`. See BUGS.md.
 
+## 2026-12-18 — Pages repository created under the named owner (vbx-farq)
+
+`ensureRepository` (Engine/bridge/engine/deploy.go) now creates through `/orgs/{owner}/repos` when the
+owner is not the token's login, matching bv's `gh repo create owner/name`; a refusal names the owner.
+Tested against a stubbed API for an organisation, the user's own login and an unknown owner.
+
 ## 2026-12-18 — Alerts derived from the unfiltered report (vbx-6g9)
 
 `ProjectStore.refreshAlerts` keeps `unfilteredAlerts` beside the filtered `alerts` (one read when no
