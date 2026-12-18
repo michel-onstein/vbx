@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
+
+`IssueFilter.open` keeps every status except closed and tombstone
+(`IssueStatus.isActive`), as bv's `!isClosedLikeStatus` does, so blocked,
+deferred, review and custom statuses no longer fall out of both Open and
+Closed. The sidebar counts follow, being computed through the same query.
+Test updated; FEATURE_PARITY.md notes it. The first attempt was reverted when
+the gutter-mark tests' edited row sorted to the bottom of the host on CI; they
+now raise a bead to P0 so the measured row stays near the top (BUGS.md).
+
 ## 2026-12-18 — a failed gh lookup no longer tags a patch (vbx-kauk)
 
 `version-bump.sh` now checks `gh pr view`'s exit status: a failure is `gh-failed`, not
