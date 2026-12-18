@@ -13,6 +13,14 @@ holds at most `maxHistoryArtifacts` (8) entries; per-bead and causal requests em
 full. The key's `since` is truncated to the minute, so a relative `history_since` repeats
 within a minute instead of adding an entry per call. Test: `TestHistoryCacheStaysBounded`.
 
+## 2026-12-18 — the live release.sh test scrubs VBX_* (vbx-7q1n)
+
+`test-packaging.py` ran the real `release.sh --tag 99.0.0` with all of `os.environ` and only
+`VBX_SIGNING_CONFIG` pinned, but `package-app.sh` lets the environment supply every setting, so an
+exported `VBX_DEVELOPER_ID_APP` plus notary credentials could pass preflight and cut a release.
+`release_live_env` now drops every `VBX_*` variable, and the test asserts it did, on a polluted
+environment and on the one actually passed.
+
 ## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
 
 `IssueFilter.open` keeps every status except closed and tombstone
@@ -48,6 +56,14 @@ plus a `Kind` row per table (`KINDS`: name, implemented, run, optional precheck)
 unchanged — checked byte-for-byte against the old code over every fixture. `test-parity-check.py`
 now holds all five tables to a real-fixture `only`, requires `only` on the kinds that need it, and
 asserts every entry runs over at least one fixture.
+
+---
+
+## 2026-12-18 — workspace switch resets sprint, search and site state (vbx-thv)
+
+`open` clears the alert label filter, sprint data and selection, search results and site export on
+a switch, and the failed-open branch clears the reports it left. Sprints load on open and reload;
+loaders drop an answer for a workspace that has since changed. See BUGS.md.
 
 ---
 

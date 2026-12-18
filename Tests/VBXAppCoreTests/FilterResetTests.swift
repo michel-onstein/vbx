@@ -49,6 +49,7 @@ func openingAnotherWorkspaceResetsFilters() async throws {
     store.repoFilter = ["demo"]
     store.alertSeverityFilter = .critical
     store.alertTypeFilter = "stale"
+    store.alertLabelFilter = "engine"
     await store.applyRecipe(named: "actionable")
     #expect(store.activeRecipe != nil, "premise: a recipe is active before the switch")
 
@@ -67,6 +68,7 @@ func openingAnotherWorkspaceResetsFilters() async throws {
     #expect(!store.recipeTruncated)
     #expect(store.alertSeverityFilter == nil)
     #expect(store.alertTypeFilter == nil)
+    #expect(store.alertLabelFilter == nil, "the alert label filter crossed the switch")
 
     // The point of the whole change: the new workspace comes up showing its
     // beads, not an empty table with no visible cause.
@@ -130,5 +132,48 @@ func surfaceIsNotAFilter() async throws {
 
     #expect(store.surface == .graph)
 
+    await store.close()
+}
+
+@MainActor
+@Test("Opening a different workspace drops the sprint selection and its data")
+func openingAnotherWorkspaceResetsSprintState() async throws {
+    let sprintsFixture = URL(fileURLWithPath: demoFixture)
+        .deletingLastPathComponent().appendingPathComponent("sprints").path
+    let store = ProjectStore()
+    store.skipPhase2 = true
+    await store.open(path: sprintsFixture)
+    #expect(!store.sprints.sprints.isEmpty, "premise: the sprints fixture has sprints")
+    store.selectedSprintID = store.sprints.sprints[0].id
+
+    // The demo has no sprint file: a stale selection would make its burndown
+    // throw, and stale sprints would stay on screen.
+    await store.open(path: demoFixture)
+
+    #expect(store.selectedSprintID.isEmpty, "the sprint selection crossed the switch")
+    #expect(store.sprints.sprints.isEmpty, "the previous workspace's sprints are still shown")
+    #expect(store.burndown == .empty)
+    #expect(store.sprintError == nil)
+
+    await store.close()
+}
+
+@MainActor
+@Test("A reload re-reads the sprints")
+func reloadRefreshesSprints() async throws {
+    let dir = try copiedFixture()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = ProjectStore()
+    store.skipPhase2 = true
+    await store.open(path: dir.path)
+    #expect(store.sprints.sprints.isEmpty, "premise: no sprint file yet")
+
+    let sprintFile = URL(fileURLWithPath: demoFixture)
+        .deletingLastPathComponent().appendingPathComponent("sprints/.beads/sprints.jsonl")
+    try FileManager.default.copyItem(
+        at: sprintFile, to: dir.appendingPathComponent(".beads/sprints.jsonl"))
+    await store.reload(force: true)
+
+    #expect(!store.sprints.sprints.isEmpty, "reload left the sprint data as it was")
     await store.close()
 }

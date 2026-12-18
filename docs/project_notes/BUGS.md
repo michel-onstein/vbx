@@ -17,6 +17,20 @@ bottom half of the table again.
 
 ---
 
+## 2026-12-18 — workspace-scoped state survived a switch (vbx-thv)
+
+**Symptom:** the alert label filter, sprint selection, sprints, burndown, capacity, engine search
+results and site-export state were carried into the next workspace (so its alerts were narrowed by
+a label it may not have, and a stale `selectedSprintID` made its burndown throw); the failed-open
+branch left labels, triage, alerts, repos and history populated; a reload never refreshed sprints.
+**Fix:** `resetWorkspaceScopedState()` beside `resetWorkspaceFilters()` (now clearing the label
+filter) is called on a source switch and on a failed open; `open` and `reload` load the sprints;
+sprint, capacity, alert and search loaders check `workspaceGeneration` before publishing.
+**Regression test:** `FilterResetTests` (label filter, sprint selection, sprints follow a reload).
+Not done: one struct holding all per-workspace state; the helper keeps a single list instead.
+
+---
+
 ## 2026-12-18 — objgit printed an encoded commit's raw bytes (vbx-b5lq)
 
 **Symptom:** a commit with an `encoding` header (`i18n.commitEncoding=ISO-8859-1`) printed

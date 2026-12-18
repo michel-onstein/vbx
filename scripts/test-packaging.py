@@ -1073,9 +1073,20 @@ def test_release_instructions_are_runnable() -> None:
     # vbx-99.0.0.dmg, and a 99.0.0 tag left in the repository, every time
     # somebody ran the verify block. The tag then rendered into docs/RELEASES.md
     # and failed the notes check two checks later, which is how it was noticed.
+    # package-app.sh lets the environment supply every setting, so a shell that
+    # exports VBX_DEVELOPER_ID_APP and notary credentials (the documented CI
+    # style) would pass preflight here. Strip every VBX_* variable (vbx-7q1n).
+    polluted = release_live_env({"PATH": "/bin", "VBX_DEVELOPER_ID_APP": "x",
+                                 "VBX_NOTARY_PROFILE": "y"})
+    check("an exported VBX_* setting is stripped from the child environment",
+          polluted == {"PATH": "/bin", "VBX_SIGNING_CONFIG": "/nonexistent/signing.env"})
+    live_env = release_live_env(os.environ)
     result = subprocess.run(
         [str(RELEASE), "--tag", "99.0.0"], capture_output=True, text=True,
-        env={**os.environ, "VBX_SIGNING_CONFIG": "/nonexistent/signing.env"})
+        env=live_env)
+    check("the live release test's environment carries no inherited VBX_*",
+          [k for k in live_env if k.startswith("VBX_")] == ["VBX_SIGNING_CONFIG"]
+          and live_env["VBX_SIGNING_CONFIG"] == "/nonexistent/signing.env")
     check("a release is refused before building when preflight fails",
           result.returncode != 0 and "Building" not in result.stdout,
           result.stdout.strip()[-160:])
@@ -1084,6 +1095,13 @@ def test_release_instructions_are_runnable() -> None:
     tags = subprocess.run(["git", "tag", "-l", "99.0.0"], cwd=ROOT,
                           capture_output=True, text=True).stdout.strip()
     check("...and leaves no tag behind", tags == "", f"created {tags}")
+
+
+def release_live_env(base: dict[str, str]) -> dict[str, str]:
+    """`base` without any VBX_* setting, pinned to a signing config that is absent."""
+    env = {k: v for k, v in base.items() if not k.startswith("VBX_")}
+    env["VBX_SIGNING_CONFIG"] = "/nonexistent/signing.env"
+    return env
 
 
 def release_repo(directory: Path) -> None:
