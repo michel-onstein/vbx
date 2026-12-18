@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — build-engine.sh skips an unchanged engine (vbx-c3x9)
+
+`build-engine.sh` keys the archive on a digest of every file under
+`Engine/bridge`, `go version`, the slice set, the deployment target and the
+linker flag (`Engine/build/libvbxgo.stamp`). With the stamp, archive and header
+all present and matching it neither relinks nor touches `BeadsEngine.swift`, so
+`swift test` no longer recompiles `VBXEngine` on a docs-only change. The ABI and
+deployment-target assertions and the `--check` smoke test still run every time.
+`test-packaging.py` covers no change/no touch, a source change, the universal
+switch and a missing header.
+
 ## 2026-12-18 — engine payloads pass through unre-serialised (vbx-kp8c)
 
 The Swift side no longer decodes and re-encodes the engine's `data`:
