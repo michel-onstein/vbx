@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.3 — 2026-12-18
+
+### Fixes
+
+- Check the document index, and refuse commits on main in the shared tree ([#147](https://github.com/michel-onstein/vbx/pull/147))
+
 ## 0.32.2 — 2026-12-18
 
 ### Fixes
