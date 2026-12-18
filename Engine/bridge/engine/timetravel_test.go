@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -178,4 +180,38 @@ func statusOf(issues []struct {
 		}
 	}
 	return ""
+}
+
+// A branch named for the start of another commit is the branch, and a prefix
+// under four characters is no revision — git's rules, where go-git's resolver
+// took the hash first and had no minimum (vbx-rw5p).
+func TestSnapshotResolvesARefBeforeAHashPrefix(t *testing.T) {
+	dir := historyRepo(t)
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	head := git("rev-parse", "HEAD")
+	name := git("rev-parse", "HEAD~4")[:4]
+	if strings.HasPrefix(head, name) {
+		t.Skip("the prefix names HEAD as well")
+	}
+	git("branch", name, "HEAD")
+
+	s, err := Open(OpenConfig{Path: dir, SkipPhase2: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(s.Close)
+
+	got := call[snapshotShape](t, s, "snapshot_at", map[string]any{"revision": name})
+	if got.ResolvedRevision != head {
+		t.Errorf("branch %q resolved to %s, want HEAD %s", name, got.ResolvedRevision, head)
+	}
+	if _, err := s.Call("snapshot_at", []byte(`{"revision":"`+head[:3]+`"}`)); err == nil {
+		t.Error("a three-character prefix was accepted")
+	}
 }

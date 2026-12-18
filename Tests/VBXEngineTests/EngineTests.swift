@@ -754,3 +754,24 @@ func triageFeedbackRecordsThroughTheBridge() async throws {
             "triage_feedback_record", request: ["id": "no-such-bead", "action": "accept"])
     }
 }
+
+// vbx-fb7q: a row with no updated_at crosses the bridge as Go's zero time; the
+// app must see an absent date, and the record must still load.
+@Test("A record without timestamps loads with absent dates, not year 1")
+func recordWithoutTimestampsHasNoDates() async throws {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("vbx-zero-time-\(UUID().uuidString)")
+    let beads = dir.appendingPathComponent(".beads")
+    try FileManager.default.createDirectory(at: beads, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let row = #"{"id":"z-1","title":"No dates","status":"open","issue_type":"task","priority":2}"#
+    try row.write(to: beads.appendingPathComponent("issues.jsonl"), atomically: true, encoding: .utf8)
+
+    let engine = BeadsEngine()
+    _ = try await engine.open(path: dir.path, skipPhase2: true)
+    let bead = try #require(try await engine.issues().first { $0.id == "z-1" })
+    #expect(bead.createdAt == nil)
+    #expect(bead.updatedAt == nil)
+    #expect(bead.updatedAtStamp == nil)
+    await engine.close()
+}

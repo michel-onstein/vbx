@@ -347,6 +347,29 @@ func TestFollowsACopiedBeadsFile(t *testing.T) {
 	bvLogs(t, r, ".beads/issues.jsonl")
 }
 
+// vbx-ij3o: git starts the rename search only when the followed path's diff
+// is exactly one creation. A directory that becomes the followed file queues
+// the creation and the deletions beneath it, and git keeps following the path.
+func TestFollowDoesNotSearchWhenADirectoryBecomesTheFile(t *testing.T) {
+	r := newRepo(t)
+	body := strings.Repeat("a line that a rename search would match\n", 20)
+	r.write("dir/sub/d.txt", body)
+	r.write("e/inner.txt", "unrelated\n")
+	r.commit("ada", "Root\n", "")
+	if err := os.RemoveAll(filepath.Join(r.dir, "e")); err != nil {
+		t.Fatal(err)
+	}
+	r.write("e", body)
+	r.commit("ada", "Directory becomes a file\n", "")
+	r.write("e", body+"more\n")
+	r.commit("ada", "Edit\n", "")
+
+	args := []string{"-c", "color.ui=false", "log", "--raw", "--no-abbrev", "--follow",
+		"--format=" + headerFormat, "--", "e"}
+	gitShows(t, r, "D\te/inner.txt", args...)
+	compare(t, r.dir, "", args...)
+}
+
 func TestMergesAndEqualDatesMatchGit(t *testing.T) {
 	r := newRepo(t)
 	r.write(".beads/issues.jsonl", beadsLine("m-1", "open"))
@@ -491,6 +514,36 @@ func TestShowDiffMatchesGit(t *testing.T) {
 	r.git("config", "diff.renames", "false")
 	showDiffs(t, r, "side")
 	showDiffs(t, r, evil)
+}
+
+// A merge that matches one parent on the pathspec but differs from the first
+// is TREESAME: git show prints nothing for it, where the first-parent diff
+// would print the difference (vbx-jidq). Log --no-walk shares the rule.
+func TestShowOfAMergeTreesameUnderAPathspecMatchesGit(t *testing.T) {
+	r := newRepo(t)
+	r.write(".beads/issues.jsonl", beadsLine("s-1", "open"))
+	r.write("vendor/v.txt", "v\n")
+	r.commit("ada", "Base\n", "")
+	r.git("checkout", "-q", "-b", "side")
+	r.write("vendor/v.txt", "v side\n")
+	r.commit("alan", "Side vendor\n", "")
+	r.git("checkout", "-q", "main")
+	r.write(".beads/issues.jsonl", beadsLine("s-1", "closed"))
+	r.commit("ada", "Main beads\n", "")
+	// The merge takes main's .beads and the side's vendor/: under .beads it
+	// equals its first parent, outside vendor/ it equals its second.
+	r.merge("--no-ff", "-m", "Merge side", "side")
+	r.day++
+
+	paths := [][]string{
+		excludes, {"--", ".beads"}, {"--", "vendor"}, {"--", "."},
+	}
+	for _, p := range paths {
+		for _, diff := range []string{"--name-status", "--numstat"} {
+			compare(t, r.dir, "", append([]string{"show", diff, "--format=", "HEAD"}, p...)...)
+		}
+		compare(t, r.dir, "", append([]string{"log", "--no-walk=unsorted", "--numstat", "--format=%H", "HEAD"}, p...)...)
+	}
 }
 
 func TestQuotedPathsMatchGit(t *testing.T) {

@@ -31,6 +31,10 @@ struct BeadTable: NSViewRepresentable {
     let rows: [IssueRow]
     let specs: [BeadColumnSpec]
 
+    /// Receives the table when it is made, for the overlay that marks hidden
+    /// columns. Optional so a table built without an overlay needs none.
+    var tableReference: TableReference?
+
     @Binding var selection: Set<Issue.ID>
     @Binding var sort: SortMode
     @Binding var layout: BeadTableLayout
@@ -137,6 +141,7 @@ struct BeadTable: NSViewRepresentable {
         scroll.drawsBackground = false
 
         context.coordinator.table = table
+        tableReference?.table = table
         context.coordinator.rebuildColumns()
         return scroll
     }
@@ -146,10 +151,14 @@ struct BeadTable: NSViewRepresentable {
         coordinator.parent = self
         guard let table = coordinator.table else { return }
 
-        if coordinator.columnsNeedRebuild(for: self) {
-            coordinator.rebuildColumns()
+        // Sanitised once for the whole update: the rebuild test, the
+        // visibility pass and the header menu all read the same value.
+        var layout = self.layout
+        layout.sanitize(against: specs)
+        if coordinator.columnsNeedRebuild(layout: layout) {
+            coordinator.rebuildColumns(layout: layout)
         } else {
-            coordinator.applyVisibility()
+            coordinator.applyVisibility(layout: layout)
         }
         coordinator.applySortIndicator()
 
@@ -172,7 +181,34 @@ struct BeadTable: NSViewRepresentable {
     {
         var parent: BeadTable
         weak var table: NSTableView?
-        var lastFingerprint: [RowFingerprint] = []
+        /// One hash of every row's ``RowFingerprint``, not a value per row:
+        /// the comparison on every update is then one integer, and the table
+        /// holds no copy of the rows to compare against. A collision would
+        /// skip one reload until the next change; at 64 bits that is not a
+        /// risk worth an array of structs.
+        var lastFingerprint: Int?
+        /// What the header menu was last built for, so it is rebuilt when the
+        /// order or the hidden set changes and not on every update.
+        private var menuKey: HeaderMenuKey?
+        /// What the sort indicator last drew, for the same reason.
+        private var indicatorKey: IndicatorKey?
+        /// Widths seen during a drag and not yet written to the layout.
+        private var pendingWidths: [String: Double] = [:]
+        private var widthTimer: Timer?
+        /// Whether the primary mouse button is down — the drag of a column
+        /// edge. Injectable because a test cannot hold the button.
+        var isDragging: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+
+        struct HeaderMenuKey: Equatable {
+            let ids: [String]
+            let hidden: Set<String>
+        }
+
+        struct IndicatorKey: Equatable {
+            let columns: [String]
+            let sort: String?
+            let ascending: Bool
+        }
         /// True while the table is changing its own selection, so the change
         /// notification does not write straight back into the binding it came
         /// from and fight the store over it.
@@ -210,16 +246,20 @@ struct BeadTable: NSViewRepresentable {
         /// dependency counts go stale on screen: each was drawn and none was
         /// listed. Adding a field to `IssueRow` now fingerprints it for free;
         /// what lives in the store instead goes in ``drawnContext``.
-        func fingerprint(of rows: [IssueRow]) -> [RowFingerprint] {
+        func fingerprint(of rows: [IssueRow]) -> Int {
             let editable = parent.specs.filter { $0.editing == .text }
-            return rows.map { row in
-                RowFingerprint(
-                    row: row,
-                    mark: parent.uncommittedReason(row.id),
-                    refusal: parent.editRefusal(row.id),
-                    accessories: editable.map { parent.accessories($0, row).key },
-                    context: parent.drawnContext)
+            var hasher = Hasher()
+            hasher.combine(rows.count)
+            for row in rows {
+                hasher.combine(
+                    RowFingerprint(
+                        row: row,
+                        mark: parent.uncommittedReason(row.id),
+                        refusal: parent.editRefusal(row.id),
+                        accessories: editable.map { parent.accessories($0, row).key },
+                        context: parent.drawnContext))
             }
+            return hasher.finalize()
         }
 
         // MARK: Columns
@@ -227,16 +267,14 @@ struct BeadTable: NSViewRepresentable {
         /// A rebuild is only needed when the *set or order* of columns
         /// changes. Hiding is applied in place, because rebuilding would
         /// discard the user's column widths along with it.
-        func columnsNeedRebuild(for parent: BeadTable) -> Bool {
-            var layout = parent.layout
-            layout.sanitize(against: parent.specs)
-            return layout.arrange(parent.specs).map(\.id) != arranged.map(\.id)
+        func columnsNeedRebuild(layout: BeadTableLayout) -> Bool {
+            layout.arrange(parent.specs).map(\.id) != arranged.map(\.id)
         }
 
-        func rebuildColumns() {
+        /// `layout` is already sanitised; the caller does it once.
+        func rebuildColumns(layout: BeadTableLayout? = nil) {
             guard let table else { return }
-            var layout = parent.layout
-            layout.sanitize(against: parent.specs)
+            let layout = layout ?? sanitizedLayout()
 
             for column in table.tableColumns { table.removeTableColumn(column) }
             // Every column is added, including the hidden ones, and hiding is
@@ -261,7 +299,9 @@ struct BeadTable: NSViewRepresentable {
                 column.isHidden = layout.isHidden(spec.id)
                 table.addTableColumn(column)
             }
-            table.headerView?.menu = makeHeaderMenu()
+            menuKey = nil
+            indicatorKey = nil
+            refreshHeaderMenu(layout: layout)
             applySortIndicator()
             table.reloadData()
         }
@@ -269,16 +309,35 @@ struct BeadTable: NSViewRepresentable {
         /// Hides and shows in place. Cheap, and it keeps column widths —
         /// a rebuild would reset them to the declared defaults every time a
         /// column was put away.
-        func applyVisibility() {
+        func applyVisibility(layout: BeadTableLayout) {
             guard let table else { return }
-            var layout = parent.layout
-            layout.sanitize(against: parent.specs)
             for column in table.tableColumns {
                 let wanted = layout.isHidden(column.identifier.rawValue)
                 if column.isHidden != wanted { column.isHidden = wanted }
             }
-            table.headerView?.menu = makeHeaderMenu()
+            refreshHeaderMenu(layout: layout)
         }
+
+        private func sanitizedLayout() -> BeadTableLayout {
+            var layout = parent.layout
+            layout.sanitize(against: parent.specs)
+            return layout
+        }
+
+        /// Rebuilds the header menu only when what it shows has changed.
+        func refreshHeaderMenu(layout: BeadTableLayout) {
+            guard let table else { return }
+            let key = HeaderMenuKey(
+                ids: layout.arrange(parent.specs).map(\.id), hidden: layout.hidden)
+            guard key != menuKey else { return }
+            menuKey = key
+            table.headerView?.menu = makeHeaderMenu(layout: layout)
+            headerMenuBuilds += 1
+        }
+
+        /// How many times the header menu was built, for the test that holds
+        /// an unrelated update to none.
+        private(set) var headerMenuBuilds = 0
 
         func spec(for column: NSTableColumn) -> BeadColumnSpec? {
             arranged.first { $0.id == column.identifier.rawValue }
@@ -396,6 +455,11 @@ struct BeadTable: NSViewRepresentable {
         /// current order — the toolbar menu and bv's `s` cycle write it too.
         func applySortIndicator() {
             guard let table else { return }
+            let key = IndicatorKey(
+                columns: table.tableColumns.map(\.identifier.rawValue),
+                sort: parent.sort.column?.rawValue, ascending: parent.sort.ascending)
+            guard key != indicatorKey else { return }
+            indicatorKey = key
             for column in table.tableColumns {
                 table.setIndicatorImage(nil, in: column)
             }
@@ -417,11 +481,10 @@ struct BeadTable: NSViewRepresentable {
 
         // MARK: Header menu
 
-        func makeHeaderMenu() -> NSMenu {
+        func makeHeaderMenu(layout: BeadTableLayout? = nil) -> NSMenu {
             let menu = NSMenu()
             menu.autoenablesItems = false
-            var layout = parent.layout
-            layout.sanitize(against: parent.specs)
+            let layout = layout ?? sanitizedLayout()
             for spec in layout.arrange(parent.specs) where !spec.isProtected {
                 let item = NSMenuItem(
                     title: spec.title.isEmpty ? spec.id : spec.title,
@@ -451,13 +514,45 @@ struct BeadTable: NSViewRepresentable {
         func tableViewColumnDidResize(_ notification: Notification) {
             guard let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn
             else { return }
+            pendingWidths[column.identifier.rawValue] = Double(column.width)
+            // A resize with the button up is not a drag (a programmatic one,
+            // or a double-click auto-size): commit it now. During a drag the
+            // width is held, because every write re-renders the whole list.
+            if isDragging() {
+                scheduleWidthCommit()
+            } else {
+                commitPendingWidths()
+            }
+        }
+
+        private func scheduleWidthCommit() {
+            guard widthTimer == nil else { return }
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.isDragging() else { return }
+                    self.commitPendingWidths()
+                }
+            }
+            // Common modes: the drag runs the loop in event-tracking mode.
+            RunLoop.main.add(timer, forMode: .common)
+            widthTimer = timer
+        }
+
+        /// Writes the widths gathered so far in one change to the layout.
+        func commitPendingWidths() {
+            widthTimer?.invalidate()
+            widthTimer = nil
+            guard !pendingWidths.isEmpty else { return }
             var layout = parent.layout
-            layout.widths[column.identifier.rawValue] = Double(column.width)
-            parent.layout = layout
+            let before = layout
+            for (id, width) in pendingWidths { layout.widths[id] = width }
+            pendingWidths = [:]
+            if layout != before { parent.layout = layout }
         }
 
         func tableViewColumnDidMove(_ notification: Notification) {
             guard let table else { return }
+            commitPendingWidths()
             var layout = parent.layout
             // Hidden columns are in the table too, so this is the whole order.
             layout.order = table.tableColumns.map(\.identifier.rawValue)

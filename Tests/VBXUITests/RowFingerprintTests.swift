@@ -16,7 +16,7 @@ private typealias Bead = VBXCore.Issue
 struct RowFingerprintTests {
     private func fingerprint(
         _ rows: [IssueRow], refusal: String? = nil, context: AnyHashable = AnyHashable(0)
-    ) -> [BeadTable.RowFingerprint] {
+    ) -> Int {
         let table = BeadTable(
             rows: rows, specs: IssueListView.specs,
             selection: .constant([]), sort: .constant(.default),

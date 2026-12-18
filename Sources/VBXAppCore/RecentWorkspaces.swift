@@ -62,7 +62,7 @@ public final class RecentWorkspaces: ObservableObject {
     /// adding it twice, which is what makes the list read as "where I have
     /// been" instead of "what I have clicked".
     public func record(_ path: String) {
-        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        let standardized = Self.standardized(path)
         var updated = paths.filter { $0 != standardized }
         updated.insert(standardized, at: 0)
         if updated.count > Self.limit {
@@ -70,6 +70,11 @@ public final class RecentWorkspaces: ObservableObject {
         }
         paths = updated
         defaults.set(updated, forKey: key)
+    }
+
+    /// The form a path is stored in, and so the form the menu offers it in.
+    nonisolated public static func standardized(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path
     }
 
     /// Empties the list.

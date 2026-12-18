@@ -20,6 +20,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
+	"github.com/qjam/vbx/engine/objgit"
 )
 
 // objectStoreExtractor reads one repository's object store.
@@ -97,18 +98,21 @@ type revisionInfo struct {
 
 // resolve turns a revision expression into a commit hash.
 //
-// go-git's resolver understands the same vocabulary git does — `HEAD~3`, a
-// branch or tag name, a short SHA — so the scrubber accepts whatever the user
-// would type, and the *resolved* hash is what gets reported back.
+// objgit.ResolveCommit follows git's rules — `HEAD~3`, a ref before an
+// abbreviated hash, a short SHA of four characters or more that names one
+// object — so the scrubber accepts what git would, and the *resolved* hash is
+// what gets reported back. go-git's own resolver tries a hash first, has no
+// minimum and takes the first match, so a branch called `2025` resolved to
+// whichever commit began that way (vbx-rw5p).
 func (e *objectStoreExtractor) resolve(revision string) (plumbing.Hash, error) {
 	if strings.TrimSpace(revision) == "" {
 		revision = "HEAD"
 	}
-	hash, err := e.repo.ResolveRevision(plumbing.Revision(revision))
+	hash, err := objgit.ResolveCommit(e.repo, revision)
 	if err != nil {
 		return plumbing.ZeroHash, fmt.Errorf("cannot resolve %q: %w", revision, err)
 	}
-	return *hash, nil
+	return hash, nil
 }
 
 // issuesAt reads the bead set as of one commit.
