@@ -121,17 +121,14 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 // resolveCommit turns a revision into a commit hash, failing as git log
 // does on one it cannot resolve.
 func (r *repo) resolveCommit(rev string) (plumbing.Hash, error) {
-	h, err := r.git.ResolveRevision(plumbing.Revision(rev))
+	h, err := ResolveCommit(r.git, rev)
 	if err != nil {
 		if rev == "HEAD" {
 			return plumbing.ZeroHash, fatal("your current branch does not have any commits yet")
 		}
 		return plumbing.ZeroHash, fatal("bad revision '%s'", rev)
 	}
-	if _, err := r.git.CommitObject(*h); err != nil {
-		return plumbing.ZeroHash, fatal("bad revision '%s'", rev)
-	}
-	return *h, nil
+	return h, nil
 }
 
 func (r *repo) log(ctx context.Context, args []string, stdout io.Writer) error {
