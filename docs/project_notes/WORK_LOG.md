@@ -15,6 +15,9 @@ so `dependents(of:)`, `selectedIssue` and `select(id:)` are lookups instead of s
 no-op `reload()` no longer raises `isLoading` or reassigns `info` and `operationError`, so it
 publishes nothing. `DerivedCollectionCacheTests` holds each input's invalidation and the
 no-publication reload. Not done: the sidebar's four `IssueQuery.apply` count calls.
+
+---
+
 ## 2026-12-18 — --as-of and --diff-since are refused where vbx-cli ignores them (vbx-xthd)
 
 `--diff-since`, `--as-of` and `--revision` shared one slot, `options.revision`,
