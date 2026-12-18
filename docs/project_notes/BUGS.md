@@ -20,6 +20,16 @@ SwiftUI's raise and restore are not observable headless; the tests assert the va
 
 ---
 
+## 2026-12-18 — objgit's show printed a TREESAME merge under a pathspec (vbx-jidq)
+
+**Symptom:** `show --numstat --format= <merge> -- . ':(exclude,glob)vendor/**'` printed the
+first-parent diff where git prints nothing, for a merge that matches its second parent on the
+pathspec. **Cause:** the TREESAME rule lived only in `log`; `showDiff` never asked it. Latent: no
+caller reached it. **Fix:** `hiddenByPaths` is the one rule, used by `log --no-walk` and `show`.
+**Regression test:** `TestShowOfAMergeTreesameUnderAPathspecMatchesGit`.
+
+---
+
 ## 2026-12-18 — a branch named like a hash resolved to a commit (vbx-rw5p)
 
 **Symptom:** a branch or tag named `42`, `2025` or `beef` resolved to whichever commit's hash

@@ -15,6 +15,21 @@ as its comment said, through a per-call token (`WorkspaceWindowScene`). Test:
 
 ---
 
+## 2026-12-18 — BeadTable stops churning on every update (vbx-amp5)
+
+`updateNSView` sanitises the layout once and passes it down; the header menu and the sort
+indicator are rebuilt only when their inputs change; the row fingerprint is one hash; and
+column widths are written to the layout once when the drag ends (`commitPendingWidths`) rather
+than per resize notification. Tests: `UpdateChurnTests`.
+
+## 2026-12-18 — objgit show and log share one TREESAME rule (vbx-jidq)
+
+`repo.hiddenByPaths` decides when a merge prints nothing under a pathspec; `log` and `showDiff`
+both call it, so `show` no longer prints a first-parent diff git would suppress. Differential
+test `TestShowOfAMergeTreesameUnderAPathspecMatchesGit` runs the merge shape against real git.
+
+---
+
 ## 2026-12-18 — revisions resolve by git's rules (vbx-rw5p)
 
 `objgit.ResolveCommit` / `ResolveObject` replace go-git's `ResolveRevision` in objgit's

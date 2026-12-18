@@ -188,7 +188,7 @@ struct DeferUntilTests {
         defer { Task { await store.close() } }
         let bead = try #require(store.issuesByID["rdy-5"])
 
-        func fingerprint(deferred: Bool) -> [BeadTable.RowFingerprint] {
+        func fingerprint(deferred: Bool) -> Int {
             let rows = [IssueRow(issue: bead, metrics: store.metrics, isDeferred: deferred)]
             let table = BeadTable(
                 rows: rows, specs: IssueListView.specs,

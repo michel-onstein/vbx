@@ -493,6 +493,36 @@ func TestShowDiffMatchesGit(t *testing.T) {
 	showDiffs(t, r, evil)
 }
 
+// A merge that matches one parent on the pathspec but differs from the first
+// is TREESAME: git show prints nothing for it, where the first-parent diff
+// would print the difference (vbx-jidq). Log --no-walk shares the rule.
+func TestShowOfAMergeTreesameUnderAPathspecMatchesGit(t *testing.T) {
+	r := newRepo(t)
+	r.write(".beads/issues.jsonl", beadsLine("s-1", "open"))
+	r.write("vendor/v.txt", "v\n")
+	r.commit("ada", "Base\n", "")
+	r.git("checkout", "-q", "-b", "side")
+	r.write("vendor/v.txt", "v side\n")
+	r.commit("alan", "Side vendor\n", "")
+	r.git("checkout", "-q", "main")
+	r.write(".beads/issues.jsonl", beadsLine("s-1", "closed"))
+	r.commit("ada", "Main beads\n", "")
+	// The merge takes main's .beads and the side's vendor/: under .beads it
+	// equals its first parent, outside vendor/ it equals its second.
+	r.merge("--no-ff", "-m", "Merge side", "side")
+	r.day++
+
+	paths := [][]string{
+		excludes, {"--", ".beads"}, {"--", "vendor"}, {"--", "."},
+	}
+	for _, p := range paths {
+		for _, diff := range []string{"--name-status", "--numstat"} {
+			compare(t, r.dir, "", append([]string{"show", diff, "--format=", "HEAD"}, p...)...)
+		}
+		compare(t, r.dir, "", append([]string{"log", "--no-walk=unsorted", "--numstat", "--format=%H", "HEAD"}, p...)...)
+	}
+}
+
 func TestQuotedPathsMatchGit(t *testing.T) {
 	r := newRepo(t)
 	r.write(".beads/issues.jsonl", beadsLine("q-1", "open"))
