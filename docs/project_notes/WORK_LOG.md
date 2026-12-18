@@ -11,7 +11,21 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 `EditableCell` is editable only around `editColumn`. Its stack uses `.fill`, so the trailing badge
 stays at the cell's end now that the field is non-editable between edits. See BUGS.md.
 
----
+## 2026-12-18 — Reusing the opened repository: measured, not worth it (vbx-czvu)
+
+`Engine/bridge/objgit/bench_test.go` times one history report's eight command lines (rev-parse, three
+`log`, three `show`, `cat-file`) against this 450-commit repository, opening per line (today) and
+once for all. Opening alone is 0.15 ms; the report is 5.1 ms with a shared handle and 5.7 ms without
+(7.6 vs 5.4 ms in a cold five-iteration run), about 10% and under a millisecond warm. The walk is the cost,
+not the open, so no shared handle and no cross-report invalidation rule were added. Revisit if a
+repository with large packs shows `open` above the walk.
+
+## 2026-12-18 — Parity case: search matches a bead's external_ref (vbx-7phe)
+
+`scripts/parity-check.py` compares `--robot-search gh-4242` and `4242` (text) and `gh-4242` (hybrid)
+on `Fixtures/readiness`, where `rdy-1` is the only bead carrying that `external_ref` and the token is in
+no title, description or label, so the hit comes from the external reference alone (bv 0.26 indexes it).
+No fixture change, so no `ReadinessFixtureTests` count moved. Matches bv v0.26.0.
 
 ## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
 

@@ -832,6 +832,11 @@ COMPARISONS = [
         ("search", "case-1", "2", []),
         ("search", "CASE-1", "2", []),
         ("search", "tax-70", "3", []),
+        # bv 0.26 indexes a bead's external_ref (vbx-7phe). rdy-1 is the only
+        # readiness bead carrying one, and gh-4242 appears in no title,
+        # description or label, so a hit is the external_ref and nothing else.
+        ("readiness", "gh-4242", "3", []),
+        ("readiness", "4242", "3", []),
     )
     for args in [[query, limit, *rest]]
 ] + [
@@ -856,6 +861,7 @@ COMPARISONS = [
         ("search", "tax-7", "3", ["--search-min-score", "0.2"], ()),
         ("search", "case-1", "2", [], ()),
         ("search", "tax-70", "3", [], ()),
+        ("readiness", "gh-4242", "3", [], ()),
         ("search", "tax-7", "3", ["--search-preset", "bug-hunting"], ()),
         ("search", "tax-7", "3", ["--search-preset", "sprint-planning"], ()),
         ("search", "tax-7", "3", ["--search-preset", "impact-first"], ()),
