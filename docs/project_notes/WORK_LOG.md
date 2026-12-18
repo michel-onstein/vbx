@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Markdown parses CRLF as single line breaks (vbx-h1mh)
+
+`MarkdownParser.parse` and `looksLikeMarkdown` split lines through one helper,
+`splitLines`, on `Character.isNewline`, so CRLF text is no longer double-spaced.
+Tests for a CRLF list, table, fence and paragraph. See BUGS.md, 2026-12-18.
+
 ## 2026-12-18 — the store caches its derived collections (vbx-x7b)
 
 `issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,

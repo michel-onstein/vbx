@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — CRLF bead prose read every line break as a blank line (vbx-h1mh)
+
+**Symptom:** a description with CRLF endings rendered each numbered-list item as
+"1.", never recognised a table, double-spaced fenced code and split soft-wrapped
+paragraphs. **Cause:** `components(separatedBy: .newlines)` splits `\r` and `\n`
+separately, so `"a\r\nb"` became `["a", "", "b"]`. **Fix:** the three sites share
+`MarkdownParser.splitLines`, which splits on `Character.isNewline` (Swift treats
+`\r\n` as one Character) and keeps empty lines. **Regression tests:**
+`crlfNumberedList`, `crlfTable`, `crlfFence` and `crlfParagraph` in
+`MarkdownTests.swift`.
+
 ## 2026-12-18 — the first CI run failed two checks that pass on a Mac (vbx-cbhs)
 
 **Symptom:** the first `verify.yml` run failed `beads` (125 of 215 records
