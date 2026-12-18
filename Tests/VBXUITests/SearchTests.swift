@@ -15,7 +15,7 @@ struct SearchTests {
     @Test("Plain search stays synchronous and needs no index")
     func plainSearchIsLocal() async {
         let store = await Fixture.loadedStore()
-        store.query.searchText = "loader"
+        store.query.searchText = "kanban"
 
         // The text path uses IssueQuery's fuzzy ranking. Waiting on a round
         // trip while someone is still typing would be the wrong trade.

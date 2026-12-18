@@ -390,13 +390,17 @@ public struct IssueQuery: Sendable {
             .map(\.0)
     }
 
-    /// Subsequence match over the fields bv indexes, with a bonus for stronger
-    /// match kinds so exact and prefix hits outrank scattered subsequences.
+    /// Fuzzy match over id, title, labels and assignee (bv indexes title, id,
+    /// status, type, assignee, labels and repo prefix; vbx omits status and type),
+    /// with a bonus for stronger match kinds so exact and prefix hits outrank
+    /// scattered subsequences. The description matches by substring only: a
+    /// paragraph contains almost any short query's letters in order, so a
+    /// subsequence there matched every bead.
     static func fuzzyScore(issue: Issue, query: String) -> Int? {
         let q = query.lowercased()
         var best: Int?
 
-        func consider(_ haystack: String, weight: Int) {
+        func consider(_ haystack: String, weight: Int, subsequence: Bool = true) {
             guard !haystack.isEmpty else { return }
             let h = haystack.lowercased()
             var score: Int?
@@ -406,7 +410,7 @@ public struct IssueQuery: Sendable {
                 score = 700
             } else if h.contains(q) {
                 score = 400
-            } else if isSubsequence(q, of: h) {
+            } else if subsequence, isSubsequence(q, of: h) {
                 score = 150
             }
             if let s = score {
@@ -419,7 +423,7 @@ public struct IssueQuery: Sendable {
         consider(issue.title, weight: 50)
         for label in issue.labels { consider(label, weight: 25) }
         consider(issue.assignee ?? "", weight: 10)
-        consider(issue.description, weight: 0)
+        consider(issue.description, weight: 0, subsequence: false)
         return best
     }
 

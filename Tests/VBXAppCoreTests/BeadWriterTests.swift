@@ -857,3 +857,67 @@ func worktreeEditLandsInTheWorktree() async throws {
     #expect(topicAfter.contains("\"priority\":0"))
     #expect(try String(contentsOf: primaryExport, encoding: .utf8) == primaryBefore)
 }
+
+/// vbx-b11: the runner read stdout to EOF before touching stderr, so a child
+/// that filled the stderr pipe (about 64 KB) while stdout was open deadlocked
+/// with it. Both pipes are drained concurrently now.
+@MainActor
+@Test("A child writing more than a pipe's worth to stderr does not deadlock")
+func runnerDrainsBothPipes() async throws {
+    let script = "head -c 300000 /dev/zero | tr '\\0' x >&2; echo done"
+    let output = try await BeadWriter.run(
+        ["/bin/sh", "-c", script], in: NSTemporaryDirectory(), timeout: 20)
+    #expect(output.succeeded)
+    #expect(output.standardError.count == 300_000)
+    #expect(output.standardOutput == "done\n")
+}
+
+/// vbx-b11: there was no timeout, so a `br` hung on a lock froze the app.
+@MainActor
+@Test("A child that never exits is terminated and reported as timed out")
+func runnerTimesOutAHungChild() async throws {
+    let started = Date()
+    do {
+        _ = try await BeadWriter.run(
+            ["/bin/sh", "-c", "sleep 60"], in: NSTemporaryDirectory(), timeout: 0.5)
+        Issue.record("a hung child returned instead of timing out")
+    } catch let error as BeadWriter.WriteError {
+        guard case .timedOut = error else {
+            Issue.record("wrong error: \(error)")
+            return
+        }
+        #expect(error.errorDescription?.contains("did not finish") == true)
+    }
+    #expect(Date().timeIntervalSince(started) < 15)
+}
+
+/// vbx-b11: cancelling the calling task stops the child rather than leaving it.
+@MainActor
+@Test("Cancelling the task terminates the child")
+func runnerStopsOnCancellation() async throws {
+    let started = Date()
+    let task = Task {
+        try await BeadWriter.run(
+            ["/bin/sh", "-c", "sleep 60"], in: NSTemporaryDirectory(), timeout: 120)
+    }
+    try await Task.sleep(nanoseconds: 300_000_000)
+    task.cancel()
+    _ = try? await task.value
+    #expect(Date().timeIntervalSince(started) < 15)
+}
+
+/// vbx-b11: a cancel that lands before the child is launched was lost —
+/// `onCancel` found no running process, and the child then ran its full course.
+/// This is what failed the batch gate under a loaded parallel suite.
+@MainActor
+@Test("A task cancelled before launch still stops the child")
+func runnerStopsWhenCancelledBeforeLaunch() async throws {
+    let started = Date()
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await BeadWriter.run(
+            ["/bin/sh", "-c", "sleep 60"], in: NSTemporaryDirectory(), timeout: 120)
+    }
+    _ = try? await task.value
+    #expect(Date().timeIntervalSince(started) < 15)
+}

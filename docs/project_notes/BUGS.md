@@ -4,6 +4,95 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
+
+**Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was
+never narrowed. **Cause:** `fuzzyScore` applied the scattered-subsequence tier
+to the description, and a paragraph holds almost any short query's letters in
+order. **Fix:** the description matches by substring only; id, title, labels and
+assignee keep subsequence matching. **Regression test:**
+`descriptionMatchesBySubstringOnly` in `QueryAndLayoutTests.swift`.
+
+## 2026-12-18 — parity-check erased data fields named like volatile keys (vbx-9z25)
+
+**Symptom:** `normalise` dropped `path`, `source`, `version` and the other
+path/build-identity keys at every depth, so a wrong or mangled
+`commits[].files[].path` or `window.source` still read as `match`.
+
+**Fix:** those keys moved to `TOP_LEVEL_VOLATILE_KEYS`, dropped from the
+outermost object only; timings and wall-clock keys stay volatile at depth. The
+full parity run over every fixture still matches with the tighter comparison.
+
+**Regression test:** `test_path_like_volatile_keys_are_dropped_only_at_top_level`
+in `scripts/test-parity-check.py`.
+
+## 2026-12-18 — a user name in origin leaked into release-notes PR links (vbx-b90a)
+
+**Symptom:** on a credential-pinned clone (`https://<user>@github.com/…`),
+`release-notes.py --check` and test-packaging's RELEASES.md check failed
+although the committed file was right: `<user>@` was written into every PR link.
+
+**Fix:** `normalise_remote` drops userinfo and `.git`, and maps ssh forms to
+https. **Regression test:** test-packaging.py feeds seven URL shapes and asserts
+identical links.
+
+---
+
+## 2026-12-18 — br ran on the main thread and could deadlock or hang forever (vbx-b11)
+
+**Symptom:** the app froze for the life of every `br` call — up to about 34 s
+on one edit in the br 0.7.4 recovery case, and N back-to-back spawns for a
+priority change over N beads. A `br` hung on a lock froze it with no way out.
+
+**Cause:** `BeadWriter.run` sat in a `@MainActor` class with no suspension
+point: it read stdout to EOF, then stderr, then `waitUntilExit()`. A child
+filling the stderr pipe (about 64 KB) while stdout was open deadlocked both
+processes, and nothing bounded the wait.
+
+**Fix:** the runner is `nonisolated`, drains both pipes concurrently, waits
+through `terminationHandler`, terminates (then kills) a child after 60 s with
+`WriteError.timedOut`, and stops it when the calling task is cancelled.
+
+A first version lost a cancel that arrived before `process.run()`: `onCancel`
+found no running process and returned, and the child then ran its full course.
+The batch gate caught it under a loaded parallel suite. `ChildState` now records
+the cancel, and launching the child checks for one.
+
+**Regression tests:** `BeadWriterTests` — `runnerDrainsBothPipes` (300 KB on
+stderr), `runnerTimesOutAHungChild`, `runnerStopsOnCancellation`,
+`runnerStopsWhenCancelledBeforeLaunch`.
+
+## 2026-12-18 — a fetched tag made release-notes --check fail on a branch (vbx-kgpj)
+
+**Symptom:** after `git fetch` brought the tag of another PR's merge,
+`release-notes.py --check` failed on a feature branch and told the session to
+regenerate `docs/RELEASES.md` — a file only the release bot's commit should edit.
+
+**Cause:** `releases()` listed every tag in the repository, not those reachable
+from `HEAD`.
+
+**Fix:** `git for-each-ref --merged HEAD` (one process, messages included).
+
+**Regression test:** `test-packaging.py`, "Release notes": a tag on a side branch
+leaves `--check` passing and unlisted.
+
+**Prevention:** a generated file must be derived from the tree it lives in.
+
+---
+
+## 2026-12-18 — Parity skipped a bv that refused or moved its subtree (vbx-7vuc)
+
+**Symptom:** a bv exiting non-zero while vbx-cli answered, or a bv payload with
+no `bv_path`, was appended to `skipped`; `exit_status` ignores skips, so the
+verify step stayed green and the skips were buried among about 6,400 routine
+scope skips.
+
+**Fix:** both cases are differences, and routine scope skips are counted, not
+listed, without `--verbose`.
+
+**Regression test:** `test_bv_failure_is_a_difference` in
+`scripts/test-parity-check.py`.
+
 ## 2026-12-18 — br 0.7.5+'s SYNC_CONFLICT refusal was unrecognised (vbx-be9)
 
 **Symptom:** an edit `br` refused with exit 6 `SYNC_CONFLICT` (a WAL holding

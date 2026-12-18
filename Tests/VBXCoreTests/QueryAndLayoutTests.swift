@@ -125,6 +125,19 @@ func subsequenceMatching() {
     #expect(!IssueQuery.isSubsequence("cba", of: "abc"))
 }
 
+@Test("An absent word does not match a long description by scattered letters")
+func descriptionMatchesBySubstringOnly() {
+    let words = String(repeating: "alpha beta gamma delta epsilon yankee cobalt nimble ", count: 30)
+    let long = Issue(id: "z1", title: "Unrelated", description: words)
+    #expect(IssueQuery.fuzzyScore(issue: long, query: "sync") == nil)
+    #expect(IssueQuery.rank([long], query: "sync").isEmpty)
+    // A real substring in the description still matches.
+    #expect(IssueQuery.fuzzyScore(issue: long, query: "cobalt") != nil)
+    // Title keeps subsequence matching.
+    let titled = Issue(id: "z2", title: "synchronise")
+    #expect(IssueQuery.fuzzyScore(issue: titled, query: "snc") != nil)
+}
+
 @Test("Search overrides the sort order so relevance is preserved")
 func searchBeatsSort() {
     let query = IssueQuery(filter: .all, searchText: "o", sort: .priority)

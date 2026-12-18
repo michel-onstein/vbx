@@ -1773,6 +1773,52 @@ def test_release_notes() -> None:
         check("a hand-edited file is caught", result.returncode != 0)
         check("...and says how to fix it", "release-notes.py" in result.stderr)
 
+    # Regression (vbx-b90a): a credential-pinned origin carries a user name,
+    # which leaked into every PR link and failed --check on that machine.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("release_notes", NOTES)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    want = "https://github.com/acme/widget"
+    for shape in ("https://github.com/acme/widget",
+                  "https://github.com/acme/widget.git",
+                  "https://someone@github.com/acme/widget",
+                  "https://someone@github.com/acme/widget.git",
+                  "https://user:token@github.com/acme/widget.git",
+                  "git@github.com:acme/widget.git",
+                  "ssh://git@github.com/acme/widget.git"):
+        check(f"origin {shape} links as {want}",
+              module.normalise_remote(shape) == want,
+              module.normalise_remote(shape))
+
+    # Regression (vbx-kgpj): CI tags nearly every merge, and a fetch brings the
+    # tag of a PR this branch does not contain. Listing every tag made --check
+    # demand a regeneration the branch must not commit.
+    with tempfile.TemporaryDirectory() as raw:
+        side = Path(raw) / "side"
+        bump_repo(side)
+        commit(side, "Do a thing")
+        run_bump(side)
+        env = {**os.environ, **GIT_ENV}
+        home = subprocess.run(
+            ["git", "branch", "--show-current"], cwd=side, check=True,
+            capture_output=True, text=True, env=env).stdout.strip()
+        subprocess.run(["git", "switch", "-q", "-c", "other"], cwd=side,
+                       check=True, capture_output=True, env=env)
+        commit(side, "Land elsewhere")
+        run_bump(side)
+        subprocess.run(["git", "switch", "-q", home], cwd=side, check=True,
+                       capture_output=True, env=env)
+        check("the side branch's tag exists",
+              len(tags_in(side)) == 2, str(tags_in(side)))
+        result = subprocess.run(
+            ["python3", str(side / "scripts" / "release-notes.py"), "--check"],
+            cwd=side, capture_output=True, text=True)
+        check("a tag on another branch does not stale --check",
+              result.returncode == 0, result.stderr.strip())
+        check("...and is not listed",
+              "(1 release)" in result.stdout, result.stdout.strip())
+
 
 def test_release_workflow() -> None:
     """The workflow delegates rather than reimplementing the bump."""

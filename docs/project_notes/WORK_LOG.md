@@ -5,6 +5,62 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
+
+`IssueQuery.fuzzyScore` matches the description by substring only; the doc
+comment now says which fields are indexed. `SearchTests.plainSearchIsLocal`
+queried `loader`, which had matched the demo's open beads only through
+description subsequences; it now queries `kanban`.
+
+## 2026-12-18 — a reload walks history again (vbx-orf)
+
+`reload()` marked history unloaded and nothing restarted the walk, so after any
+edit the commit-count column emptied and the History view showed "not loaded"
+until the next commit. It now starts the walk in the background; stale comment
+corrected. Test: `reloadRestartsTheWalk` in `HistoryViewTests`.
+
+## 2026-12-18 — parity-check compares nested paths again (vbx-9z25)
+
+`scripts/parity-check.py` scopes `path`, `source`, `version` and the other
+path/build-identity volatile keys to the top level, so file paths in correlated
+commits and orphan windows are compared. All 17 workspaces still match against
+bv 0.26.0.
+
+## 2026-12-18 — release-notes.py normalises the origin URL (vbx-b90a)
+
+`repo_url()` now goes through `normalise_remote`, which strips a user name and
+`.git` and maps ssh forms to https, so `--check` passes on credential-pinned
+clones. Test in `scripts/test-packaging.py`.
+
+---
+
+## 2026-12-18 — br runs off the main actor, with both pipes drained and a timeout (vbx-b11)
+
+`BeadWriter.run` is `nonisolated`: it drains stdout and stderr concurrently,
+waits through `terminationHandler`, and terminates a child after 60 s with a
+`WriteError.timedOut` the user sees; cancelling the task stops the child too.
+Three tests cover a child writing 300 KB to stderr, one that never exits, and
+cancellation. The unrelated Keychain round-trip test fails in this sandbox.
+
+## 2026-12-18 — release-notes.py reads only tags merged into HEAD (vbx-kgpj)
+
+`releases()` lists `refs/tags/<semver>` with one
+`git for-each-ref --merged HEAD`, message included, instead of `git tag -l`
+plus a `git tag -l <tag>` per release; `main` renders once rather than twice
+for `--check`. A tag CI cut on another branch no longer makes a feature branch's
+`docs/RELEASES.md` look stale. See BUGS.md, 2026-12-18.
+
+---
+
+## 2026-12-18 — Parity fails when bv errors or its subtree is missing (vbx-7vuc)
+
+`parity-check.py` counted a bv that exited non-zero, or answered without the
+`bv_path` subtree, as a skip, so a bv upgrade that renamed a flag or moved a
+report left the run green. Both are now differences. The roughly 6,400 routine
+"compared over X only" skips print as one count per workspace unless
+`--verbose`. `test-parity-check.py` runs `compare_workspace` against fake
+binaries for both cases.
+
 ## 2026-12-18 — br 0.7.5+ sync conflicts are shown, never retried (vbx-be9)
 
 `BeadWriter` recognises `br`'s exit 6 `SYNC_CONFLICT` refusal by its code: it

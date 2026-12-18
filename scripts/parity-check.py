@@ -10,7 +10,9 @@ than by loosening the comparison until it passes:
 
 *Volatile fields.* A timestamp, a wall-clock duration or an absolute path
 differs between two runs of the *same* binary. Those keys are enumerated in
-VOLATILE_KEYS and stripped from both sides before comparing. The list is
+VOLATILE_KEYS and stripped from both sides before comparing (the path- and
+build-identity ones, TOP_LEVEL_VOLATILE_KEYS, only from the top level: nested
+they are data). The list is
 deliberately short and specific: dropping `data_hash` would hide exactly the
 class of bug this script exists to catch.
 
@@ -232,6 +234,16 @@ VOLATILE_KEYS = {
     "ms",  # timing
     "elapsed_ms",  # timing
     "duration_ms",  # timing: each history strategy's run time
+    "usage_hints",  # prose, tuned per tool
+    "commands",  # copy-paste helpers naming the tool itself
+    "history_status",  # depends on whether a git walk was reachable
+}
+
+# Keys that are volatile only on the payload itself, where they name the
+# run: an absolute path or a build. Nested, the same names are data — a
+# correlated commit's `files[].path`, an orphan window's `source` — and
+# dropping them there is how a wrong path read as a match (vbx-9z25).
+TOP_LEVEL_VOLATILE_KEYS = {
     "source",  # absolute path
     "path",  # absolute path
     "config_path",  # absolute path
@@ -239,9 +251,6 @@ VOLATILE_KEYS = {
     "output_dir",  # absolute path
     "version",  # build identity
     "contract_version",  # build identity
-    "usage_hints",  # prose, tuned per tool
-    "commands",  # copy-paste helpers naming the tool itself
-    "history_status",  # depends on whether a git walk was reachable
 }
 
 # bv envelope keys vbx deliberately does not emit, each with its reason. This
@@ -1922,8 +1931,11 @@ def strip_bv_zero_times(value, keys: set[str]):
     return value
 
 
-def normalise(value):
+def normalise(value, top: bool = True):
     """Strips volatile keys and rounds floats so two runs can be compared.
+
+    `TOP_LEVEL_VOLATILE_KEYS` go only from the outermost object; the others
+    go at every depth.
 
     Floats are rounded rather than compared exactly: the two binaries marshal
     the same float64 through different JSON encoders, and a last-bit difference
@@ -1931,12 +1943,12 @@ def normalise(value):
     """
     if isinstance(value, dict):
         return {
-            key: normalise(item)
+            key: normalise(item, False)
             for key, item in sorted(value.items())
-            if key not in VOLATILE_KEYS
+            if key not in VOLATILE_KEYS and not (top and key in TOP_LEVEL_VOLATILE_KEYS)
         }
     if isinstance(value, list):
-        return [normalise(item) for item in value]
+        return [normalise(item, False) for item in value]
     if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
         return str(value)
     return value
@@ -2002,6 +2014,30 @@ def implemented_commands(vbx: str, cwd: Path) -> set[str]:
     # The report flags are a mode rather than a robot command, listed apart.
     return ({entry["flag"] for entry in listing["commands"]}
             | set(listing.get("exports", [])))
+
+
+def bv_refusal_difference(status: int, stderr: str) -> str:
+    """The difference reported when bv exits non-zero where vbx-cli answered.
+
+    vbx answering where bv refuses is itself a parity difference, and a bv
+    upgrade that renames a flag would otherwise turn every affected
+    comparison into a quiet skip.
+    """
+    return f"bv exited {status} where vbx-cli answered: {stderr.strip()[:80]}"
+
+
+def missing_bv_payload_difference(bv_path: str | None) -> str:
+    """The difference reported when bv's answer lacks the subtree compared.
+
+    A bv upgrade that moves a report under another key would otherwise skip
+    every comparison of it.
+    """
+    return f"bv payload has no {bv_path}"
+
+
+def is_routine_skip(reason: str) -> bool:
+    """True for a skip that only says a comparison is outside this fixture's scope."""
+    return "compared over " in reason or reason.endswith("is compared only for the commands that name it")
 
 
 def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
@@ -2081,7 +2117,7 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
             differed.append((name, [f"vbx-cli exited {vbx_status}: {vbx_err.strip()}"]))
             continue
         elif bv_status != 0:
-            skipped.append((name, f"bv exited {bv_status}: {bv_err.strip()[:80]}"))
+            differed.append((name, [bv_refusal_difference(bv_status, bv_err)]))
             continue
 
         try:
@@ -2094,7 +2130,7 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
             continue
 
         if bv_payload is None:
-            skipped.append((name, f"bv payload has no {entry.get('bv_path')}"))
+            differed.append((name, [missing_bv_payload_difference(entry.get("bv_path"))]))
             continue
         vbx_payload = select_keys(vbx_payload, entry.get("keys"))
         bv_payload = select_keys(bv_payload, entry.get("keys"))
@@ -2237,8 +2273,13 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
         else:
             paths = ", ".join(difference_path(difference) for difference, _ in accepted)
             print(f"  declared   --{name}: {paths}")
+    routine = [item for item in skipped if is_routine_skip(item[1])]
     for name, reason in skipped:
-        print(f"  skip       --{name}: {reason}")
+        if verbose or not is_routine_skip(reason):
+            print(f"  skip       --{name}: {reason}")
+    if routine and not verbose:
+        print(f"  skip       {len(routine)} comparisons outside this fixture's scope"
+              " (--verbose lists them)")
     for name in vbx_only:
         print(f"  vbx-only   --{name}")
     for name in missing:
