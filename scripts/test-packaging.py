@@ -2062,9 +2062,12 @@ def test_cask_lint() -> None:
         return
     result = subprocess.run([str(RELEASE), "--lint-cask"],
                             capture_output=True, text=True, cwd=ROOT)
+    # The detail is brew style's own output, not the tail of the run: the tail is
+    # release.sh's closing advice, which said nothing about why CI's lint failed.
+    said = result.stdout.split("==> brew style", 1)[-1].split("\nLinted ", 1)[0]
     check("the cask passes brew style",
           result.returncode == 0 and "no offenses detected" in result.stdout,
-          (result.stdout + result.stderr).strip()[-300:])
+          f"exit {result.returncode}: {said.strip()[-600:]} {result.stderr.strip()[-600:]}")
 
 
 def test_built_bundle_carries_the_tag() -> None:
