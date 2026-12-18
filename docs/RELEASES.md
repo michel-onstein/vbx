@@ -7,6 +7,18 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.11 — 2026-12-18
+
+### Fixes
+
+- fix(history): bound the history cache and drop entries for a superseded HEAD (vbx-avjt)
+- test(packaging): scrub VBX_* from the live release.sh test's environment (vbx-7q1n)
+- fix(workspace): a workspace switch no longer carries the alert label, sprint, search and site-export state over (vbx-thv)
+- perf(parity): run the comparisons of a workspace concurrently, report unchanged (vbx-cl0v)
+- fix(list): Open filter keeps blocked, deferred and review beads, as bv's does (vbx-irnd)
+- refactor(parity): one gate and one runner table for the five comparison kinds (vbx-7y7d)
+- fix(history): show commit authors and messages in UTF-8 when the commit carries an encoding (vbx-b5lq)
+
 ## 0.32.10 — 2026-12-18
 
 ### Fixes
