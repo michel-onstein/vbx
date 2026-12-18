@@ -15,6 +15,15 @@ for `--check`. A tag CI cut on another branch no longer makes a feature branch's
 
 ---
 
+## 2026-12-18 — Parity fails when bv errors or its subtree is missing (vbx-7vuc)
+
+`parity-check.py` counted a bv that exited non-zero, or answered without the
+`bv_path` subtree, as a skip, so a bv upgrade that renamed a flag or moved a
+report left the run green. Both are now differences. The roughly 6,400 routine
+"compared over X only" skips print as one count per workspace unless
+`--verbose`. `test-parity-check.py` runs `compare_workspace` against fake
+binaries for both cases.
+
 ## 2026-12-18 — br 0.7.5+ sync conflicts are shown, never retried (vbx-be9)
 
 `BeadWriter` recognises `br`'s exit 6 `SYNC_CONFLICT` refusal by its code: it

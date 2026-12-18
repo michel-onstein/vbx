@@ -2004,6 +2004,30 @@ def implemented_commands(vbx: str, cwd: Path) -> set[str]:
             | set(listing.get("exports", [])))
 
 
+def bv_refusal_difference(status: int, stderr: str) -> str:
+    """The difference reported when bv exits non-zero where vbx-cli answered.
+
+    vbx answering where bv refuses is itself a parity difference, and a bv
+    upgrade that renames a flag would otherwise turn every affected
+    comparison into a quiet skip.
+    """
+    return f"bv exited {status} where vbx-cli answered: {stderr.strip()[:80]}"
+
+
+def missing_bv_payload_difference(bv_path: str | None) -> str:
+    """The difference reported when bv's answer lacks the subtree compared.
+
+    A bv upgrade that moves a report under another key would otherwise skip
+    every comparison of it.
+    """
+    return f"bv payload has no {bv_path}"
+
+
+def is_routine_skip(reason: str) -> bool:
+    """True for a skip that only says a comparison is outside this fixture's scope."""
+    return "compared over " in reason or reason.endswith("is compared only for the commands that name it")
+
+
 def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
                       label: str, verbose: bool, only_named: bool = False) -> tuple[int, int]:
     """Runs every comparison over one workspace and prints the result.
@@ -2081,7 +2105,7 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
             differed.append((name, [f"vbx-cli exited {vbx_status}: {vbx_err.strip()}"]))
             continue
         elif bv_status != 0:
-            skipped.append((name, f"bv exited {bv_status}: {bv_err.strip()[:80]}"))
+            differed.append((name, [bv_refusal_difference(bv_status, bv_err)]))
             continue
 
         try:
@@ -2094,7 +2118,7 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
             continue
 
         if bv_payload is None:
-            skipped.append((name, f"bv payload has no {entry.get('bv_path')}"))
+            differed.append((name, [missing_bv_payload_difference(entry.get("bv_path"))]))
             continue
         vbx_payload = select_keys(vbx_payload, entry.get("keys"))
         bv_payload = select_keys(bv_payload, entry.get("keys"))
@@ -2237,8 +2261,13 @@ def compare_workspace(vbx: str, bv: str, bv_skip: str | None, workspace: Path,
         else:
             paths = ", ".join(difference_path(difference) for difference, _ in accepted)
             print(f"  declared   --{name}: {paths}")
+    routine = [item for item in skipped if is_routine_skip(item[1])]
     for name, reason in skipped:
-        print(f"  skip       --{name}: {reason}")
+        if verbose or not is_routine_skip(reason):
+            print(f"  skip       --{name}: {reason}")
+    if routine and not verbose:
+        print(f"  skip       {len(routine)} comparisons outside this fixture's scope"
+              " (--verbose lists them)")
     for name in vbx_only:
         print(f"  vbx-only   --{name}")
     for name in missing:
