@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — the store caches its derived collections (vbx-x7b)
+
+`issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,
+so `dependents(of:)`, `selectedIssue` and `select(id:)` are lookups instead of scans.
+`visibleIssues` and `commitCounts` are memoised and cleared by the `didSet` of every input
+(`issues`, `query`, `metrics`, `actionable`, `history`, `historyLoaded`, `repos`,
+`repoFilter`, `searchMode`, `searchMinScore`, `searchResults`, `recipeIDs`). A hash-gated
+no-op `reload()` no longer raises `isLoading` or reassigns `info` and `operationError`, so it
+publishes nothing. `DerivedCollectionCacheTests` holds each input's invalidation and the
+no-publication reload. Not done: the sidebar's four `IssueQuery.apply` count calls.
+
 ## 2026-12-18 — editing routes to the member that owns the bead (vbx-jwag)
 
 A multi-repository workspace was read-only for edits because the app did not know where
