@@ -1064,6 +1064,12 @@ func (s *Session) triageHistoryGate() string {
 // which travels in the payload so a caller can tell a low staleness signal
 // from an absent one.
 func (s *Session) triageHistory(issues []model.Issue) (*bvcorrelation.HistoryReport, string) {
+	return s.boundedHistory(issues, triageHistoryLimit)
+}
+
+// boundedHistory is triageHistory with the commit limit chosen by the caller:
+// triage walks 200 commits, bv's graph export 500.
+func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelation.HistoryReport, string) {
 	type outcome struct {
 		report *bvcorrelation.HistoryReport
 		err    error
@@ -1079,7 +1085,7 @@ func (s *Session) triageHistory(issues []model.Issue) (*bvcorrelation.HistoryRep
 			}
 			done <- result
 		}()
-		report, err := s.triageReport(issues)
+		report, err := s.triageReport(issues, limit)
 		result = outcome{report, err}
 	}()
 

@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — the Pages export graph carries history and a pinned clock (vbx-q83)
+
+`export_site` with `interactive_graph` now does what bv 0.26's `--export-graph`
+does: triage waits for Phase 2, reads the pinned clock (`robotNow()`), and is
+given the git history (500 commits, bv's graph limit) — the same history is
+passed to `graph.html`, which then shows `history_stats`. The history is gated
+like triage's: none under `SOURCE_DATE_EPOCH`, none unless the workspace
+directory itself holds `.git`. Test: `TestExportSiteGraphCarriesHistoryLikeBV`.
+A byte comparison against bv's payload was not added.
+
 ## 2026-12-18 — a `.git` event that moves no `HEAD` walks nothing (vbx-s58)
 
 The repository watch's handler, now `ProjectStore.gitDidChange()`, first asks the
