@@ -195,7 +195,12 @@ struct IssueListView: View {
             uncommittedReason: { id in store.dirtyBeads.reason(for: id) },
             accessories: { spec, row in
                 spec.id == SortColumn.title.rawValue ? titleAccessories(row) : .none
-            }
+            },
+            drawnContext: AnyHashable(
+                DrawnContext(
+                    filteredLabels: store.query.labels,
+                    hasGitRepository: store.hasGitRepository,
+                    pageRankStatus: store.metrics.status?.pageRank))
         )
         // Shows where columns were hidden, and brings them back on a
         // double-click. Drawn over the table because a styled divider is not
@@ -630,7 +635,15 @@ extension IssueRow {
     }
 }
 
-struct IssueRow: Identifiable {
+/// What the list's cells read from the store rather than from a row. Hashed
+/// into every row's fingerprint, so a change reloads the table.
+struct DrawnContext: Hashable {
+    let filteredLabels: Set<String>
+    let hasGitRepository: Bool
+    let pageRankStatus: MetricStatusEntry?
+}
+
+struct IssueRow: Identifiable, Hashable {
     let issue: Issue
     let blocks: Int
     let blockedBy: Int
