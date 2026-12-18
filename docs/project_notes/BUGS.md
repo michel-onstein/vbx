@@ -19,6 +19,30 @@ notification needs a bundled app and was not exercised.
 
 ---
 
+## 2026-12-18 — objgit ignored diff.renameLimit and diff.algorithm (vbx-6xk2)
+
+**Symptom:** with a local `diff.renameLimit=1`, `show --name-status` printed three `R095` where
+git prints three `D` and three `A`; with `diff.algorithm=histogram`, `show --numstat` printed
+`15\t15` where git prints `25\t25`. **Cause:** `rename.go` fixed the limit at git's default of
+1000, and `linediff.go` is always Myers; `open` read only `core.quotePath` and `diff.renames`.
+**Fix:** `diff.renameLimit` is read and applied as git's `too_many_rename_candidates` (unlimited
+at zero, the `-C -C` degrade for `--follow`); a non-Myers `diff.algorithm` refuses `--numstat`
+command lines, and a value git rejects fails `log` and `show`. **Regression test:**
+`TestRenameLimitMatchesGit`, `TestFollowUnderARenameLimitMatchesGit`,
+`TestDiffAlgorithmRefusesLineCounts`, `TestRejectedDiffConfigFailsAsGitDoes`, all against real
+git.
+
+---
+
+## 2026-12-18 — The generated docs site linked to pages it never rendered (vbx-4hmx)
+
+**Symptom:** nine links in `docs/html/` (`project_notes/BUGS.html`, `WORK_LOG.html`,
+`DECISIONS.html` x7) pointed at pages that do not exist. **Cause:** `build-docs.py` renders only
+`docs/*.md`, but `rewrite_links` turned every relative `.md` href into `.html`; `--check` compared
+bytes, so it passed. **Fix:** a link to a rendered page becomes `.html`; any other Markdown link
+stays Markdown, re-rooted with `../`. `--check` now fails on a relative href whose target is
+missing. **Regression test:** `scripts/test-build-docs.py`.
+
 ## 2026-12-18 — Settings toggles were lost on quit and never applied to the first open (vbx-nmm)
 
 **Symptom:** "Skip expensive metrics on open" could not affect the open it names, and all three

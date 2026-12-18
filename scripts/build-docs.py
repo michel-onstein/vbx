@@ -76,19 +76,42 @@ def restore_mermaid(rendered: str, blocks: list[str]) -> str:
     return rendered
 
 
-def rewrite_links(rendered: str) -> str:
-    """Point .md links at their generated .html siblings.
+def rewrite_links(rendered: str, pages: frozenset[str] = frozenset()) -> str:
+    """Point links at where the target is, seen from the page in html/.
 
-    Links written relative to docs/ that already reach into html/ (e.g. the
-    README pointing at html/index.html) are flattened, because the rendered
-    pages themselves live in html/.
+    Links are written relative to docs/, but the rendered pages live in
+    docs/html/. A link to a page this script renders (`pages` is their file
+    stems) becomes its .html sibling. A link to any other Markdown file —
+    `project_notes/DECISIONS.md` is never rendered — stays Markdown and is
+    re-rooted one level up, so it reaches the file instead of a page that does
+    not exist. Links that already reach into html/ are flattened.
     """
+
+    def fix(m: re.Match[str]) -> str:
+        prefix, target, tail = m.group(1), m.group(2), m.group(3)
+        flat = re.sub(r"^(?:\./)?(?:html/)?", "", target)
+        if "/" not in flat and flat in pages:
+            return f'{prefix}{flat}.html{tail}'
+        return f'{prefix}../{target}.md{tail}'
+
     rendered = re.sub(
-        r'(href="(?!https?:)[^"#]*?)\.md(?=[#"])',
-        lambda m: m.group(1) + ".html",
+        r'(href=")(?!https?:|mailto:|/)([^"#]*?)\.md((?:#[^"]*)?")',
+        fix,
         rendered,
     )
     return re.sub(r'href="(?:\./)?html/', 'href="', rendered)
+
+
+def dead_links(page: Path) -> list[str]:
+    """Relative hrefs in a rendered page whose target does not exist."""
+    dead = []
+    for href in re.findall(r'href="([^"]*)"', page.read_text(encoding="utf-8")):
+        path = href.split("#", 1)[0]
+        if not path or re.match(r"[a-z][a-z0-9+.-]*:", path) or path.startswith("/"):
+            continue
+        if not (page.parent / path).exists():
+            dead.append(href)
+    return dead
 
 
 def title_of(md_text: str, fallback: str) -> str:
@@ -409,6 +432,7 @@ def build(out: Path = OUT, vendor: bool = True) -> int:
             print(f"warning: could not vendor mermaid.js ({exc}); diagrams will not render")
             MERMAID_LOCAL.write_text("/* mermaid.js not vendored */\n")
 
+    pages = frozenset(p.stem for p in ordered)
     titles = {p: title_of(p.read_text(encoding="utf-8"), p.stem) for p in ordered}
 
     md = markdown.Markdown(
@@ -425,7 +449,7 @@ def build(out: Path = OUT, vendor: bool = True) -> int:
         body = md.convert(stripped)
         body = restore_mermaid(body, blocks)
         body = wrap_tables(body)
-        body = rewrite_links(body)
+        body = rewrite_links(body, pages)
 
         target = out / (src.stem + ".html")
         nav_items = []
@@ -486,6 +510,13 @@ def check() -> int:
                 stale.append(f"{rendered.name} (never generated)")
             elif committed.read_bytes() != rendered.read_bytes():
                 stale.append(rendered.name)
+
+        # `compare bytes` cannot see a link to nothing: nine of them shipped
+        # while it passed. Judge the rendered pages, which sit beside the
+        # committed ones, so a relative href resolves the same way.
+        for committed in sorted(OUT.glob("*.html")):
+            for href in dead_links(committed):
+                stale.append(f"{committed.name} (dead link {href})")
 
         # A page whose source is gone is drift in the other direction: it is
         # still served, and nothing produces it any more.

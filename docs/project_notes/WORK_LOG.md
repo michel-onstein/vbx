@@ -15,6 +15,20 @@ of a tapped notification. Tests: `AlertFilterTests`. See BUGS.md, 2026-12-18 (vb
 
 ---
 
+## 2026-12-18 — objgit honours diff.renameLimit and refuses other diff algorithms (vbx-6xk2)
+
+The rename limit comes from the repository's `diff.renameLimit`, with git's degrade for
+`--follow`'s copy search; under `diff.algorithm` other than Myers, `--numstat` is refused rather
+than answered with Myers counts. ADR-027's list of differences from git updated. See BUGS.md.
+
+---
+
+## 2026-12-18 — Docs site has no dead links (vbx-4hmx)
+
+`build-docs.py` now points links at unrendered Markdown (`../project_notes/X.md`) instead of a
+non-existent `.html`, and `--check` fails on any relative href whose target is missing. Site
+regenerated. Tests: `scripts/test-build-docs.py`.
+
 ## 2026-12-18 — Settings toggles persist (vbx-nmm)
 
 `terminalKeysEnabled`, `skipPhase2` and `notifyOnCriticalAlerts` are written to `UserDefaults` on
