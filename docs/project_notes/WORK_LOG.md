@@ -5,6 +5,19 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
+
+`Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for
+every value flag and switch. The parser reads it (one `split` for `--flag=value`, one parser per kind
+for numbers, booleans and percents), the request builders read it through `Options.fields(_:)` (which
+sends a flag under its request key), `Options.require(_:for:)` is the single "requires --flag" error,
+and `--help` prints its common, scope, report, search, `--no-hooks` and `--id-pattern` lines from it
+(byte-identical to before). `Options` lost its 55 stored fields for a `values` dictionary. Command
+flags (`--robot-*`, `--feedback-*`, `--save-baseline`) stay in `robotCommands` and the parser's switch.
+A flag's `--help` text outside those sections (the pair lines, priority) is still hand-written.
+Checked by running 50 invocations through the old and new binary: same output and exit codes. Tests:
+`FlagSpecsTests`; `test-parity-check.py` now reads parsed flags from the table.
+
 ## 2026-12-18 — Reusing the opened repository: measured, not worth it (vbx-czvu)
 
 `Engine/bridge/objgit/bench_test.go` times one history report's eight command lines (rev-parse, three

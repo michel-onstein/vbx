@@ -324,6 +324,11 @@ them.
   window's patterns happen to be registered. The app registers `br`'s id
   shape for the workspace's prefix; `vbx-cli` registers only `--id-pattern`,
   as bv does. See ADR-027.
+- **A vbx-cli flag is declared once, in `FlagSpecs`** (VBXCore): its name, kind, aliases, engine
+  request key and `--help` line. The parser, `Options.fields(_:)` and `usageText()` read it, so
+  `=value`, number validation and the request key are never written per flag. A new value flag is a
+  `FlagSpec` row plus its names in the request closure; an `Options` field for it is a mistake. Command
+  flags stay in `robotCommands`. See vbx-q983.
 - **Where a vbx-cli modifier applies is declared once, in `ModifierRules`**
   (VBXCore) — bv's `modifierRules`, in bv's order, with bv's message and
   **exit 1** — bv's status for these, as for a flag value it cannot parse
