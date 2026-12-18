@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — a failed gh lookup no longer tags a patch (vbx-kauk)
+
+`version-bump.sh` now checks `gh pr view`'s exit status: a failure is `gh-failed`, not
+`no-labels`, and fails the run under `GITHUB_ACTIONS`. `test-packaging.py` covers it with a
+failing `gh` stub.
+
+---
+
 ## 2026-12-18 — the store caches its derived collections (vbx-x7b)
 
 `issuesByID`, `beadTitles` and a dependents index are now stored when `issues` is assigned,

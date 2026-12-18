@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — a failed gh label lookup was reported as an unlabelled PR (vbx-kauk)
+
+**Symptom:** `version-bump.sh` ran `gh pr view … || true`, so an expired token, rate limit or
+outage read as "no labels" and a `semver:minor` PR was tagged as a patch. **Fix:** gh's exit
+status is checked; a failure reports `gh-failed`, and under `GITHUB_ACTIONS` the bump fails
+rather than tag a guess. **Regression test:** `test-packaging.py`, "Version bump", with a
+failing `gh` stub on the PATH.
+
+---
+
 ## 2026-12-18 — the first CI run failed two checks that pass on a Mac (vbx-cbhs)
 
 **Symptom:** the first `verify.yml` run failed `beads` (125 of 215 records
