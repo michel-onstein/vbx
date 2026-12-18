@@ -4,8 +4,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"golang.org/x/text/encoding/ianaindex"
 )
 
 // placeholders git's --format understands that this package expands. The
@@ -24,6 +26,13 @@ func validateFormat(format string) error {
 // validates the format.
 func expand(format string, c *object.Commit) (string, error) {
 	var b strings.Builder
+	var enc *commitText
+	if c != nil {
+		var err error
+		if enc, err = reencode(c); err != nil {
+			return "", err
+		}
+	}
 	for i := 0; i < len(format); i++ {
 		ch := format[i]
 		if ch != '%' {
@@ -59,23 +68,23 @@ func expand(format string, c *object.Commit) (string, error) {
 			i += 2
 		case strings.HasPrefix(rest, "an"):
 			if c != nil {
-				b.WriteString(c.Author.Name)
+				b.WriteString(enc.name)
 			}
 			i += 2
 		case strings.HasPrefix(rest, "ae"):
 			if c != nil {
-				b.WriteString(c.Author.Email)
+				b.WriteString(enc.email)
 			}
 			i += 2
 		case strings.HasPrefix(rest, "s"):
 			if c != nil {
-				subject, _ := splitMessage(c.Message)
+				subject, _ := splitMessage(enc.message)
 				b.WriteString(subject)
 			}
 			i++
 		case strings.HasPrefix(rest, "b"):
 			if c != nil {
-				_, body := splitMessage(c.Message)
+				_, body := splitMessage(enc.message)
 				b.WriteString(body)
 			}
 			i++
@@ -88,6 +97,36 @@ func expand(format string, c *object.Commit) (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// commitText is the author and message of a commit in UTF-8, which is what
+// git prints whatever the commit's own encoding.
+type commitText struct{ name, email, message string }
+
+// reencode converts a commit's author and message to UTF-8 as git's
+// logmsg_reencode does for a commit with an `encoding` header. A charset it
+// cannot convert from — unknown, or bytes invalid in it — is refused rather
+// than passed through raw, which would put invalid UTF-8 into the output.
+func reencode(c *object.Commit) (*commitText, error) {
+	t := &commitText{c.Author.Name, c.Author.Email, c.Message}
+	label := string(c.Encoding)
+	switch strings.ToLower(label) {
+	case "", "utf-8", "utf8":
+		return t, nil
+	}
+	e, err := ianaindex.IANA.Encoding(label)
+	if err != nil || e == nil {
+		return nil, unsupported("commit %s has encoding %q", c.Hash, label)
+	}
+	dec := e.NewDecoder()
+	for _, field := range []*string{&t.name, &t.email, &t.message} {
+		out, err := dec.String(*field)
+		if err != nil || !utf8.ValidString(out) {
+			return nil, unsupported("commit %s is not valid %q", c.Hash, label)
+		}
+		*field = out
+	}
+	return t, nil
 }
 
 func isHex(c byte) bool {

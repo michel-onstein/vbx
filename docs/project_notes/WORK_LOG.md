@@ -5,6 +5,76 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — history artifact cache is bounded (vbx-avjt)
+
+`Session.historyArtifacts` now remembers the HEAD it was built for (`historyHead`) and is
+emptied when HEAD moves, so a code-only commit no longer orphans every earlier extraction. It
+holds at most `maxHistoryArtifacts` (8) entries; per-bead and causal requests empty it when
+full. The key's `since` is truncated to the minute, so a relative `history_since` repeats
+within a minute instead of adding an entry per call. Test: `TestHistoryCacheStaysBounded`.
+
+## 2026-12-18 — the live release.sh test scrubs VBX_* (vbx-7q1n)
+
+`test-packaging.py` ran the real `release.sh --tag 99.0.0` with all of `os.environ` and only
+`VBX_SIGNING_CONFIG` pinned, but `package-app.sh` lets the environment supply every setting, so an
+exported `VBX_DEVELOPER_ID_APP` plus notary credentials could pass preflight and cut a release.
+`release_live_env` now drops every `VBX_*` variable, and the test asserts it did, on a polluted
+environment and on the one actually passed.
+
+## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
+
+`IssueFilter.open` keeps every status except closed and tombstone
+(`IssueStatus.isActive`), as bv's `!isClosedLikeStatus` does, so blocked,
+deferred, review and custom statuses no longer fall out of both Open and
+Closed. The sidebar counts follow, being computed through the same query.
+Test updated; FEATURE_PARITY.md notes it. The first attempt was reverted when
+the gutter-mark tests' edited row sorted to the bottom of the host on CI; they
+now raise a bead to P0 so the measured row stays near the top (BUGS.md).
+
+---
+
+## 2026-12-18 — parity-check runs its comparisons concurrently (vbx-cl0v)
+
+`compare_workspace` now classifies every entry first (missing, vbx-only, skipped, gated) and runs the
+rest in a `ThreadPoolExecutor` (`--jobs`/`-j`, default the CPU count capped at 8; `1` is the old
+serial run). Results are gathered in declaration order, so the report is unchanged. Export, hook and
+baseline comparisons run both binaries inside their one job, in turn, because they share an output
+path on purpose; each owns its scratch directory. Timed against bv v0.26.0 over all 17 workspaces:
+**43.3 s serial, 17.6 s with 8 jobs**, output byte-identical (`diff` of the two logs).
+`test-parity-check.py` asserts the report order and equality at one job and at four. Fixtures stay
+sequential, and the history fixtures were already built once each; overlapping fixtures is the next
+step if 17 s is still too long.
+
+---
+
+## 2026-12-18 — parity-check's five gate loops are one runner table (vbx-7y7d)
+
+`compare_workspace` ran the "missing / only_named / only / bv_skip" gate five times, once each for
+`COMPARISONS`, `FEEDBACK_COMPARISONS`, `BASELINE_SAVE_COMPARISONS`, `EXPORT_COMPARISONS` and
+`HOOK_COMPARISONS`, and the copies had drifted. It is now `gate(entry, label, only_named, bv_skip)`
+plus a `Kind` row per table (`KINDS`: name, implemented, run, optional precheck). The report is
+unchanged — checked byte-for-byte against the old code over every fixture. `test-parity-check.py`
+now holds all five tables to a real-fixture `only`, requires `only` on the kinds that need it, and
+asserts every entry runs over at least one fixture.
+
+---
+
+## 2026-12-18 — workspace switch resets sprint, search and site state (vbx-thv)
+
+`open` clears the alert label filter, sprint data and selection, search results and site export on
+a switch, and the failed-open branch clears the reports it left. Sprints load on open and reload;
+loaders drop an answer for a workspace that has since changed. See BUGS.md.
+
+---
+
+## 2026-12-18 — objgit converts encoded commits to UTF-8 (vbx-b5lq)
+
+Commits carrying an `encoding` header are re-encoded to UTF-8 for `%an`, `%ae`, `%s` and `%b`,
+as git does; an unknown charset is refused. `golang.org/x/text` is now a direct dependency (it
+was already acknowledged).
+
+---
+
 ## 2026-12-18 — a failed gh lookup no longer tags a patch (vbx-kauk)
 
 `version-bump.sh` now checks `gh pr view`'s exit status: a failure is `gh-failed`, not

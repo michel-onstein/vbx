@@ -4,6 +4,43 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — the gutter-mark tests measured whichever row the edit sorted to (vbx-irnd)
+
+**Symptom:** widening the Open filter failed "The mark sits next to the ID, and cannot reach
+it" on CI, twice, while it passed locally. **Cause:** the two tests that measure the
+uncommitted mark's pixels edited the first visible bead to P3, and the re-sort sent it to the
+last row — row 14 of 15 once Open kept blocked and deferred beads, at the bottom edge of the
+400pt host, where CI's table drew more than the row. **Fix:** `editNearTop` raises an open P1+
+bead to P0 so the measured row is among the first, whatever the filter keeps.
+**Regression test:** `requireNearTop` fails both tests if the edited row is ever in the
+bottom half of the table again.
+
+---
+
+## 2026-12-18 — workspace-scoped state survived a switch (vbx-thv)
+
+**Symptom:** the alert label filter, sprint selection, sprints, burndown, capacity, engine search
+results and site-export state were carried into the next workspace (so its alerts were narrowed by
+a label it may not have, and a stale `selectedSprintID` made its burndown throw); the failed-open
+branch left labels, triage, alerts, repos and history populated; a reload never refreshed sprints.
+**Fix:** `resetWorkspaceScopedState()` beside `resetWorkspaceFilters()` (now clearing the label
+filter) is called on a source switch and on a failed open; `open` and `reload` load the sprints;
+sprint, capacity, alert and search loaders check `workspaceGeneration` before publishing.
+**Regression test:** `FilterResetTests` (label filter, sprint selection, sprints follow a reload).
+Not done: one struct holding all per-workspace state; the helper keeps a single list instead.
+
+---
+
+## 2026-12-18 — objgit printed an encoded commit's raw bytes (vbx-b5lq)
+
+**Symptom:** a commit with an `encoding` header (`i18n.commitEncoding=ISO-8859-1`) printed
+`caf\xe9 subject` where git prints `café subject`, and invalid UTF-8 reached the JSON payload.
+**Fix:** `reencode` in `objgit/format.go` converts author, email and message to UTF-8 through
+`x/text`'s IANA table, and refuses (129, unsupported) a charset it does not know or bytes invalid
+in it. **Regression test:** `TestEncodedCommitsMatchGit`, `TestUnknownCommitEncodingIsRefused`.
+
+---
+
 ## 2026-12-18 — a failed gh label lookup was reported as an unlabelled PR (vbx-kauk)
 
 **Symptom:** `version-bump.sh` ran `gh pr view … || true`, so an expired token, rate limit or

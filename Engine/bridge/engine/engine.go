@@ -155,6 +155,7 @@ type Session struct {
 	// demand because most sessions never ask for history at all.
 	historyMu        sync.Mutex
 	historyArtifacts map[string]*correlation.HistoryArtifact
+	historyHead      string // the HEAD historyArtifacts was built for
 
 	// clockMu serialises use of the analyzer's reference instant. The
 	// analyzer outlives any one call, so each call that reads its clock sets

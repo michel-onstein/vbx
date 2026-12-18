@@ -189,11 +189,45 @@ def test_default_run_covers_every_fixture(parity) -> None:
 
     # A command scoped to one fixture must name one that exists, or it is
     # skipped everywhere and never compared at all.
-    for entry in parity.COMPARISONS:
-        for name in entry.get("only", ()):
-            check(f"--{entry['vbx']} is scoped to a real fixture ({name})", name in names)
+    # That holds for all five kinds of comparison, not COMPARISONS alone: a
+    # typo in an export, hook, feedback or baseline `only` otherwise meant the
+    # comparison never ran and nothing failed (vbx-7y7d).
+    runs_anywhere = any(not fixture.get("only_named", False) for fixture in parity.FIXTURES)
+    fixtures = set(names)
+    optional = ("COMPARISONS", "FEEDBACK_COMPARISONS")
+    for kind in parity.KINDS:
+        for entry in kind.entries():
+            label = kind.name(entry)
+            for name in entry.get("only", ()):
+                check(f"--{label} is scoped to a real fixture ({name})", name in fixtures)
+            if kind.table not in optional:
+                check(f"--{label} names the fixtures it runs over", "only" in entry)
+            check(f"--{label} runs over at least one fixture",
+                  bool(set(entry["only"]) & fixtures) if "only" in entry else runs_anywhere)
     sprints = ROOT / "Fixtures" / "sprints" / ".beads" / "sprints.jsonl"
     check("the sprints fixture has a sprint file", sprints.exists(), str(sprints))
+
+
+def test_gate(parity) -> None:
+    print("\nThe gate every comparison passes through (vbx-7y7d)")
+    gate = parity.gate
+    check("an unscoped entry runs over any fixture", gate({}, "demo", False, None) is None)
+    check("an only_named fixture skips an unscoped entry",
+          "only for the commands that name it" in (gate({}, "search", True, None) or ""))
+    check("an only_named fixture runs an entry that names it",
+          gate({"only": ["search"]}, "search", True, None) is None)
+    check("a scoped entry is skipped over another fixture",
+          gate({"only": ["a", "b"]}, "demo", False, None) == "compared over a, b only")
+    check("with no usable bv an eligible entry is skipped with the reason",
+          gate({}, "demo", False, "no bv") == "no bv")
+    check("scope is reported before the bv reason",
+          gate({"only": ["a"]}, "demo", False, "no bv") == "compared over a only")
+    check("all five tables are covered by KINDS",
+          [kind.table for kind in parity.KINDS]
+          == ["COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
+              "EXPORT_COMPARISONS", "HOOK_COMPARISONS"])
+    check("every KINDS table exists", all(isinstance(kind.entries(), list)
+                                          for kind in parity.KINDS))
 
 
 def test_history_workspace(parity) -> None:
@@ -1283,6 +1317,52 @@ def test_bv_failure_is_a_difference(parity) -> None:
           and not parity.is_routine_skip("bv is not installed"))
 
 
+def test_report_is_independent_of_concurrency(parity) -> None:
+    print("\nComparisons run in a pool but report in declaration order (vbx-cl0v)")
+    import contextlib
+    import io
+
+    def fake(directory: Path, name: str, body: str) -> str:
+        path = directory / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+        return str(path)
+
+    names = ["robot-a", "robot-b", "robot-c", "robot-d"]
+    listing = json.dumps({"commands": [{"flag": n} for n in names]})
+    # The first command is the slowest, so a pool that reported in finishing
+    # order would print it last.
+    vbx = ("case \"$1\" in --list-commands) echo '%s';; --robot-a) sleep 1; echo '{\"x\":1}';; "
+           "*) echo '{\"x\":1}';; esac\n" % listing)
+    entries = [{"vbx": n, "bv": n} for n in names]
+    saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+    outputs = {}
+    with tempfile.TemporaryDirectory() as raw:
+        directory = Path(raw)
+        vbx_path = fake(directory, "vbx", vbx)
+        bv_path = fake(directory, "bv", "case \"$1\" in --robot-a) sleep 1;; esac; echo '{\"x\":1}'\n")
+        try:
+            parity.COMPARISONS = entries
+            parity.FEEDBACK_COMPARISONS = []
+            parity.BASELINE_SAVE_COMPARISONS = []
+            parity.EXPORT_COMPARISONS = []
+            parity.HOOK_COMPARISONS = []
+            for jobs in (1, 4):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    parity.compare_workspace(vbx_path, bv_path, None, directory, "w", False,
+                                             False, jobs)
+                outputs[jobs] = out.getvalue()
+        finally:
+            (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+    check("the report lists the comparisons in declaration order",
+          re.findall(r"match\s+--(\S+)", outputs[4]) == names, outputs[4])
+    check("the report is the same at one job and at four", outputs[1] == outputs[4],
+          f"{outputs[1]!r} vs {outputs[4]!r}")
+
+
 def test_byte_stability(parity) -> None:
     print("\nvbx-cli's bytes, which json.loads cannot see (vbx-kp8c)")
     args = ["--robot-priority"]
@@ -1326,11 +1406,13 @@ def main() -> int:
     test_dropped_fixture_drops_what_it_says(parity)
     test_every_difference_is_reported(parity)
     test_default_run_covers_every_fixture(parity)
+    test_gate(parity)
     test_history_workspace(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)
     test_bv_failure_is_a_difference(parity)
+    test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)
     print()
     if FAILURES:

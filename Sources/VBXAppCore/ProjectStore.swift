@@ -424,6 +424,11 @@ public final class ProjectStore: ObservableObject {
     /// Bumped by every open. A walk carries the generation it started under and
     /// publishes nothing if that is no longer the current one.
     private var historyGeneration = 0
+    /// Counts opens. A loader that awaits the engine compares it before
+    /// publishing, so an answer for the workspace being left is never shown
+    /// against the one just opened. History has its own, which also moves
+    /// on a reload.
+    private var workspaceGeneration = 0
     /// A refresh asked for while a walk was running. The walk reads the
     /// repository once, so a commit that lands mid-walk is not in its report;
     /// the request is kept and the walk runs again when this one finishes,
@@ -899,6 +904,7 @@ public final class ProjectStore: ObservableObject {
         // not publish into this one, and cancelling is not enough on its own
         // because it may already be past its last cancellation point.
         historyGeneration &+= 1
+        workspaceGeneration &+= 1
         historyTask?.cancel()
 
         do {
@@ -913,6 +919,7 @@ public final class ProjectStore: ObservableObject {
             // filters — or nothing at all.
             if info.source != previousSource {
                 resetWorkspaceFilters()
+                resetWorkspaceScopedState()
                 // The report describes a repository, and this is a different
                 // one. Left in place it would be the previous workspace's
                 // commits shown against these beads — and for a workspace with
@@ -955,6 +962,10 @@ public final class ProjectStore: ObservableObject {
             // ran again. The recipes existed the whole time and the list was
             // always empty.
             await loadRecipes()
+            // Likewise the sprints: their view's `.task` has no id, so it does
+            // not rerun on a switch and would keep drawing the last
+            // workspace's (vbx-thv).
+            await loadSprints()
             startWatching()
             await noteRefreshedHeads()
             await refreshDirtyState()
@@ -973,6 +984,17 @@ public final class ProjectStore: ObservableObject {
             self.deferred = []
             self.plan = .empty
             self.edges = []
+            // Nothing below belongs to a workspace that is now not open.
+            resetWorkspaceFilters()
+            resetWorkspaceScopedState()
+            resetHistory()
+            labelAnalysis = .empty
+            labelFlow = .empty
+            labelAttention = .empty
+            triage = .empty
+            alerts = .empty
+            baseline = .empty
+            repos = .empty
         }
     }
 
@@ -1013,6 +1035,9 @@ public final class ProjectStore: ObservableObject {
             // re-read here.
             await loadRecipes()
             await reapplyActiveRecipe()
+            // Sprint files are workspace data like any other, so an edit on
+            // disk has to reach the dashboard (vbx-thv).
+            await loadSprints()
             if !skipPhase2 { await computePhase2() }
             // Every correlation attribution was computed against the old bead
             // set, so the report is stale. It is marked unloaded and a walk
@@ -1380,6 +1405,7 @@ public final class ProjectStore: ObservableObject {
         }
         searchInFlight = true
         defer { searchInFlight = false }
+        let generation = workspaceGeneration
 
         repeat {
             searchRerunPending = false
@@ -1404,7 +1430,7 @@ public final class ProjectStore: ObservableObject {
                     } ?? .empty
             }
             // An answer to a question that has since changed is not published.
-            if !searchRerunPending { searchResults = results }
+            if !searchRerunPending, generation == workspaceGeneration { searchResults = results }
         } while searchRerunPending
     }
 
@@ -1442,9 +1468,12 @@ public final class ProjectStore: ObservableObject {
     /// simulation.
     public func loadSprints() async {
         guard isLoaded else { return }
+        let generation = workspaceGeneration
         sprintError = nil
 
-        sprints = await fetch(.sprints) { try await engine.sprints() } ?? .empty
+        let loaded = await fetch(.sprints) { try await engine.sprints() } ?? .empty
+        guard generation == workspaceGeneration else { return }
+        sprints = loaded
         // No sprint file at all is a normal state for a workspace, not an
         // error, so it is reported by the empty list rather than a message.
         // The engine answers it with an empty list; a throw is a failure, and
@@ -1457,8 +1486,11 @@ public final class ProjectStore: ObservableObject {
 
         do {
             let target = selectedSprintID.isEmpty ? "current" : selectedSprintID
-            burndown = try await engine.burndown(sprintID: target)
+            let fresh = try await engine.burndown(sprintID: target)
+            guard generation == workspaceGeneration else { return }
+            burndown = fresh
         } catch {
+            guard generation == workspaceGeneration else { return }
             // The commonest case by far: sprints exist but none spans today.
             burndown = .empty
             sprintError = error.localizedDescription
@@ -1469,7 +1501,10 @@ public final class ProjectStore: ObservableObject {
     /// Re-runs the capacity simulation at the current agent count.
     public func loadCapacity() async {
         guard isLoaded else { return }
-        capacity = await fetch(.capacity) { try await engine.capacity(agents: capacityAgents) } ?? .empty
+        let generation = workspaceGeneration
+        let fresh = await fetch(.capacity) { try await engine.capacity(agents: capacityAgents) } ?? .empty
+        guard generation == workspaceGeneration else { return }
+        capacity = fresh
     }
 
     // MARK: - Recipes
@@ -1551,6 +1586,22 @@ public final class ProjectStore: ObservableObject {
         clearRecipe()
         alertSeverityFilter = nil
         alertTypeFilter = nil
+        alertLabelFilter = nil
+    }
+
+    /// Everything else a workspace owns that is not a bead or a filter, put
+    /// back to what a fresh store holds: the sprint selection and what was
+    /// loaded for it, the engine search results and the site export wizard.
+    /// One place, so a new piece of per-workspace state has one list to join
+    /// instead of three (vbx-thv).
+    func resetWorkspaceScopedState() {
+        sprints = .empty
+        burndown = .empty
+        capacity = .empty
+        sprintError = nil
+        selectedSprintID = ""
+        searchResults = .empty
+        resetSiteExport()
     }
 
     /// Whether beads can be edited right now.
@@ -2032,15 +2083,19 @@ public final class ProjectStore: ObservableObject {
     public func refreshAlerts() async {
         guard isLoaded else { return }
         let previous = Set(alerts.alerts.filter { $0.severity == .critical }.map(\.id))
+        let generation = workspaceGeneration
 
-        alerts =
+        let freshAlerts =
             await fetch(.alerts) {
                 try await engine.alerts(
                     severity: alertSeverityFilter,
                     type: alertTypeFilter,
                     alertLabel: alertLabelFilter)
             } ?? .empty
-        baseline = await fetch(.baseline) { try await engine.baselineInfo() } ?? .empty
+        let freshBaseline = await fetch(.baseline) { try await engine.baselineInfo() } ?? .empty
+        guard generation == workspaceGeneration else { return }
+        alerts = freshAlerts
+        baseline = freshBaseline
 
         // Only alerts that were not there a moment ago are announced. Without
         // this every reload would re-notify about the same standing problem,

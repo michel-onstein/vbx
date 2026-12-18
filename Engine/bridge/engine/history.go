@@ -188,6 +188,10 @@ func sqliteStoreJSONLPath(beadsDir string) string {
 	return filepath.Join(beadsDir, "issues.jsonl")
 }
 
+// maxHistoryArtifacts bounds the session's extraction cache. Each entry
+// holds every event and commit of its window.
+const maxHistoryArtifacts = 8
+
 // historyArtifact returns the extraction for the options, from the
 // session's cache when HEAD has not moved since it was taken. The lock is
 // held through an extraction, so two requests arriving together walk once.
@@ -203,16 +207,30 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 	key := func(o correlation.CorrelatorOptions) string {
 		since := ""
 		if o.Since != nil {
-			since = o.Since.UTC().Format(time.RFC3339)
+			// A relative --history-since is parsed against the clock, so
+			// to the second it never repeats; the minute is the grain at
+			// which two requests mean the same window.
+			since = o.Since.UTC().Truncate(time.Minute).Format(time.RFC3339)
 		}
-		return fmt.Sprintf("%s|%s|%s|%d|%s|%s|%s|%q", place.workDir, place.beadsPath, head, o.Limit,
+		return fmt.Sprintf("%s|%s|%d|%s|%s|%s|%q", place.workDir, place.beadsPath, o.Limit,
 			since, o.BeadID, o.CausalityBeadID, patterns)
 	}
 
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
-	if refresh || s.historyArtifacts == nil {
+	// Entries are only valid for the HEAD they were built at: a commit that
+	// touches no bead would otherwise orphan every one of them.
+	if refresh || s.historyArtifacts == nil || s.historyHead != head {
 		s.historyArtifacts = map[string]*correlation.HistoryArtifact{}
+		s.historyHead = head
+	}
+	// remember stores an extraction, emptying the map first when it is full:
+	// per-bead and causal requests add an entry each, so it must be bounded.
+	remember := func(k string, art *correlation.HistoryArtifact) {
+		if len(s.historyArtifacts) >= maxHistoryArtifacts {
+			s.historyArtifacts = map[string]*correlation.HistoryArtifact{}
+		}
+		s.historyArtifacts[k] = art
 	}
 	c := s.newCorrelator(place)
 
@@ -226,7 +244,7 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 		if base, err = c.ExtractArtifact(plain); err != nil {
 			return nil, fmt.Errorf("generating history report: %w", err)
 		}
-		s.historyArtifacts[key(plain)] = base
+		remember(key(plain), base)
 	}
 	if opts.CausalityBeadID == "" {
 		return base, nil
@@ -239,7 +257,7 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 		return nil, fmt.Errorf("generating history report: extracting causal history: %w", err)
 	}
 	art := base.WithCausalHistory(causal)
-	s.historyArtifacts[key(opts)] = art
+	remember(key(opts), art)
 	return art, nil
 }
 
@@ -248,6 +266,7 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 func (s *Session) invalidateHistory() {
 	s.historyMu.Lock()
 	s.historyArtifacts = nil
+	s.historyHead = ""
 	s.historyMu.Unlock()
 }
 
