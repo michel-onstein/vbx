@@ -13,6 +13,12 @@ its layout key in state, refreshed when the store publishes rather than hashed
 on every `body` (every pan, pinch and hover). `issuesByID` and `visibleIssues`
 were already memoised in `ProjectStore`, so the canvas only copies a reference.
 
+## 2026-12-18 — Markdown parses CRLF as single line breaks (vbx-h1mh)
+
+`MarkdownParser.parse` and `looksLikeMarkdown` split lines through one helper,
+`splitLines`, on `Character.isNewline`, so CRLF text is no longer double-spaced.
+Tests for a CRLF list, table, fence and paragraph. See BUGS.md, 2026-12-18.
+
 ## 2026-12-18 — graph layout keyed on the visible set, centred on landing (vbx-rjp)
 
 `GraphView` rebuilds on a hash of the visible ids and edges (`GraphLayoutKey`)
