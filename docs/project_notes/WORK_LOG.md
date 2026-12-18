@@ -13,6 +13,18 @@ exported `VBX_DEVELOPER_ID_APP` plus notary credentials could pass preflight and
 `release_live_env` now drops every `VBX_*` variable, and the test asserts it did, on a polluted
 environment and on the one actually passed.
 
+## 2026-12-18 — Open filter matches bv's `o` (vbx-irnd)
+
+`IssueFilter.open` keeps every status except closed and tombstone
+(`IssueStatus.isActive`), as bv's `!isClosedLikeStatus` does, so blocked,
+deferred, review and custom statuses no longer fall out of both Open and
+Closed. The sidebar counts follow, being computed through the same query.
+Test updated; FEATURE_PARITY.md notes it. The first attempt was reverted when
+the gutter-mark tests' edited row sorted to the bottom of the host on CI; they
+now raise a bead to P0 so the measured row stays near the top (BUGS.md).
+
+---
+
 ## 2026-12-18 — parity-check runs its comparisons concurrently (vbx-cl0v)
 
 `compare_workspace` now classifies every entry first (missing, vbx-only, skipped, gated) and runs the
