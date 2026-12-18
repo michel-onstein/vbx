@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — rows kept stale PageRank, commits, labels and dependency counts (vbx-x7e)
+
+**Symptom:** after Phase 2 or the history walk landed, visible rows kept "—"
+until scrolled off and back; label, type, blocks/blocked-by and filtered-pill
+changes did not redraw. **Cause:** `BeadTable` reloads only when its fingerprint
+changes, and the fingerprint listed five hand-picked fields. **Fix:** the
+fingerprint is a `Hashable` value of the whole `IssueRow` plus the store-side
+inputs (`drawnContext`). **Prevention:** a new `IssueRow` field is fingerprinted
+automatically; a store-side input goes in `DrawnContext`. **Regression test:**
+`RowFingerprintTests`.
+
 ## 2026-12-18 — fuzzy search matched every bead through its description (vbx-00vx)
 
 **Symptom:** the query `sync` matched 5000/5000 synthetic beads; the list was

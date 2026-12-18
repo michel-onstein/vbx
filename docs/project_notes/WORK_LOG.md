@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — every drawn input is in BeadTable's row fingerprint (vbx-x7e)
+
+The fingerprint is now one `Hashable` `RowFingerprint` (the whole `IssueRow`,
+the uncommitted mark, the edit refusal, the title accessories and a
+`drawnContext` carrying the store-side inputs), not a joined string of five
+fields. Tests: `RowFingerprintTests`, one case per input.
+
 ## 2026-12-18 — search no longer matches every bead by description (vbx-00vx)
 
 `IssueQuery.fuzzyScore` matches the description by substring only; the doc

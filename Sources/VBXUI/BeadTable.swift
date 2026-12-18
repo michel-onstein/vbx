@@ -79,6 +79,21 @@ struct BeadTable: NSViewRepresentable {
     /// the field editor is open.
     var accessories: (BeadColumnSpec, IssueRow) -> CellAccessories = { _, _ in .none }
 
+    /// Whatever a cell draws that comes from the store rather than the row —
+    /// the filtered labels, whether the workspace is in git, the PageRank
+    /// status. Part of every row's fingerprint, so a change to it reloads.
+    var drawnContext: AnyHashable = AnyHashable(0)
+
+    /// Everything a row's appearance depends on, as one value compared by
+    /// equality. See ``Coordinator/fingerprint(of:)``.
+    struct RowFingerprint: Hashable {
+        let row: IssueRow
+        let mark: String?
+        let refusal: String?
+        let accessories: [String]
+        let context: AnyHashable
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -157,7 +172,7 @@ struct BeadTable: NSViewRepresentable {
     {
         var parent: BeadTable
         weak var table: NSTableView?
-        var lastFingerprint: [String] = []
+        var lastFingerprint: [RowFingerprint] = []
         /// True while the table is changing its own selection, so the change
         /// notification does not write straight back into the binding it came
         /// from and fight the store over it.
@@ -187,16 +202,23 @@ struct BeadTable: NSViewRepresentable {
         /// **And the title's accessories** — the comparison badge, the
         /// repository and the actionable bolt come from the store, not the
         /// record, and change with no edit to it.
-        func fingerprint(of rows: [IssueRow]) -> [String] {
+        ///
+        /// **The fingerprint is one `Hashable` value**, ``RowFingerprint``,
+        /// built from the whole `IssueRow` and everything the cell closures
+        /// read from outside it, rather than a hand-picked list of fields.
+        /// A hand-picked list is what let PageRank, commits, labels, types and
+        /// dependency counts go stale on screen: each was drawn and none was
+        /// listed. Adding a field to `IssueRow` now fingerprints it for free;
+        /// what lives in the store instead goes in ``drawnContext``.
+        func fingerprint(of rows: [IssueRow]) -> [RowFingerprint] {
             let editable = parent.specs.filter { $0.editing == .text }
             return rows.map { row in
-                let mark = parent.uncommittedReason(row.id) ?? ""
-                let deferral =
-                    "\(row.issue.deferUntil?.timeIntervalSince1970 ?? 0):\(row.isDeferred)"
-                let accessories = editable.map { parent.accessories($0, row).key }.joined(
-                    separator: ",")
-                return
-                    "\(row.id)|\(row.issue.title)|\(row.issue.priority)|\(row.issue.status.rawValue)|\(mark)|\(deferral)|\(accessories)"
+                RowFingerprint(
+                    row: row,
+                    mark: parent.uncommittedReason(row.id),
+                    refusal: parent.editRefusal(row.id),
+                    accessories: editable.map { parent.accessories($0, row).key },
+                    context: parent.drawnContext)
             }
         }
 
