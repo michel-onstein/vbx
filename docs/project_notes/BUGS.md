@@ -4,6 +4,13 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The repo badge changed colour on every launch (vbx-d3s)
+
+**Symptom:** a repository's badge colour differed between launches. **Cause:** `RepoBadge.tint` indexed
+the palette with `abs(name.hashValue)`, and `String.hashValue` is seeded per process (`abs(Int.min)`
+would also trap). **Fix:** `RepoBadge.paletteIndex(for:)` is FNV-1a 64 over the UTF-8 bytes, unsigned.
+**Regression test:** `Repositories` / `badgePaletteIndexIsStable` pins names to palette indices.
+
 ## 2026-12-18 — A directly opened data file took its grandparent as the project directory (vbx-1ueu)
 
 **Symptom:** opening `/Users/x/exports/issues.jsonl` read and wrote recipes, the baseline, the search

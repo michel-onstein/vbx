@@ -5,6 +5,11 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Stable repo badge colour (vbx-d3s)
+
+`RepoBadge` now picks its palette slot with FNV-1a over the name's UTF-8 bytes instead of the
+per-process `hashValue`, so a repository keeps its colour across launches. Test pins names to indices.
+
 ## 2026-12-18 — A bare data file has no project directory (vbx-1ueu)
 
 `projectDirOf` in `Engine/bridge/engine/alerts.go` now returns a directory only for

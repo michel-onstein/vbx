@@ -234,4 +234,18 @@ struct RepoTests {
         // The crossing badge carries an extra glyph, so it draws more.
         #expect(crossing.inkCoverage() > plain.inkCoverage())
     }
+
+    @Test("A repository's badge colour is a stable hash of its name (vbx-d3s)")
+    func badgePaletteIndexIsStable() {
+        // Pinned values: FNV-1a 64 over UTF-8, modulo the palette. A per-process
+        // seeded hash (String.hashValue) would change these on every launch.
+        let pinned = [("vbx", 5), ("api", 3), ("web", 1), ("ünï", 0)]
+        for (name, index) in pinned {
+            #expect(RepoBadge.paletteIndex(for: name) == index)
+        }
+        for name in ["", "x", "a-very-long-repository-name-\u{1F600}"] {
+            let index = RepoBadge.paletteIndex(for: name)
+            #expect(index >= 0 && index < RepoBadge.palette.count)
+        }
+    }
 }
