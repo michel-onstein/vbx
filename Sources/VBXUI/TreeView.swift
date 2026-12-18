@@ -9,9 +9,11 @@ struct TreeView: View {
     @State private var expanded: Set<String> = []
 
     var body: some View {
-        List {
-            ForEach(roots) { issue in
+        let outline = outline
+        return List {
+            ForEach(outline.roots) { issue in
                 TreeRow(
+                    outline: outline,
                     issue: issue,
                     depth: 0,
                     expanded: $expanded,
@@ -21,7 +23,7 @@ struct TreeView: View {
         }
         .listStyle(.inset)
         .overlay {
-            if roots.isEmpty {
+            if outline.roots.isEmpty {
                 EmptyStateView(
                     symbol: "list.bullet.indent",
                     title: "Nothing to show",
@@ -38,19 +40,16 @@ struct TreeView: View {
     }
 
     /// Roots are beads nothing in the visible set blocks — the natural entry
-    /// points of each dependency chain.
-    private var roots: [Issue] {
-        let visible = store.visibleIssues
-        let visibleIDs = Set(visible.map(\.id))
-        return visible.filter { issue in
-            store.metrics.blockedBy(issue.id) == 0
-                || !issue.blockingDependencies.contains { visibleIDs.contains($0.dependsOnID) }
-        }
+    /// points of each dependency chain — plus one member of each cycle that
+    /// has no such entry, which would otherwise be missing from the Tree.
+    private var outline: TreeOutline {
+        TreeOutline(visible: store.visibleIssues, blockedBy: { store.metrics.blockedBy($0) })
     }
 }
 
 struct TreeRow: View {
     @EnvironmentObject var store: ProjectStore
+    let outline: TreeOutline
     let issue: Issue
     let depth: Int
     @Binding var expanded: Set<String>
@@ -58,7 +57,7 @@ struct TreeRow: View {
     let visited: Set<String>
 
     private var children: [Issue] {
-        store.dependents(of: issue).filter { !visited.contains($0.id) }
+        outline.children(of: issue).filter { !visited.contains($0.id) }
     }
 
     private var isExpanded: Bool { expanded.contains(issue.id) }
@@ -87,6 +86,12 @@ struct TreeRow: View {
                 Text(issue.id).font(.caption.monospaced()).foregroundStyle(.secondary)
                 Text(issue.title).lineLimit(1)
 
+                if outline.cycleRootIDs.contains(issue.id) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.caption2).foregroundStyle(.orange)
+                        .help("Part of a dependency cycle with no way in; shown here as its root")
+                }
+
                 if store.actionable.contains(issue.id) {
                     Image(systemName: "bolt.fill").font(.caption2).foregroundStyle(.yellow)
                 }
@@ -109,6 +114,7 @@ struct TreeRow: View {
             if isExpanded {
                 ForEach(children) { child in
                     TreeRow(
+                        outline: outline,
                         issue: child,
                         depth: depth + 1,
                         expanded: $expanded,

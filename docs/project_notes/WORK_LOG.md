@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Tree shows cyclic beads and only blocking, visible children (vbx-tit)
+
+New `TreeOutline` holds the Tree's root and child rules: one member of each unrooted dependency
+cycle becomes a marked root, and children are visible beads with a blocking dependency on the
+parent. `TreeView` uses it. Tests in `TreeOutlineTests`.
+
 ## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
 
 `vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
