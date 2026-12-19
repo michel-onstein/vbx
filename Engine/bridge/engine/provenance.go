@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -131,49 +132,118 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 	return envelope
 }
 
-// withProvenance marshals payload and adds the provenance keys at its top
-// level. A key the payload already has is left alone: the payload's own
-// field is data, and the envelope must never overwrite it.
-func (s *Session) withProvenance(payload any, dataHash string, scope provenanceScope) ([]byte, error) {
-	return mergeTopLevel(payload, s.provenance(dataHash, scope))
-}
+// envelopeMode says how envelope treats a key the payload already has.
+type envelopeMode int
 
-// withEnvelope is withProvenance for a payload that has no envelope of its
-// own: bv's generated_at and data_hash join the provenance keys. Each is
-// added only where the payload has no field of that name, so label health
-// keeps its own generated_at.
-func (s *Session) withEnvelope(payload any, dataHash string, scope provenanceScope) ([]byte, error) {
-	keys := s.provenance(dataHash, scope)
-	keys["generated_at"] = robotNow().UTC().Format(time.RFC3339)
-	keys["data_hash"] = dataHash
-	return mergeTopLevel(payload, keys)
-}
+const (
+	// envelopeProvenance adds the provenance keys only, and leaves every key
+	// the payload has: its own field is data, and the envelope must never
+	// overwrite it.
+	envelopeProvenance envelopeMode = iota
+	// envelopeFull is envelopeProvenance plus bv's generated_at and data_hash,
+	// each added only where the payload has no field of that name, so label
+	// health keeps its own generated_at.
+	envelopeFull
+	// envelopeOverride is bv's withEnvelope for a correlation result: the
+	// envelope's generated_at and data_hash replace the payload's own.
+	envelopeOverride
+)
 
-// mergeTopLevel marshals payload, which must encode as a JSON object, and
-// adds keys at its top level, leaving every key the payload already has.
-func mergeTopLevel(payload any, keys map[string]any) ([]byte, error) {
+// envelope is the one place the robot envelope is built. It encodes payload,
+// which must encode as a JSON object, and appends the envelope's keys to that
+// object's bytes: the payload's own values are spliced through as they were
+// encoded, never decoded and encoded again. dataHash is the one the caller's
+// view carries, so the envelope reads nothing from the session under a lock
+// of its own.
+//
+// The payload's keys keep the order the payload encoded them in, and the
+// envelope's follow, sorted by name.
+func (s *Session) envelope(payload any, dataHash string, scope provenanceScope, mode envelopeMode) ([]byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &object); err != nil {
-		return nil, fmt.Errorf("provenance needs a JSON object: %w", err)
+	keys := s.provenance(dataHash, scope)
+	if mode != envelopeProvenance {
+		keys["generated_at"] = robotNow().UTC().Format(time.RFC3339)
+		keys["data_hash"] = dataHash
 	}
-	if object == nil {
-		return nil, fmt.Errorf("provenance needs a JSON object, not null")
+	return spliceKeys(raw, keys, mode == envelopeOverride)
+}
+
+// spliceKeys appends keys to the JSON object raw. A key raw already has is
+// left alone, unless replace is set: then raw's own generated_at and data_hash
+// are dropped first so that keys' values stand.
+func spliceKeys(raw []byte, keys map[string]any, replace bool) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return nil, fmt.Errorf("provenance needs a JSON object")
 	}
-	for key, value := range keys {
-		if _, taken := object[key]; taken {
-			continue
-		}
-		encoded, err := json.Marshal(value)
+	type member struct {
+		key   string
+		value json.RawMessage
+	}
+	var members []member
+	present := map[string]bool{}
+	for dec.More() {
+		token, err := dec.Token()
 		if err != nil {
 			return nil, err
 		}
-		object[key] = encoded
+		key, _ := token.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		if replace && (key == "generated_at" || key == "data_hash") {
+			continue
+		}
+		members = append(members, member{key, value})
+		present[key] = true
 	}
-	return json.Marshal(object)
+
+	names := make([]string, 0, len(keys))
+	for name := range keys {
+		if !present[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+
+	var out bytes.Buffer
+	out.Grow(len(raw) + 256)
+	out.WriteByte('{')
+	first := true
+	write := func(key string, value []byte) error {
+		if !first {
+			out.WriteByte(',')
+		}
+		first = false
+		encodedKey, err := json.Marshal(key)
+		if err != nil {
+			return err
+		}
+		out.Write(encodedKey)
+		out.WriteByte(':')
+		out.Write(value)
+		return nil
+	}
+	for _, m := range members {
+		if err := write(m.key, m.value); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range names {
+		encoded, err := json.Marshal(keys[name])
+		if err != nil {
+			return nil, err
+		}
+		if err := write(name, encoded); err != nil {
+			return nil, err
+		}
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
 }
 
 // asOfProvenance is the envelope keys for a payload answered as of a

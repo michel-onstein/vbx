@@ -689,9 +689,11 @@ func enginePayloadIsGoSpelling() async throws {
     // Go escapes no slash; JSONSerialization escaped every one in the path.
     #expect(text.contains(#""source_path":"/"#))
     #expect(!text.contains(#"\/"#))
-    // Go writes a map's keys sorted; a Swift dictionary's order is seeded per
-    // process, so this held only by chance before.
-    let keys = ["data_hash", "generated_at", "output_format", "scope_hash", "source_kind"]
+    // The envelope's keys are appended to the payload's bytes sorted by name
+    // (vbx-gv0u); a Swift dictionary's order is seeded per process, so this
+    // held only by chance before. The payload's own keys keep the order it
+    // encoded them in, so only the appended ones are compared.
+    let keys = ["output_format", "scope_hash", "source_kind"]
     let offsets = keys.compactMap { text.range(of: "\"\($0)\":")?.lowerBound }
     #expect(offsets.count == keys.count)
     #expect(offsets == offsets.sorted())

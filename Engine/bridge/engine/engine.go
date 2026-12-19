@@ -493,12 +493,7 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 	case "metrics":
 		return s.metrics(req)
 	case "wait_phase2":
-		s.mu.RLock()
-		st := s.stats
-		s.mu.RUnlock()
-		if st != nil {
-			st.WaitForPhase2()
-		}
+		s.waitForCurrentPhase2()
 		return s.metrics(nil)
 	case "compute_phase2":
 		return s.computePhase2()
@@ -830,7 +825,7 @@ func (s *Session) metrics(req []byte) ([]byte, error) {
 		p.PageRankRank = st.PageRankRank()
 		p.BetweennessRank = st.BetweennessRank()
 	}
-	return s.withEnvelope(p, v.dataHash, v.scope)
+	return s.envelope(p, v.dataHash, v.scope, envelopeFull)
 }
 
 // reload re-reads the source and re-analyses only when the data actually
@@ -921,6 +916,12 @@ func withChangedFlag(payload []byte, changed bool) ([]byte, error) {
 	return json.Marshal(obj)
 }
 
+// afterPhase2, when set, runs each time a Phase-2 wait or recompute has
+// finished, before its result is checked against the session's current
+// analysis. Tests only: it is how a reload is landed inside that window
+// deterministically.
+var afterPhase2 func(*Session)
+
 // computePhase2 re-runs the full analysis with every metric enabled and
 // blocks until it finishes.
 //
@@ -938,12 +939,50 @@ func (s *Session) computePhase2() ([]byte, error) {
 
 	stats := an.AnalyzeAsync(context.Background())
 	stats.WaitForPhase2()
+	if afterPhase2 != nil {
+		afterPhase2(s)
+	}
 
+	// A reload may have replaced the analyzer while this one ran — calls on
+	// a session are not serialised (vbx-7it5). Stats for the old bead set
+	// must not be installed beside the new analyzer; the reload's own
+	// analysis stands, and the answer describes it.
 	s.mu.Lock()
-	s.stats = stats
+	replaced := s.analyzer != an
+	if !replaced {
+		s.stats = stats
+	}
 	s.mu.Unlock()
 
+	if replaced {
+		s.waitForCurrentPhase2()
+	}
 	return s.metrics(nil)
+}
+
+// waitForCurrentPhase2 blocks until Phase 2 of the session's current analysis
+// has finished. A reload may swap the stats while this waits — calls on a
+// session are not serialised (vbx-7it5) — and the caller wants the metrics of
+// the bead set it will be answered about, so it waits again on the new ones.
+func (s *Session) waitForCurrentPhase2() {
+	for {
+		s.mu.RLock()
+		st := s.stats
+		s.mu.RUnlock()
+		if st == nil {
+			return
+		}
+		st.WaitForPhase2()
+		if afterPhase2 != nil {
+			afterPhase2(s)
+		}
+		s.mu.RLock()
+		same := s.stats == st
+		s.mu.RUnlock()
+		if same {
+			return
+		}
+	}
 }
 
 // triageHistoryLimit is how far back triage looks for staleness signal.
@@ -1012,10 +1051,10 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	// bv reports the feedback beside the triage, not inside it; vbx's triage
 	// payload is the result itself, so the block sits at its top level, and
 	// so does bv's robot envelope, which bv puts beside `triage` (vbx-6su).
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		analysis.TriageResult
 		Feedback *analysis.FeedbackJSON `json:"feedback,omitempty"`
-	}{result, s.feedbackBlock()}, v.dataHash, v.scope)
+	}{result, s.feedbackBlock()}, v.dataHash, v.scope, envelopeFull)
 }
 
 // hasOpenIssues reports whether there is anything left to triage.
@@ -1129,7 +1168,7 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
 	defer s.pinClock(an)()
-	return s.withEnvelope(an.GetExecutionPlan(), v.dataHash, v.scope)
+	return s.envelope(an.GetExecutionPlan(), v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) impact() ([]byte, error) {
@@ -1227,7 +1266,7 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 	// bv hashes the issues the chain was traced through, so the hash follows
 	// the scope, and nests the chain under `result`. vbx keeps the chain at
 	// the top level beside the envelope.
-	return s.withEnvelope(chain, analysis.ComputeDataHash(v.issues), v.scope)
+	return s.envelope(chain, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
 }
 
 func (s *Session) unblocks(req []byte) ([]byte, error) {
@@ -1260,8 +1299,8 @@ func (s *Session) labelHealth(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.withEnvelope(
-		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope)
+	return s.envelope(
+		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) labelFlow(req []byte) ([]byte, error) {
@@ -1270,7 +1309,7 @@ func (s *Session) labelFlow(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.withEnvelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope)
+	return s.envelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope, envelopeFull)
 }
 
 // labelAttention ranks labels by how much attention they need.
@@ -1285,8 +1324,8 @@ func (s *Session) labelAttention(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.withEnvelope(
-		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope)
+	return s.envelope(
+		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) eta(req []byte) ([]byte, error) {

@@ -66,10 +66,9 @@ struct LabelHealthSummary: View {
     }
 
     private func stat(_ value: String, _ label: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(.title2.monospacedDigit().weight(.medium)).foregroundStyle(tint)
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
+        StatView(
+            value: value, label: label, tint: tint,
+            valueFont: .title2.monospacedDigit().weight(.medium))
     }
 }
 
@@ -179,9 +178,6 @@ struct LabelHealthCard: View {
     private func metric(_ value: String, _ label: String, _ tint: Color = .primary)
         -> some View
     {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value).font(.callout.monospacedDigit()).foregroundStyle(tint)
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
+        StatView(value: value, label: label, tint: tint, valueFont: .callout.monospacedDigit())
     }
 }

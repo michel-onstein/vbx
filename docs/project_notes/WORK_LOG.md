@@ -5,6 +5,60 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — One envelope helper, spliced not re-encoded (vbx-gv0u)
+
+`withProvenance`, `withEnvelope`, `mergeTopLevel` and `overlayEnvelope` are one `Session.envelope(payload,
+dataHash, scope, mode)` (provenance.go), with `envelopeProvenance`, `envelopeFull` and `envelopeOverride` for
+the three rules they spelt. It appends the envelope's keys to the payload's encoded bytes instead of decoding
+to a map and encoding again, so a payload's values pass through byte for byte and its keys keep their encoded
+order, the envelope's following sorted. `robotEnvelope` is gone: the hand-built handlers (suggest, priority,
+next, insights, capacity) take the hash from the view they already hold instead of re-reading the session
+under a second lock. Parity against bv v0.26.0 matches and byte stability holds. Tests: envelope splice and
+mode tests in provenance_test.go; `enginePayloadIsGoSpelling` no longer asserts a whole-object key sort.
+
+## 2026-12-18 — Per-bead reports refetch when the workspace reloads (vbx-5ug)
+
+The Inspector's unblocks and the history timeline's causality are keyed on `BeadReportKey`, the
+bead id plus `ProjectStore.reloadStamp`, which every load and reload bumps. `UnblocksCacheTests`
+asserts a reload moves the key.
+
+## 2026-12-18 — Long engine calls no longer block the others (vbx-7it5)
+
+`BeadsEngine` stopped serialising a session's calls. Every `vbx_call` (and `vbx_open`) runs on
+`BeadsEngine.callQueue`, a concurrent dispatch queue, while the caller suspends — so a read
+answers while `wait_phase2`, `compute_phase2` or the first history walk is still in Go, and no
+cooperative-pool thread is parked in C. Every public method is now `async`. Only the handle's
+lifecycle is exclusive: `open` holds new calls until the handle is in place, and `close` detaches
+the handle at once and releases it in Go when the last call on it returns. Go side: `wait_phase2`
+waits again when a reload swaps the stats under it, and `compute_phase2` no longer installs stats
+for an analyzer a reload replaced. Tests: `EngineConcurrencyTests` (a held call, via a test hook,
+with reads, close and open around it) and `concurrency_test.go` (every long call beside the reads,
+under `go test -race`, plus deterministic reload-overtakes-Phase-2 cases).
+
+## 2026-12-18 — One status tint, one label pill, one stat view (vbx-ek88)
+
+`IssueStatus.tint` (`Sources/VBXUI/SharedViews.swift`) is the only status-to-colour map: the list's
+`StatusChip` and the graph's nodes read it, and the graph legend is generated from
+`IssueStatus.graphLegend`, so it now names review and deferred too and pinned/hooked are teal in the
+graph as in the list. `LabelPills` (over `LabelPill`) draws every label in the inspector, board,
+alerts and flow matrix, keyed by position so a duplicate label no longer collides. `StatView`
+replaces the seven private value-over-caption helpers. Tests: `SharedViewsTests`.
+
+---
+
+## 2026-12-18 — The table's sort descriptors follow the store (vbx-cnv)
+
+`BeadTable.Coordinator.applySortIndicator` now sets `NSTableView.sortDescriptors` from the store's sort
+(and after a refused header sort), so the next header click starts or toggles from the right state.
+
+## 2026-12-18 — every script answers --help from its own header (vbx-vzrc)
+
+`release.sh`, `signing-setup.sh`, `version-bump.sh` and `package-app.sh` printed their header by fixed
+line ranges, two already off by a line (they ended with `set -euo pipefail`). All now use the
+self-ending `sed -n '3,/^[^#]/p'` form, and `build-app.sh`, `build-engine.sh`, `build-icon.sh` and
+`version.sh` gained `-h|--help` instead of exiting 2. `scripts/test-script-help.py` (verify step
+`script-help`) runs every `scripts/*.sh --help`/`-h`, asserting exit 0 and no `set -` line.
+
 ## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
 
 `Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for

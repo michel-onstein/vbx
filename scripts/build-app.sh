@@ -41,6 +41,7 @@ for arg in "$@"; do
     # keeps account identifiers out of the log both live in one place rather
     # than being half-implemented here as well.
     --sign|--dmg|--app-store|--dry-run|--no-notarize) PACKAGE_ARGS+=("$arg") ;;
+    -h|--help) sed -n '3,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done

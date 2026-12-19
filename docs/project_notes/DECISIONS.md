@@ -1250,7 +1250,7 @@ holds *and* it means what it means in bv; otherwise declare it envelope-only.
     label's beads when both are given; the recipe is hashed and reported in
     `scope.recipe` exactly as it was given, a path included.
   - Since vbx-shz the label commands, the blocker chain, search and the sprint
-    commands carry the envelope too, through `withEnvelope`, which adds
+    commands carry the envelope too, through `envelope` (`envelopeFull`), which adds
     `generated_at` and `data_hash` beside the provenance keys wherever the
     payload has no field of that name. Their payloads stay the analysis
     result the app decodes, with the envelope at its top level, so
@@ -1272,7 +1272,7 @@ holds *and* it means what it means in bv; otherwise declare it envelope-only.
     payloads that carry vbx's envelope. `Fixtures/dropped`, as JSONL and as a
     `beads.db`, compares it on every command that does.
   - Since vbx-6su triage, plan, alerts and metrics carry it too, through the
-    same `withEnvelope`, with the unscoped data hash bv's `ctx.Envelope()`
+    same `envelope`, with the unscoped data hash bv's `ctx.Envelope()`
     gives all four. bv nests triage under `triage` and the plan under `plan`;
     vbx keeps each payload the result the app decodes, with the envelope
     beside its fields, so the app's models are unchanged and the harness

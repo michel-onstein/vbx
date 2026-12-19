@@ -119,6 +119,17 @@ public enum ViewSurface: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Observable application state for one workspace.
+/// What a per-bead report's `.task(id:)` is keyed on: the bead and the reload
+/// it was fetched under, so either changing refetches.
+public struct BeadReportKey: Hashable, Sendable {
+    public let id: String?
+    public let reload: Int
+    public init(id: String?, reload: Int) {
+        self.id = id
+        self.reload = reload
+    }
+}
+
 @MainActor
 public final class ProjectStore: ObservableObject {
     @Published public private(set) var issues: [Issue] = [] {
@@ -559,6 +570,13 @@ public final class ProjectStore: ObservableObject {
     /// can show the count immediately instead of flashing 0 while an async
     /// round-trip resolves.
     private var unblocksCache: [String: [String]] = [:]
+
+    /// Bumped each time a load or reload finishes rebuilding the derived data.
+    /// A view holding a per-bead report in `@State` keys its `.task` on this
+    /// as well as the bead id: a reload drops the per-bead fetches from
+    /// ``unblocksCache``, and the same bead staying selected would otherwise
+    /// never refetch (vbx-5ug).
+    @Published public private(set) var reloadStamp = 0
 
     /// The preference keys of the persisted Settings toggles.
     public enum Setting: String {
@@ -1392,6 +1410,7 @@ public final class ProjectStore: ObservableObject {
         // Triage depends on Phase-2 scores; it is refreshed again once they land.
         await publishTriage(await fetch(.triage) { try await engine.triage() })
         rebuildUnblocksCache()
+        reloadStamp &+= 1
         // Drop ids the reload removed, and fall back to the first row when
         // that empties the selection — an empty inspector after a reload reads
         // as a broken app rather than as a changed bead set.

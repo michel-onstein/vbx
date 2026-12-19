@@ -142,10 +142,7 @@ struct HistoryView: View {
     }
 
     private func stat(_ name: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(value).font(.callout.monospacedDigit().weight(.medium))
-            Text(name).font(.caption).foregroundStyle(.secondary)
-        }
+        StatView(value: value, label: name, layout: .inline, labelFont: .caption)
     }
 
     // MARK: - Commits
@@ -292,7 +289,7 @@ struct HistoryView: View {
                 )
             }
         }
-        .task(id: store.focusedID) {
+        .task(id: BeadReportKey(id: store.focusedID, reload: store.reloadStamp)) {
             guard let id = store.focusedID else { return }
             // Forget the previous bead's chain first, or it shows against
             // this one until the engine replies.

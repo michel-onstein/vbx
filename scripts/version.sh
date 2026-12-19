@@ -99,5 +99,6 @@ case "${1-}" in
   "") marketing_version ;;
   --build) build_number ;;
   --check) assert_release_point ;;
+  -h|--help) sed -n '3,/^[^#]/p' "$ROOT/scripts/version.sh" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 2 ;;
 esac

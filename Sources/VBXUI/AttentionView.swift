@@ -110,10 +110,9 @@ struct AttentionView: View {
     }
 
     private func countChip(_ name: String, _ value: Int, _ tint: Color) -> some View {
-        HStack(spacing: 3) {
-            Text("\(value)").font(.caption.monospacedDigit())
-            Text(name).font(.caption2).foregroundStyle(.secondary)
-        }
+        StatView(
+            value: "\(value)", label: name, layout: .inline,
+            valueFont: .caption.monospacedDigit())
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(tint.opacity(value > 0 ? 0.15 : 0.06), in: Capsule())

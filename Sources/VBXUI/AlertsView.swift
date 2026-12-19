@@ -266,13 +266,7 @@ struct AlertRow: View {
                     }
                     .help("Related bead")
                 }
-                ForEach(alert.allLabels, id: \.self) { label in
-                    Text(label)
-                        .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Color.accentColor.opacity(0.15), in: Capsule())
-                }
+                LabelPills(labels: alert.allLabels)
                 // Shown only when there is a real before-and-after; a zero
                 // delta on an issue-derived alert is the absence of a
                 // measurement, not a measurement of zero.

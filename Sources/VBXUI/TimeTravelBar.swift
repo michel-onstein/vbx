@@ -126,11 +126,9 @@ struct TimeTravelBanner: View {
     @ViewBuilder
     private func change(_ name: String, _ count: Int, _ tint: Color) -> some View {
         if count > 0 {
-            HStack(spacing: 3) {
-                Text("\(count)").font(.caption.monospacedDigit().weight(.medium))
-                Text(name).font(.caption2).foregroundStyle(.secondary)
-            }
-            .foregroundStyle(tint)
+            StatView(
+                value: "\(count)", label: name, tint: tint, layout: .inline,
+                valueFont: .caption.monospacedDigit().weight(.medium))
         }
     }
 

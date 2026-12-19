@@ -99,3 +99,23 @@ func cacheRebuildsOnReload() async {
     #expect(store.knownUnblocks("vbx-3")?.count == before)
     await store.close()
 }
+
+// vbx-5ug: the inspector's and the timeline's per-bead reports are keyed on the
+// bead id alone, so a reload that drops them left the same selected bead showing
+// the old answer. Their tasks now also key on `reloadStamp`.
+
+@MainActor
+@Test("A reload moves the stamp, so the per-bead reports refetch")
+func reloadMovesTheReportKey() async {
+    let store = ProjectStore()
+    await store.open(path: fixturePath)
+
+    let before = BeadReportKey(id: "vbx-3", reload: store.reloadStamp)
+    _ = await store.reload(force: true)
+    let after = BeadReportKey(id: "vbx-3", reload: store.reloadStamp)
+
+    #expect(before != after, "the same bead after a reload must be a new task key")
+    #expect(BeadReportKey(id: "a", reload: 1) != BeadReportKey(id: "b", reload: 1))
+
+    await store.close()
+}

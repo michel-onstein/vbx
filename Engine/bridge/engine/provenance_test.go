@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -176,7 +177,7 @@ func TestSourceKindNamesWhatVBXRead(t *testing.T) {
 // The envelope never overwrites a field the payload already has.
 func TestProvenanceLeavesThePayloadsOwnKeys(t *testing.T) {
 	s := openDemo(t)
-	raw, err := s.withProvenance(map[string]any{"source_kind": "data"}, "h", provenanceScope{})
+	raw, err := s.envelope(map[string]any{"source_kind": "data"}, "h", provenanceScope{}, envelopeProvenance)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,61 @@ func TestProvenanceLeavesThePayloadsOwnKeys(t *testing.T) {
 	if got["output_format"] != "json" {
 		t.Errorf("output_format = %v, want json alongside it", got["output_format"])
 	}
-	if _, err := s.withProvenance([]int{1}, "h", provenanceScope{}); err == nil {
+	if _, err := s.envelope([]int{1}, "h", provenanceScope{}, envelopeProvenance); err == nil {
 		t.Error("a non-object payload was accepted")
+	}
+}
+
+// The envelope is spliced onto the payload's own bytes: the payload's keys keep
+// their encoded order and values, and the envelope's follow, sorted.
+func TestEnvelopeSplicesAfterThePayloadsKeys(t *testing.T) {
+	s := openDemo(t)
+	payload := struct {
+		Zeta  string  `json:"zeta"`
+		Alpha float64 `json:"alpha"`
+		Path  string  `json:"path"`
+	}{"z", 0.1, "a/b"}
+	raw, err := s.envelope(payload, "hash", provenanceScope{}, envelopeFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"zeta":"z","alpha":0.1,"path":"a/b",`
+	if !strings.HasPrefix(string(raw), want) {
+		t.Errorf("envelope %s does not start with the payload's own bytes %s", raw, want)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["data_hash"] != "hash" || got["generated_at"] == nil || got["output_format"] != "json" {
+		t.Errorf("envelope keys missing: %v", got)
+	}
+}
+
+// Full mode keeps the payload's generated_at; override mode replaces it and
+// data_hash with the envelope's.
+func TestEnvelopeModesOnTheEnvelopesOwnKeys(t *testing.T) {
+	s := openDemo(t)
+	payload := map[string]any{"generated_at": "mine", "data_hash": "mine", "x": 1}
+	decode := func(mode envelopeMode) map[string]any {
+		raw, err := s.envelope(payload, "view", provenanceScope{}, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := decode(envelopeFull); got["generated_at"] != "mine" || got["data_hash"] != "mine" {
+		t.Errorf("full mode overwrote the payload's keys: %v", got)
+	}
+	if got := decode(envelopeProvenance); got["data_hash"] != "mine" {
+		t.Errorf("provenance mode overwrote the payload's keys: %v", got)
+	}
+	got := decode(envelopeOverride)
+	if got["data_hash"] != "view" || got["generated_at"] == "mine" || got["x"] != 1.0 {
+		t.Errorf("override mode: %v", got)
 	}
 }

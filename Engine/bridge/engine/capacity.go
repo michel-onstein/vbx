@@ -42,8 +42,6 @@ type capacityBottleneck struct {
 // tags are bv's: an empty selection carries no critical path, actionable list
 // or bottlenecks, and an unfiltered run no label.
 type capacityPayload struct {
-	GeneratedAt       string               `json:"generated_at"`
-	DataHash          string               `json:"data_hash"`
 	Agents            int                  `json:"agents"`
 	Label             string               `json:"label,omitempty"`
 	OpenIssueCount    int                  `json:"open_issue_count"`
@@ -186,11 +184,8 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 
 	// bv hashes the issues it analysed — the label's subgraph when scoped —
 	// not the session's, so this envelope's data_hash follows the scope.
-	generated, _ := s.robotEnvelope()
 	hash := analysis.ComputeDataHash(v.issues)
 	payload := capacityPayload{
-		GeneratedAt:       generated,
-		DataHash:          hash,
 		Agents:            agents,
 		Label:             filter,
 		OpenIssueCount:    len(open),
@@ -206,7 +201,7 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		Actionable:        actionable,
 		Bottlenecks:       bottlenecks,
 	}
-	return s.withProvenance(payload, hash, v.scope)
+	return s.envelope(payload, hash, v.scope, envelopeFull)
 }
 
 // hasLabel is --capacity-label's match: exact and case-sensitive.

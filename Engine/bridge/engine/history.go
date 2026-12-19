@@ -329,23 +329,6 @@ func (s *Session) historyView(req []byte) (historyRequest, robotView, error) {
 	return r, v, nil
 }
 
-// overlayEnvelope is bv's withEnvelope: the payload with the robot envelope
-// laid over its top level. Where the two share a key — a correlation
-// result's own generated_at and data_hash — the envelope's value wins.
-func (s *Session) overlayEnvelope(payload any, dataHash string, scope provenanceScope) ([]byte, error) {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &object); err != nil {
-		return nil, fmt.Errorf("payload is not a JSON object: %w", err)
-	}
-	delete(object, "generated_at")
-	delete(object, "data_hash")
-	return s.withEnvelope(object, dataHash, scope)
-}
-
 // historyPayload is --robot-history (and --bead-history, with an id).
 func (s *Session) historyPayload(req []byte) ([]byte, error) {
 	r, v, err := s.historyView(req)
@@ -372,7 +355,7 @@ func (s *Session) historyPayload(req []byte) ([]byte, error) {
 			}
 		}
 	}
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		GitRange        string                             `json:"git_range"`
 		LatestCommitSHA string                             `json:"latest_commit_sha,omitempty"`
 		Window          *correlation.HistoryWindow         `json:"window,omitempty"`
@@ -380,7 +363,7 @@ func (s *Session) historyPayload(req []byte) ([]byte, error) {
 		Histories       map[string]correlation.BeadHistory `json:"histories"`
 		CommitIndex     correlation.CommitIndex            `json:"commit_index"`
 	}{report.GitRange, report.LatestCommitSHA, report.Window, report.Stats, report.Histories,
-		report.CommitIndex}, report.DataHash, v.scope)
+		report.CommitIndex}, report.DataHash, v.scope, envelopeFull)
 }
 
 // causality is --robot-causality: one bead's causal chain, over its full
@@ -412,7 +395,7 @@ func (s *Session) causality(req []byte) ([]byte, error) {
 	if result == nil {
 		return nil, fmt.Errorf("Bead not found: %s", r.ID)
 	}
-	return s.overlayEnvelope(result, report.DataHash, v.scope)
+	return s.envelope(result, report.DataHash, v.scope, envelopeOverride)
 }
 
 // relatedWork is --robot-related: beads sharing files, commits, dependencies
@@ -440,7 +423,7 @@ func (s *Session) relatedWork(req []byte) ([]byte, error) {
 	if result == nil {
 		return nil, fmt.Errorf("Bead not found in history: %s", r.ID)
 	}
-	return s.overlayEnvelope(result, report.DataHash, v.scope)
+	return s.envelope(result, report.DataHash, v.scope, envelopeOverride)
 }
 
 // impactNetwork is --robot-impact-network: the bead network built from shared
@@ -472,7 +455,7 @@ func (s *Session) impactNetwork(req []byte) ([]byte, error) {
 	if depth > 3 {
 		depth = 3
 	}
-	return s.overlayEnvelope(network.ToResult(beadID, depth), report.DataHash, v.scope)
+	return s.envelope(network.ToResult(beadID, depth), report.DataHash, v.scope, envelopeOverride)
 }
 
 // orphans is --robot-orphans: commits in the walked window no bead accounts
@@ -499,7 +482,7 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("detecting orphans: %w", err)
 	}
 	filterOrphanReportByMinScore(orphanReport, intOr(r.OrphansMinScore, 30))
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		GitRange   string                        `json:"git_range"`
 		Window     correlation.OrphanWindow      `json:"window"`
 		Stats      correlation.OrphanReportStats `json:"stats"`
@@ -507,7 +490,7 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 		ByBead     map[string][]string           `json:"by_bead,omitempty"`
 		UsageHints []string                      `json:"usage_hints"`
 	}{orphanReport.GitRange, orphanReport.Window, orphanReport.Stats, orphanReport.Candidates,
-		orphanReport.ByBead, orphanReport.UsageHints}, orphanReport.DataHash, v.scope)
+		orphanReport.ByBead, orphanReport.UsageHints}, orphanReport.DataHash, v.scope, envelopeFull)
 }
 
 // filterOrphanReportByMinScore is bv's: candidates under the score are
@@ -565,12 +548,12 @@ func (s *Session) fileBeads(req []byte) ([]byte, error) {
 	if len(result.ClosedBeads) > closedLimit {
 		result.ClosedBeads = result.ClosedBeads[:closedLimit]
 	}
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		FilePath    string                      `json:"file_path"`
 		TotalBeads  int                         `json:"total_beads"`
 		OpenBeads   []correlation.BeadReference `json:"open_beads"`
 		ClosedBeads []correlation.BeadReference `json:"closed_beads"`
-	}{r.Path, result.TotalBeads, result.OpenBeads, result.ClosedBeads}, report.DataHash, v.scope)
+	}{r.Path, result.TotalBeads, result.OpenBeads, result.ClosedBeads}, report.DataHash, v.scope, envelopeFull)
 }
 
 // fileHotspots is --robot-file-hotspots: files ranked by the beads that
@@ -585,10 +568,10 @@ func (s *Session) fileHotspots(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	lookup := correlation.NewFileLookup(report)
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		Hotspots []correlation.FileHotspot  `json:"hotspots"`
 		Stats    correlation.FileIndexStats `json:"stats"`
-	}{lookup.GetHotspots(intOr(r.HotspotsLimit, 10)), lookup.GetStats()}, report.DataHash, v.scope)
+	}{lookup.GetHotspots(intOr(r.HotspotsLimit, 10)), lookup.GetStats()}, report.DataHash, v.scope, envelopeFull)
 }
 
 // fileRelations is --robot-file-relations: files that change alongside one.
@@ -606,12 +589,12 @@ func (s *Session) fileRelations(req []byte) ([]byte, error) {
 	}
 	result := correlation.NewFileLookup(report).GetRelatedFiles(
 		r.Path, floatOr(r.RelationsThreshold, 0.5), intOr(r.RelationsLimit, 10))
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		FilePath     string                      `json:"file_path"`
 		TotalCommits int                         `json:"total_commits"`
 		Threshold    float64                     `json:"threshold"`
 		RelatedFiles []correlation.CoChangeEntry `json:"related_files"`
-	}{result.FilePath, result.TotalCommits, result.Threshold, result.RelatedFiles}, report.DataHash, v.scope)
+	}{result.FilePath, result.TotalCommits, result.Threshold, result.RelatedFiles}, report.DataHash, v.scope, envelopeFull)
 }
 
 // fileImpact is --robot-impact: the risk of changing a set of files, from the
@@ -633,7 +616,7 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	impact := correlation.NewFileLookup(report).ImpactAnalysisAt(files, robotNow())
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		Files         []string                   `json:"files"`
 		RiskLevel     string                     `json:"risk_level"`
 		RiskScore     float64                    `json:"risk_score"`
@@ -641,7 +624,7 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 		Warnings      []string                   `json:"warnings"`
 		AffectedBeads []correlation.AffectedBead `json:"affected_beads"`
 	}{impact.Files, impact.RiskLevel, impact.RiskScore, impact.Summary, impact.Warnings,
-		impact.AffectedBeads}, report.DataHash, v.scope)
+		impact.AffectedBeads}, report.DataHash, v.scope, envelopeFull)
 }
 
 // triageReport is the history triage scores staleness with: bv's bounded
