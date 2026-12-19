@@ -58,6 +58,10 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 			req.follow = true
 		case arg == "--no-walk=unsorted":
 			req.walk.noWalk = true
+			req.walk.noWalkSort = false
+		case arg == "--no-walk", arg == "--no-walk=sorted":
+			req.walk.noWalk = true
+			req.walk.noWalkSort = true
 		case strings.HasPrefix(arg, "--format="):
 			req.format = strings.TrimPrefix(arg, "--format=")
 		case strings.HasPrefix(arg, "--since="):
@@ -77,6 +81,10 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 			if err != nil || n < 0 {
 				return nil, unsupported("log %s", arg)
 			}
+			req.limit = n
+		case isLimitShorthand(arg):
+			// -<number> is -n <number>.
+			n, _ := strconv.Atoi(arg[1:])
 			req.limit = n
 		case strings.HasPrefix(arg, "-"):
 			return nil, unsupported("log %s", arg)
@@ -351,4 +359,17 @@ func (r *repo) unchangedSides(t *object.Tree, base string, changed map[string]bo
 		}
 	}
 	return out, nil
+}
+
+// isLimitShorthand is git's `-<number>`: digits only after the dash.
+func isLimitShorthand(arg string) bool {
+	if len(arg) < 2 || arg[0] != '-' {
+		return false
+	}
+	for _, c := range arg[1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }

@@ -378,6 +378,20 @@ let robotCommands: [RobotCommand] = [
         request: { options in
             options.fields(["orphans-min-score", "history-limit"])
         }),
+    // bv takes the commit SHA or revision as the flag's value; vbx-cli takes
+    // it through --id, as for the bead commands.
+    RobotCommand(
+        "robot-commit", method: "commit",
+        summary: "Beads a commit is linked to (--id SHA|REV), with reject and ignore commands",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            var request = options.fields([
+                "history-limit", "history-since", "min-confidence", "robot-min-confidence",
+                "robot-max-results", "robot-not-ready-labels",
+            ])
+            request["ref"] = try options.require("id", for: "robot-commit", allowEmpty: true)
+            return request
+        }),
     RobotCommand(
         "robot-file-beads", method: "file_beads", summary: "Beads that touched a file",
         scope: .scoped,
@@ -997,7 +1011,8 @@ func usageText() -> String {
     lines.append(contentsOf: [
         "",
         "HISTORY (--robot-history and the correlation commands, bv's flags):",
-        "  --id ID              The bead: --robot-history --id is bv's --bead-history",
+        "  --id ID              The bead: --robot-history --id is bv's --bead-history;",
+        "                       for --robot-commit, the commit SHA or revision",
         "  --file PATH / --files A,B",
         "                       The file for --robot-file-beads and",
         "                       --robot-file-relations; the files for --robot-impact",

@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — vbx-cli answers bv 0.30's `--robot-commit` (vbx-x857)
+
+`--robot-commit --id SHA|REV` returns the beads a commit is linked to, each with readiness, actions and bv's
+`reject_command` / `ignore_command` (linked beads only, where claims are proven; an orphan's candidates carry
+`confirm_command` alone), and a commit past `--history-limit` or off HEAD's history is correlated directly, as bv does.
+A new engine method (`commit`) over bv's own correlator. `objgit` learned two more git invocations for it, `log -1`
+and a sorted `log --no-walk`, each proven against real git and against bv's lookup in the correlation differential test.
+Parity cases over every commit of the history fixture: 0 diffs against bv v0.30.0. A deleted bead's commits still name it
+(bv adds deleted ids as "(tombstoned)"), which the first parity run caught.
+
 ## 2026-12-19 — vbx-cli answers bv 0.29's `--robot-whatif`, `--robot-check-dep` and label health's co-occurrence (vbx-6e7q)
 
 `--robot-whatif --id a[,b…]` returns bv's single result for one bead and its batch result (joint delta, synergy) for
