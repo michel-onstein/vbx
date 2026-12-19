@@ -7,6 +7,19 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.15 — 2026-12-19
+
+### Fixes
+
+- refactor(cli): declare vbx-cli's flags once, in a table (vbx-q983)
+- fix(list): keep a repository's badge colour across launches (vbx-d3s)
+- docs: blank lines between merged log entries (vbx-tit)
+- fix(tree): show cyclic beads and list only blocking, visible children (vbx-tit)
+- fix(engine): a bare data file has no project directory (vbx-1ueu)
+- fix(list): restore the title cell after a refused rename (vbx-bfk)
+- test(objgit): measure repository reuse across command lines (vbx-czvu)
+- test(parity): --robot-search matches on external_ref (vbx-7phe)
+
 ## 0.32.14 — 2026-12-18
 
 ### Fixes
