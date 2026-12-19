@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.37.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli parses bv 0.27's --brief, --robot-include-inactive and --robot-history-timeout-ms (vbx-tk8c) ([#196](https://github.com/michel-onstein/vbx/pull/196))
+
 ## 0.36.0 — 2026-12-19
 
 ### Features
