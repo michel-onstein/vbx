@@ -981,3 +981,44 @@ func TestGitInt(t *testing.T) {
 		}
 	}
 }
+
+// bv v0.27.0 puts `--end-of-options` before every revision it passes, and
+// excludes a `.beads` directory at any depth with `:(exclude,glob)**/.beads/**`.
+// Both are checked against real git, from the root and from a subdirectory,
+// where a relative glob anchors.
+func TestEndOfOptionsAndNestedExcludesMatchGit(t *testing.T) {
+	r := newRepo(t)
+	r.write("src/a.go", "package a\n")
+	r.write(".beads/issues.jsonl", beadsLine("n-1", "open"))
+	r.commit("ada", "Root\n", "")
+	r.write("src/a.go", "package a\n\nvar x = 1\n")
+	r.write("sub/.beads/issues.jsonl", beadsLine("n-2", "open"))
+	r.write("sub/deep/.beads/more.jsonl", beadsLine("n-3", "open"))
+	r.write("sub/x.beads/kept.txt", "kept: the component is not .beads\n")
+	r.write("sub/.beadsy/kept.txt", "kept: nor is this one\n")
+	r.write("sub/kept.go", "package sub\n")
+	r.write(".beads/issues.jsonl", beadsLine("n-1", "closed"))
+	r.commit("alan", "Nested stores\n", "")
+	head := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	root := strings.TrimSpace(r.git("rev-parse", "HEAD~1"))
+	gitShows(t, r, "sub/x.beads/kept.txt",
+		"log", "--no-walk=unsorted", "--name-status", "--format=", head)
+
+	nested := append(append([]string{}, excludes...), ":(exclude,glob)**/.beads/**")
+	for _, dir := range []string{r.dir, filepath.Join(r.dir, "sub")} {
+		for _, diff := range []string{"--name-status", "--numstat"} {
+			args := append([]string{"-c", "color.ui=false", "log", "--no-walk=unsorted", diff,
+				"--format=" + headerFormat, "--end-of-options", head, root}, nested...)
+			compare(t, dir, "", args...)
+		}
+		compare(t, dir, "", "show", "-s", "--format=%aI%x00%cI", "--end-of-options", head)
+		compare(t, dir, "", append([]string{"show", "--name-status", "--format=",
+			"--end-of-options", head}, nested...)...)
+	}
+
+	// After --end-of-options a second revision is still a second revision.
+	refused(t, r.dir, "show", "-s", "--format=%H", "--end-of-options", head, root)
+	// A glob objgit does not read is refused, not approximated.
+	refused(t, r.dir, "log", "--no-walk=unsorted", "--name-status", "--format=", head,
+		"--", ".", ":(exclude,glob)**/.be*/**")
+}

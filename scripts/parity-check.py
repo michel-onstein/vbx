@@ -1488,6 +1488,13 @@ def run_feedback_sequence(binary: str, steps: list, workspace: Path, scratch: Pa
                      for path in sorted(scratch.rglob("feedback.json"))}
 
 
+def _sorted_leaders(match: re.Match) -> str:
+    """One "Top …:" list of a baseline summary, its rows by score, then id."""
+    rows = [line for line in match.group(2).splitlines() if line.strip()]
+    rows.sort(key=lambda line: (-float(line.rsplit(":", 1)[1]), line))
+    return match.group(1) + "".join(f"{row}\n" for row in rows)
+
+
 def run_baseline_save(binary: str, args: list[str], workspace: Path,
                       copy: Path) -> tuple[int, str, str, dict | None]:
     """Runs a --save-baseline in a fresh copy of the whole workspace, with no
@@ -1504,12 +1511,10 @@ def run_baseline_save(binary: str, args: list[str], workspace: Path,
     for root in (str(copy.resolve()), str(copy)):
         out, err = out.replace(root, "<copy>"), err.replace(root, "<copy>")
     out = re.sub(r"(?m)^Baseline created: .*$", "Baseline created: <now>", out)
-    # The summary's PageRank leaders, ties in id order — see ranked_ties.
-    head, marker, leaders = out.partition("\nTop PageRank:\n")
-    if marker:
-        rows = [line for line in leaders.splitlines() if line.strip()]
-        rows.sort(key=lambda line: (-float(line.rsplit(":", 1)[1]), line))
-        out = head + marker + "".join(f"{row}\n" for row in rows)
+    # Each "Top …:" list of the summary — PageRank, and since bv v0.27.0
+    # betweenness, critical path, hubs and authorities — ranks ties in id
+    # order (see ranked_ties), so each list is sorted on its own.
+    out = re.sub(r"(?m)^(Top [^\n]*:\n)((?:  [^\n]*\n?)*)", _sorted_leaders, out)
     path = copy / ".bv" / "baseline.json"
     saved = None
     if path.exists():

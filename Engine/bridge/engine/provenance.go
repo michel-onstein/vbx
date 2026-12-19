@@ -41,6 +41,9 @@ type provenanceScope struct {
 	// every visible bead — a label scope's core beads, narrowed to what a
 	// recipe selected. Nil means all.
 	candidates []string
+	// graphRoot is --graph-root, which bv v0.27.0 hashes into scope_hash and
+	// names in the envelope's scope.
+	graphRoot string
 	// asOf is the revision the payload was answered at, when it was: the
 	// envelope then names it and the beads are that revision's.
 	asOf *asOfInfo
@@ -60,12 +63,12 @@ func sourceKindForEnvelope(kind string) string {
 // and the sorted candidate ids, marshalled in that struct shape and hashed.
 // The field names and order are part of the hash, so the struct is bv's
 // verbatim. vbx has no repo scope on a robot payload, so that is always
-// empty.
-func scopeHash(label, recipeArg, dataHash string, ids []string) string {
+// empty; GraphRoot joined the struct in bv v0.27.0.
+func scopeHash(label, recipeArg, graphRoot, dataHash string, ids []string) string {
 	raw, err := json.Marshal(struct {
-		Label, Recipe, Repo, DataHash string
-		IDs                           []string
-	}{label, recipeArg, "", dataHash, ids})
+		Label, Recipe, Repo, GraphRoot, DataHash string
+		IDs                                      []string
+	}{label, recipeArg, "", graphRoot, dataHash, ids})
 	if err != nil {
 		return ""
 	}
@@ -107,7 +110,7 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 
 	envelope := map[string]any{
 		"output_format": "json",
-		"scope_hash":    scopeHash(scope.label, scope.recipe, dataHash, scopeIDs(issues, scope)),
+		"scope_hash":    scopeHash(scope.label, scope.recipe, scope.graphRoot, dataHash, scopeIDs(issues, scope)),
 	}
 	if source != "" {
 		envelope["source_path"] = source
@@ -302,7 +305,7 @@ func spliceKeys(raw []byte, keys map[string]any, replace bool) ([]byte, error) {
 func asOfProvenance(dataHash string, scope provenanceScope) map[string]any {
 	envelope := map[string]any{
 		"output_format": "json",
-		"scope_hash":    scopeHash(scope.label, scope.recipe, dataHash, scopeIDs(scope.asOf.issues, scope)),
+		"scope_hash":    scopeHash(scope.label, scope.recipe, scope.graphRoot, dataHash, scopeIDs(scope.asOf.issues, scope)),
 		"source_path":   ".beads@" + scope.asOf.ref,
 		"source_kind":   "git",
 		"as_of":         scope.asOf.ref,

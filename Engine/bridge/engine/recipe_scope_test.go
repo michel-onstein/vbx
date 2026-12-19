@@ -96,7 +96,7 @@ func TestRecipeScopeReachesEveryEnvelope(t *testing.T) {
 	}{
 		{"", "actionable", "79d68f58967a0eb368575694734763e77e5009c8b134cd6f28ab492e7f692fbe"},
 		{"engine", "actionable", "046b1ce2055437e4619bb09e59db059bdcee3c18f91a2385c7dbb2c6fa022c40"},
-		{"", hub, scopeHash("", hub, unscoped.DataHash, hubIDs)},
+		{"", hub, scopeHash("", hub, "", unscoped.DataHash, hubIDs)},
 	} {
 		req := map[string]any{"recipe": c.recipe}
 		if c.label != "" {
