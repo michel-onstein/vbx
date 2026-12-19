@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.36.0 — 2026-12-19
+
+### Features
+
+- feat(engine): the engine runs on bv v0.30.0 (vbx-987b.4.9) ([#195](https://github.com/michel-onstein/vbx/pull/195))
+
 ## 0.35.0 — 2026-12-19
 
 ### Features
