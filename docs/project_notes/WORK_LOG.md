@@ -5,6 +5,19 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Long engine calls no longer block the others (vbx-7it5)
+
+`BeadsEngine` stopped serialising a session's calls. Every `vbx_call` (and `vbx_open`) runs on
+`BeadsEngine.callQueue`, a concurrent dispatch queue, while the caller suspends — so a read
+answers while `wait_phase2`, `compute_phase2` or the first history walk is still in Go, and no
+cooperative-pool thread is parked in C. Every public method is now `async`. Only the handle's
+lifecycle is exclusive: `open` holds new calls until the handle is in place, and `close` detaches
+the handle at once and releases it in Go when the last call on it returns. Go side: `wait_phase2`
+waits again when a reload swaps the stats under it, and `compute_phase2` no longer installs stats
+for an analyzer a reload replaced. Tests: `EngineConcurrencyTests` (a held call, via a test hook,
+with reads, close and open around it) and `concurrency_test.go` (every long call beside the reads,
+under `go test -race`, plus deterministic reload-overtakes-Phase-2 cases).
+
 ## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
 
 `Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for

@@ -36,15 +36,46 @@ public struct Readiness: Sendable, Equatable {
 /// An open bead workspace, backed by bv's Go analysis engine running
 /// in-process.
 ///
-/// Actor-isolated because the underlying session is a single handle: calls are
-/// serialised here, while the concurrency that matters (the two-phase
-/// analyser's worker pool) lives inside Go.
+/// Calls are not serialised (vbx-7it5). Each one runs its blocking C call on
+/// ``callQueue``, off Swift's cooperative pool, and the actor is free while it
+/// does: so a read — search, alerts, the inspector's `unblocks` — answers while
+/// `wait_phase2` or the first history walk is still inside Go. The Go session
+/// is built for that: its state is swapped under its own lock, and the
+/// concurrency tests in `Engine/bridge/engine` run every long call beside the
+/// reads under `-race`.
+///
+/// Only the handle's lifecycle is exclusive. ``open(path:skipPhase2:liveTrackerActions:exportHooks:workspace:feedbackCommand:feedbackFromPath:idPatterns:idPatternsFromPrefix:)``
+/// admits no other call until the new handle is in place, and ``close()``
+/// detaches the handle at once but releases it in Go only when the last call
+/// still running on it has returned, so no call ever finds its session torn
+/// down under it.
 public actor BeadsEngine {
     private var handle: Int64?
+    /// Calls running on each handle, by handle.
+    private var inFlight: [Int64: Int] = [:]
+    /// Handles ``close()`` detached while calls were still running on them;
+    /// the last of those calls releases the handle.
+    private var retired: Set<Int64> = []
+    private var opening = false
+    private var waitingForOpen: [CheckedContinuation<Void, Never>] = []
+    /// Tests only: runs on ``callQueue`` just before each `vbx_call`, with the
+    /// method's name — and before `vbx_open`, as `open` — so a test can hold one call inside the engine and show
+    /// another answering meanwhile.
+    private var beforeCall: (@Sendable (String) -> Void)?
+
+    func setBeforeCall(_ hook: (@Sendable (String) -> Void)?) { beforeCall = hook }
+
+    /// Where every blocking engine call runs. Concurrent, so a long call does
+    /// not hold up the others, and a dispatch queue rather than the
+    /// cooperative pool, whose few threads a call parked in C would starve.
+    static let callQueue = DispatchQueue(
+        label: "nl.q-jam.vbx.engine", qos: .userInitiated, attributes: .concurrent)
 
     public init() {}
 
     deinit {
+        // A running call keeps the actor alive, so nothing is in flight here
+        // and no retired handle is left waiting.
         if let handle { vbx_close(handle) }
     }
 
@@ -99,7 +130,10 @@ public actor BeadsEngine {
         exportHooks: Bool = false, workspace: String? = nil, feedbackCommand: Bool = false,
         feedbackFromPath: Bool = false, idPatterns: [String] = [],
         idPatternsFromPrefix: Bool = false
-    ) throws -> WorkspaceInfo {
+    ) async throws -> WorkspaceInfo {
+        await waitForOpen()
+        opening = true
+        defer { finishOpening() }
         close()
 
         var config =
@@ -116,25 +150,36 @@ public actor BeadsEngine {
         let configData = try JSONSerialization.data(withJSONObject: config)
         let configString = String(decoding: configData, as: UTF8.self)
 
-        let envelope = try configString.withCString { cfg -> EngineEnvelope in
-            guard let result = vbx_open(UnsafeMutablePointer(mutating: cfg)) else {
-                throw EngineError.openFailed("engine returned no response")
+        let beforeCall = beforeCall
+        let envelope = try await Self.offPool {
+            beforeCall?("open")
+            return try configString.withCString { cfg -> EngineEnvelope in
+                guard let result = vbx_open(UnsafeMutablePointer(mutating: cfg)) else {
+                    throw EngineError.openFailed("engine returned no response")
+                }
+                defer { vbx_free(result) }
+                return try Self.decodeEnvelope(from: result)
             }
-            defer { vbx_free(result) }
-            return try Self.decodeEnvelope(from: result)
         }
 
         guard envelope.ok, let h = envelope.handle else {
             throw EngineError.openFailed(envelope.error ?? "unknown error")
         }
         handle = h
-        return try call("info", as: WorkspaceInfo.self)
+        let info = try await run("info", requestJSON: "", on: h)
+        return try Self.decode("info", as: WorkspaceInfo.self, from: info)
     }
 
+    /// Detaches the open handle. New calls fail with ``EngineError/notOpen``
+    /// at once; the engine session is released now, or — when calls are still
+    /// running on it — by the last of them as it returns.
     public func close() {
-        if let h = handle {
+        guard let h = handle else { return }
+        handle = nil
+        if inFlight[h, default: 0] == 0 {
             vbx_close(h)
-            handle = nil
+        } else {
+            retired.insert(h)
         }
     }
 
@@ -142,18 +187,19 @@ public actor BeadsEngine {
 
     // MARK: - Typed methods
 
-    public func info() throws -> WorkspaceInfo { try call("info", as: WorkspaceInfo.self) }
+    public func info() async throws -> WorkspaceInfo { try await call("info", as: WorkspaceInfo.self) }
 
-    public func issues() throws -> [Issue] {
-        try call("issues", as: IssuesResponse.self).issues
+    public func issues() async throws -> [Issue] {
+        try await call("issues", as: IssuesResponse.self).issues
     }
 
-    public func metrics() throws -> GraphMetrics { try call("metrics", as: GraphMetrics.self) }
+    public func metrics() async throws -> GraphMetrics { try await call("metrics", as: GraphMetrics.self) }
 
-    /// Blocks inside the engine until Phase 2 finishes, then returns the
-    /// complete metrics. Call from a background task; never from the main actor.
-    public func waitForPhase2() throws -> GraphMetrics {
-        try call("wait_phase2", as: GraphMetrics.self)
+    /// Suspends until Phase 2 of the current analysis finishes — the one a
+    /// reload installed meanwhile, if any — then returns the complete metrics.
+    /// Other calls on the session answer while it waits.
+    public func waitForPhase2() async throws -> GraphMetrics {
+        try await call("wait_phase2", as: GraphMetrics.self)
     }
 
     /// Forces a full re-analysis with every metric enabled.
@@ -161,28 +207,28 @@ public actor BeadsEngine {
     /// Needed when the session was opened with `skipPhase2`, or when a metric
     /// timed out: those states are "ready" with no values, so waiting again
     /// would never produce anything.
-    public func computeFullMetrics() throws -> GraphMetrics {
-        try call("compute_phase2", as: GraphMetrics.self)
+    public func computeFullMetrics() async throws -> GraphMetrics {
+        try await call("compute_phase2", as: GraphMetrics.self)
     }
 
-    public func reload() throws -> WorkspaceInfo { try call("reload", as: WorkspaceInfo.self) }
+    public func reload() async throws -> WorkspaceInfo { try await call("reload", as: WorkspaceInfo.self) }
 
-    public func actionableIDs() throws -> Set<String> {
-        try readiness().actionable
+    public func actionableIDs() async throws -> Set<String> {
+        try await readiness().actionable
     }
 
     /// The ready set and the beads a future `defer_until` withholds, read in
     /// one call at one pinned instant so the two cannot disagree about "now".
-    public func readiness() throws -> Readiness {
-        let response = try call("actionable", as: ActionableResponse.self)
+    public func readiness() async throws -> Readiness {
+        let response = try await call("actionable", as: ActionableResponse.self)
         return Readiness(actionable: Set(response.ids), deferred: Set(response.deferred ?? []))
     }
 
     /// The execution plan. A `label` plans bv's label scope — the label's
     /// beads and their direct dependency neighbours, with only the labelled
     /// beads offered as work.
-    public func executionPlan(label: String? = nil) throws -> ExecutionPlan {
-        try call("plan", request: Self.labelScope(label), as: ExecutionPlan.self)
+    public func executionPlan(label: String? = nil) async throws -> ExecutionPlan {
+        try await call("plan", request: Self.labelScope(label), as: ExecutionPlan.self)
     }
 
     /// The request carrying bv's global `--label` scope, or nil for the whole
@@ -193,26 +239,26 @@ public actor BeadsEngine {
         return ["label": label]
     }
 
-    public func graphEdges() throws -> [GraphEdge] {
-        try call("graph", as: GraphResponse.self).edges
+    public func graphEdges() async throws -> [GraphEdge] {
+        try await call("graph", as: GraphResponse.self).edges
     }
 
-    public func unblocks(_ id: String) throws -> [String] {
-        try call("unblocks", request: ["id": id], as: UnblocksResponse.self).unblocks
+    public func unblocks(_ id: String) async throws -> [String] {
+        try await call("unblocks", request: ["id": id], as: UnblocksResponse.self).unblocks
     }
 
     /// What to work on next. A `label` ranks within bv's label scope, as
     /// `executionPlan(label:)` does.
-    public func triage(label: String? = nil) throws -> Triage {
-        try call("triage", request: Self.labelScope(label), as: Triage.self)
+    public func triage(label: String? = nil) async throws -> Triage {
+        try await call("triage", request: Self.labelScope(label), as: Triage.self)
     }
 
     // MARK: - Triage feedback
 
     /// The feedback on disk, as `bv --feedback-show` reports it. Writes
     /// nothing.
-    public func triageFeedback() throws -> TriageFeedbackResult {
-        try call("triage_feedback", as: TriageFeedbackResult.self)
+    public func triageFeedback() async throws -> TriageFeedbackResult {
+        try await call("triage_feedback", as: TriageFeedbackResult.self)
     }
 
     /// Records a verdict on one bead into `.beads/feedback.json`, scored by
@@ -223,30 +269,30 @@ public actor BeadsEngine {
     @discardableResult
     public func recordTriageFeedback(
         id: String, verdict: TriageVerdict
-    ) throws -> TriageFeedbackResult {
-        try call(
+    ) async throws -> TriageFeedbackResult {
+        try await call(
             "triage_feedback_record", request: ["id": id, "action": verdict.rawValue],
             as: TriageFeedbackResult.self)
     }
 
     /// Drops every verdict, as `bv --feedback-reset` does.
     @discardableResult
-    public func resetTriageFeedback() throws -> TriageFeedbackResult {
-        try call("triage_feedback_reset", as: TriageFeedbackResult.self)
+    public func resetTriageFeedback() async throws -> TriageFeedbackResult {
+        try await call("triage_feedback_reset", as: TriageFeedbackResult.self)
     }
 
-    public func labelHealth() throws -> LabelAnalysis {
-        try call("label_health", as: LabelAnalysis.self)
+    public func labelHealth() async throws -> LabelAnalysis {
+        try await call("label_health", as: LabelAnalysis.self)
     }
 
     /// Cross-label dependency flow: which label blocks which, and how hard.
-    public func labelFlow() throws -> LabelFlow {
-        try call("label_flow", as: LabelFlow.self)
+    public func labelFlow() async throws -> LabelFlow {
+        try await call("label_flow", as: LabelFlow.self)
     }
 
     /// Labels ranked by attention needed, each with its score decomposition.
-    public func labelAttention() throws -> LabelAttention {
-        try call("label_attention", as: LabelAttention.self)
+    public func labelAttention() async throws -> LabelAttention {
+        try await call("label_attention", as: LabelAttention.self)
     }
 
     /// Renders a report the way `bv --export` does: markdown, json, csv or
@@ -256,7 +302,7 @@ public actor BeadsEngine {
     /// CLI uses. The app writes it itself, through the save panel's URL, so it
     /// keeps working under the App Sandbox.
     public func exportReport(_ options: ReportRequest = ReportRequest(), path: String? = nil)
-        throws -> ReportExport
+        async throws -> ReportExport
     {
         var request: [String: Any] = [:]
         if let value = options.format { request["format"] = value.rawValue }
@@ -266,7 +312,7 @@ public actor BeadsEngine {
         if let value = options.label { request["label"] = value }
         if let value = options.title { request["title"] = value }
         if let path { request["path"] = path }
-        return try call("export_report", request: request, as: ReportExport.self)
+        return try await call("export_report", request: request, as: ReportExport.self)
     }
 
     // MARK: - Git correlation
@@ -279,39 +325,39 @@ public actor BeadsEngine {
 
     /// The whole bead-to-commit correlation report. `limit` is bv's
     /// --history-limit, the commits walked; 0 keeps bv's default of 500.
-    public func history(limit: Int = 0, refresh: Bool = false) throws -> HistoryReport {
-        try call("history", request: request(limit: limit, refresh: refresh), as: HistoryReport.self)
+    public func history(limit: Int = 0, refresh: Bool = false) async throws -> HistoryReport {
+        try await call("history", request: request(limit: limit, refresh: refresh), as: HistoryReport.self)
     }
 
     /// One bead's causal chain and the insights drawn from it.
-    public func causality(_ id: String) throws -> CausalityResult {
-        try call("causality", request: ["id": id], as: CausalityResult.self)
+    public func causality(_ id: String) async throws -> CausalityResult {
+        try await call("causality", request: ["id": id], as: CausalityResult.self)
     }
 
     /// Beads that touched the same files, commits or window as `id`, at most
     /// `limit` per category (bv's --related-max-results; 0 keeps its 10).
-    public func relatedWork(_ id: String, limit: Int = 0) throws -> RelatedWork {
+    public func relatedWork(_ id: String, limit: Int = 0) async throws -> RelatedWork {
         var req: [String: Any] = ["id": id]
         if limit > 0 { req["related_max_results"] = limit }
-        return try call("related", request: req, as: RelatedWork.self)
+        return try await call("related", request: req, as: RelatedWork.self)
     }
 
     /// Which beads have touched a file. A path containing `*`, `?` or `[` is
     /// treated as a glob.
-    public func beads(touching path: String) throws -> FileBeadLookup {
-        try call("file_beads", request: ["path": path], as: FileBeadLookup.self)
+    public func beads(touching path: String) async throws -> FileBeadLookup {
+        try await call("file_beads", request: ["path": path], as: FileBeadLookup.self)
     }
 
     /// Files ranked by how many beads have touched them.
-    public func fileHotspots(limit: Int = 25) throws -> FileHotspots {
-        try call("file_hotspots", request: ["hotspots_limit": limit], as: FileHotspots.self)
+    public func fileHotspots(limit: Int = 25) async throws -> FileHotspots {
+        try await call("file_hotspots", request: ["hotspots_limit": limit], as: FileHotspots.self)
     }
 
     /// Files that change alongside `path`.
     public func fileRelations(
         _ path: String, threshold: Double = 0.3, limit: Int = 20
-    ) throws -> CoChangeResult {
-        try call(
+    ) async throws -> CoChangeResult {
+        try await call(
             "file_relations",
             request: ["path": path, "relations_threshold": threshold, "relations_limit": limit],
             as: CoChangeResult.self)
@@ -319,8 +365,8 @@ public actor BeadsEngine {
 
     /// Commits no bead accounts for that bv's detector scores at 30 or more
     /// (its --orphans-min-score default), within the walked window.
-    public func orphanCommits(limit: Int = 0) throws -> OrphanReport {
-        try call("orphans", request: request(limit: limit, refresh: false), as: OrphanReport.self)
+    public func orphanCommits(limit: Int = 0) async throws -> OrphanReport {
+        try await call("orphans", request: request(limit: limit, refresh: false), as: OrphanReport.self)
     }
 
     // MARK: - Static site export
@@ -330,8 +376,8 @@ public actor BeadsEngine {
         outputDir: String, title: String,
         includeRobotOutputs: Bool = true, interactiveGraph: Bool = true,
         githubWorkflow: Bool = false
-    ) throws -> SiteBundle {
-        try call(
+    ) async throws -> SiteBundle {
+        try await call(
             "export_site",
             request: [
                 "output_dir": outputDir, "title": title,
@@ -343,8 +389,8 @@ public actor BeadsEngine {
     }
 
     /// Serves a built bundle locally. The server runs in-process.
-    public func previewSite(bundlePath: String, port: Int = 0) throws -> SitePreview {
-        try call(
+    public func previewSite(bundlePath: String, port: Int = 0) async throws -> SitePreview {
+        try await call(
             "export_preview",
             request: ["bundle_path": bundlePath, "port": port],
             as: SitePreview.self)
@@ -352,8 +398,8 @@ public actor BeadsEngine {
 
     /// Stops the local preview of a bundle. Stopping one that is not running
     /// is not an error.
-    public func stopPreview(bundlePath: String) throws {
-        _ = try invoke("export_preview_stop", request: ["bundle_path": bundlePath])
+    public func stopPreview(bundlePath: String) async throws {
+        _ = try await invoke("export_preview_stop", request: ["bundle_path": bundlePath])
     }
 
     /// Publishes a bundle to GitHub Pages.
@@ -365,8 +411,8 @@ public actor BeadsEngine {
     public func deployToGitHub(
         bundlePath: String, repo: String, token: String,
         isPrivate: Bool = false, branch: String = "gh-pages"
-    ) throws -> SiteDeployment {
-        try call(
+    ) async throws -> SiteDeployment {
+        try await call(
             "export_deploy_github",
             request: [
                 "bundle_path": bundlePath, "repo": repo, "token": token,
@@ -378,8 +424,8 @@ public actor BeadsEngine {
     /// What to run for a Cloudflare deployment, which needs `wrangler`.
     public func cloudflareInstructions(
         bundlePath: String, project: String
-    ) throws -> DeployInstructions {
-        try call(
+    ) async throws -> DeployInstructions {
+        try await call(
             "export_cloudflare_hint",
             request: ["bundle_path": bundlePath, "project": project],
             as: DeployInstructions.self)
@@ -389,8 +435,8 @@ public actor BeadsEngine {
 
     /// The repositories this workspace aggregates, and the dependencies that
     /// cross between them.
-    public func repos() throws -> RepoList {
-        try call("repos", as: RepoList.self)
+    public func repos() async throws -> RepoList {
+        try await call("repos", as: RepoList.self)
     }
 
     // MARK: - Search
@@ -408,7 +454,7 @@ public actor BeadsEngine {
     public func search(
         _ query: String, mode: SearchMode = .text, limit: Int = 20,
         preset: String? = nil, weights: SearchWeights? = nil, minScore: Double? = nil
-    ) throws -> SearchResults {
+    ) async throws -> SearchResults {
         var req: [String: Any] = ["query": query, "mode": mode.rawValue, "limit": limit]
         if let minScore { req["min_score"] = minScore }
         if let weights {
@@ -416,61 +462,61 @@ public actor BeadsEngine {
         } else if let preset, !preset.isEmpty {
             req["preset"] = preset
         }
-        return try call("search", request: req, as: SearchResults.self)
+        return try await call("search", request: req, as: SearchResults.self)
     }
 
     /// The weight presets and the modes available.
-    public func searchPresets() throws -> SearchPresetList {
-        try call("search_presets", as: SearchPresetList.self)
+    public func searchPresets() async throws -> SearchPresetList {
+        try await call("search_presets", as: SearchPresetList.self)
     }
 
     // MARK: - Sprints
 
-    public func sprints() throws -> SprintList {
-        try call("sprint_list", as: SprintList.self)
+    public func sprints() async throws -> SprintList {
+        try await call("sprint_list", as: SprintList.self)
     }
 
     /// One sprint's burndown. Pass `current` for the active sprint.
-    public func burndown(sprintID: String = "current") throws -> Burndown {
-        try call("burndown", request: ["id": sprintID], as: Burndown.self)
+    public func burndown(sprintID: String = "current") async throws -> Burndown {
+        try await call("burndown", request: ["id": sprintID], as: Burndown.self)
     }
 
     /// How long the open work takes with `agents` working in parallel.
     ///
     /// `capacityLabel` is bv's `--capacity-label`: it simulates only the beads
     /// carrying exactly that label.
-    public func capacity(agents: Int, capacityLabel: String? = nil) throws -> Capacity {
+    public func capacity(agents: Int, capacityLabel: String? = nil) async throws -> Capacity {
         var req: [String: Any] = ["agents": agents]
         if let capacityLabel, !capacityLabel.isEmpty { req["capacity_label"] = capacityLabel }
-        return try call("capacity", request: req, as: Capacity.self)
+        return try await call("capacity", request: req, as: Capacity.self)
     }
 
     // MARK: - Recipes
 
     /// Every recipe, built-in and project-defined.
-    public func recipes() throws -> RecipeList {
-        try call("recipes", as: RecipeList.self)
+    public func recipes() async throws -> RecipeList {
+        try await call("recipes", as: RecipeList.self)
     }
 
     /// The beads a recipe selects, in the order it sorts them.
     ///
     /// Applied in the engine so one implementation decides what a recipe
     /// means — the same one `bv --recipe` uses.
-    public func applyRecipe(named name: String) throws -> AppliedRecipe {
-        try call("recipe_apply", request: ["name": name], as: AppliedRecipe.self)
+    public func applyRecipe(named name: String) async throws -> AppliedRecipe {
+        try await call("recipe_apply", request: ["name": name], as: AppliedRecipe.self)
     }
 
     /// Writes a project recipe into `<project>/.bv/recipes.yaml` — or, for one
     /// defined by its own `.beads/recipes` file, back into that file, which
     /// would otherwise shadow the edit.
-    public func saveRecipe(_ recipe: Recipe) throws {
+    public func saveRecipe(_ recipe: Recipe) async throws {
         let encoded = try JSONEncoder().encode(recipe)
         let object = try JSONSerialization.jsonObject(with: encoded)
-        _ = try invoke("recipe_save", request: ["recipe": object])
+        _ = try await invoke("recipe_save", request: ["recipe": object])
     }
 
-    public func deleteRecipe(named name: String) throws {
-        _ = try invoke("recipe_delete", request: ["name": name])
+    public func deleteRecipe(named name: String) async throws {
+        _ = try await invoke("recipe_delete", request: ["name": name])
     }
 
     // MARK: - Alerts and drift
@@ -486,63 +532,63 @@ public actor BeadsEngine {
     /// so workspace-wide alerts drop out under it.
     public func alerts(
         severity: AlertSeverity? = nil, type: String? = nil, alertLabel: String? = nil
-    ) throws -> AlertReport {
+    ) async throws -> AlertReport {
         var req: [String: Any] = [:]
         if let severity { req["severity"] = severity.rawValue }
         if let type, !type.isEmpty { req["type"] = type }
         if let alertLabel, !alertLabel.isEmpty { req["alert_label"] = alertLabel }
-        return try call("alerts", request: req.isEmpty ? nil : req, as: AlertReport.self)
+        return try await call("alerts", request: req.isEmpty ? nil : req, as: AlertReport.self)
     }
 
     /// The saved baseline, if there is one.
-    public func baselineInfo() throws -> BaselineInfo {
-        try call("baseline_info", as: BaselineInfo.self)
+    public func baselineInfo() async throws -> BaselineInfo {
+        try await call("baseline_info", as: BaselineInfo.self)
     }
 
     /// Records the current graph as the point drift is measured from.
     @discardableResult
-    public func saveBaseline(description: String) throws -> BaselineInfo {
-        try call("baseline_save", request: ["description": description], as: BaselineInfo.self)
+    public func saveBaseline(description: String) async throws -> BaselineInfo {
+        try await call("baseline_save", request: ["description": description], as: BaselineInfo.self)
     }
 
     // MARK: - Time travel
 
     /// Commits that changed the beads file, newest first.
-    public func revisions(limit: Int = 50) throws -> RevisionList {
-        try call("revisions", request: ["limit": limit], as: RevisionList.self)
+    public func revisions(limit: Int = 50) async throws -> RevisionList {
+        try await call("revisions", request: ["limit": limit], as: RevisionList.self)
     }
 
     /// The bead set as of `revision` — any expression git accepts.
-    public func snapshot(at revision: String) throws -> WorkspaceSnapshot {
-        try call("snapshot_at", request: ["revision": revision], as: WorkspaceSnapshot.self)
+    public func snapshot(at revision: String) async throws -> WorkspaceSnapshot {
+        try await call("snapshot_at", request: ["revision": revision], as: WorkspaceSnapshot.self)
     }
 
     /// Every `HEAD` the uncommitted marks and the history walk depend on,
     /// resolved and nothing else read: the cheap question a `.git` event asks
     /// before paying for either (vbx-s58). Opaque, and sorted — compare two
     /// answers as values; equal means no `HEAD` moved.
-    public func headRevisions() throws -> [String] {
+    public func headRevisions() async throws -> [String] {
         struct Heads: Decodable { let heads: [String] }
-        return try call("head_revisions", as: Heads.self).heads
+        return try await call("head_revisions", as: Heads.self).heads
     }
 
     /// The current bead set compared against `revision`.
-    public func diff(since revision: String) throws -> TimeTravelDiff {
-        try call("diff", request: ["revision": revision], as: TimeTravelDiff.self)
+    public func diff(since revision: String) async throws -> TimeTravelDiff {
+        try await call("diff", request: ["revision": revision], as: TimeTravelDiff.self)
     }
 
     /// One commit's unified diff, optionally narrowed to a single file.
     ///
     /// Rendered from the object store, so it works where `git diff` cannot.
-    public func commitPatch(sha: String, path: String? = nil) throws -> CommitPatch {
+    public func commitPatch(sha: String, path: String? = nil) async throws -> CommitPatch {
         var req: [String: Any] = ["sha": sha]
         if let path, !path.isEmpty { req["path"] = path }
-        return try call("commit_patch", request: req, as: CommitPatch.self)
+        return try await call("commit_patch", request: req, as: CommitPatch.self)
     }
 
     /// Every recorded verdict on a commit-to-bead link, and the accuracy stats.
-    public func correlationFeedback() throws -> CorrelationFeedbackReport {
-        try call("correlation_feedback", as: CorrelationFeedbackReport.self)
+    public func correlationFeedback() async throws -> CorrelationFeedbackReport {
+        try await call("correlation_feedback", as: CorrelationFeedbackReport.self)
     }
 
     /// Confirms a link. The link is raised to the top of its method's
@@ -550,8 +596,8 @@ public actor BeadsEngine {
     @discardableResult
     public func confirmCorrelation(
         sha: String, beadID: String, reason: String = ""
-    ) throws -> CorrelationVerdict {
-        try call(
+    ) async throws -> CorrelationVerdict {
+        try await call(
             "correlation_confirm",
             request: ["sha": sha, "bead_id": beadID, "reason": reason],
             as: CorrelationVerdict.self)
@@ -561,8 +607,8 @@ public actor BeadsEngine {
     @discardableResult
     public func rejectCorrelation(
         sha: String, beadID: String, reason: String = ""
-    ) throws -> CorrelationVerdict {
-        try call(
+    ) async throws -> CorrelationVerdict {
+        try await call(
             "correlation_reject",
             request: ["sha": sha, "bead_id": beadID, "reason": reason],
             as: CorrelationVerdict.self)
@@ -577,8 +623,8 @@ public actor BeadsEngine {
 
     /// Raw JSON for methods vbx surfaces but does not yet model, such as
     /// `triage`, `impact`, `label_health` and `eta`.
-    public func rawJSON(_ method: String, request: [String: Any]? = nil) throws -> Data {
-        try invoke(method, request: request)
+    public func rawJSON(_ method: String, request: [String: Any]? = nil) async throws -> Data {
+        try await invoke(method, request: request)
     }
 
     /// Renders an engine payload as TOON, from its bytes as the engine wrote
@@ -589,7 +635,7 @@ public actor BeadsEngine {
     /// object the engine stamped with `output_format` — that field is
     /// restamped in place, because the output is no longer JSON. Anywhere else
     /// the key would be invented rather than corrected, so nothing is added.
-    public func toon(_ payload: Data, outputFormat: String? = nil) throws -> String {
+    public func toon(_ payload: Data, outputFormat: String? = nil) async throws -> String {
         var request = Data(#"{"value":"#.utf8)
         request.append(payload)
         if let outputFormat {
@@ -598,7 +644,7 @@ public actor BeadsEngine {
         }
         request.append(Data("}".utf8))
         struct Wrapper: Decodable { let toon: String }
-        let data = try invoke("toon", requestJSON: String(decoding: request, as: UTF8.self))
+        let data = try await invoke("toon", requestJSON: String(decoding: request, as: UTF8.self))
         do {
             return try Self.decoder.decode(Wrapper.self, from: data).toon
         } catch {
@@ -651,44 +697,65 @@ public actor BeadsEngine {
 
     private func call<T: Decodable>(
         _ method: String, request: [String: Any]? = nil, as type: T.Type
+    ) async throws -> T {
+        let data = try await invoke(method, request: request)
+        return try Self.decode(method, as: type, from: data)
+    }
+
+    private static func decode<T: Decodable>(
+        _ method: String, as type: T.Type, from data: Data
     ) throws -> T {
-        let data = try invoke(method, request: request)
         do {
-            return try Self.decoder.decode(T.self, from: data)
+            return try decoder.decode(T.self, from: data)
         } catch {
             throw EngineError.decodeFailed(method: method, underlying: String(describing: error))
         }
     }
 
-    private func invoke(_ method: String, request: [String: Any]?) throws -> Data {
+    private func invoke(_ method: String, request: [String: Any]?) async throws -> Data {
         var requestString = ""
         if let request {
             let d = try JSONSerialization.data(withJSONObject: request)
             requestString = String(decoding: d, as: UTF8.self)
         }
-        return try invoke(method, requestJSON: requestString)
+        return try await invoke(method, requestJSON: requestString)
     }
 
     /// Calls `method` with a request already encoded as JSON — empty for none —
     /// and returns the engine's `data` bytes as it wrote them.
-    private func invoke(_ method: String, requestJSON requestString: String) throws -> Data {
+    private func invoke(_ method: String, requestJSON requestString: String) async throws -> Data {
+        await waitForOpen()
         guard let h = handle else { throw EngineError.notOpen }
+        return try await run(method, requestJSON: requestString, on: h)
+    }
 
-        let envelope: EngineEnvelope = try method.withCString { m in
-            try requestString.withCString { r in
-                guard
-                    let result = vbx_call(
-                        h,
-                        UnsafeMutablePointer(mutating: m),
-                        requestString.isEmpty ? nil : UnsafeMutablePointer(mutating: r)
-                    )
-                else {
-                    throw EngineError.callFailed(method: method, message: "no response")
+    /// Runs one call on `h` off the actor and off the cooperative pool,
+    /// counting it in flight so ``close()`` cannot release the handle under it.
+    private func run(_ method: String, requestJSON requestString: String, on h: Int64)
+        async throws -> Data
+    {
+        inFlight[h, default: 0] += 1
+        defer { callReturned(on: h) }
+
+        let beforeCall = beforeCall
+        let envelope: EngineEnvelope = try await Self.offPool {
+            beforeCall?(method)
+            return try method.withCString { m in
+                try requestString.withCString { r in
+                    guard
+                        let result = vbx_call(
+                            h,
+                            UnsafeMutablePointer(mutating: m),
+                            requestString.isEmpty ? nil : UnsafeMutablePointer(mutating: r)
+                        )
+                    else {
+                        throw EngineError.callFailed(method: method, message: "no response")
+                    }
+                    // Freed on every path, including the throwing ones, so a
+                    // failed call cannot leak the engine's malloc'd buffer.
+                    defer { vbx_free(result) }
+                    return try Self.decodeEnvelope(from: result)
                 }
-                // Freed on every path, including the throwing ones, so a
-                // failed call cannot leak the engine's malloc'd buffer.
-                defer { vbx_free(result) }
-                return try Self.decodeEnvelope(from: result)
             }
         }
 
@@ -696,6 +763,42 @@ public actor BeadsEngine {
             throw EngineError.callFailed(method: method, message: envelope.error ?? "unknown error")
         }
         return envelope.data ?? Data("{}".utf8)
+    }
+
+    private func callReturned(on h: Int64) {
+        let remaining = inFlight[h, default: 1] - 1
+        if remaining > 0 {
+            inFlight[h] = remaining
+            return
+        }
+        inFlight[h] = nil
+        if retired.remove(h) != nil { vbx_close(h) }
+    }
+
+    /// Suspends while an open is replacing the handle, so a call made meanwhile
+    /// runs on the new session rather than failing as not open.
+    private func waitForOpen() async {
+        while opening {
+            await withCheckedContinuation { waitingForOpen.append($0) }
+        }
+    }
+
+    private func finishOpening() {
+        opening = false
+        let waiting = waitingForOpen
+        waitingForOpen = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    /// Runs `body` on ``callQueue`` and resumes with its result. The calling
+    /// task suspends rather than blocks, so neither the actor nor a
+    /// cooperative-pool thread is held for the length of an engine call.
+    static func offPool<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            callQueue.async {
+                continuation.resume(with: Result { try body() })
+            }
+        }
     }
 
     private static func decodeEnvelope(from cString: UnsafeMutablePointer<CChar>) throws -> EngineEnvelope {

@@ -493,12 +493,7 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 	case "metrics":
 		return s.metrics(req)
 	case "wait_phase2":
-		s.mu.RLock()
-		st := s.stats
-		s.mu.RUnlock()
-		if st != nil {
-			st.WaitForPhase2()
-		}
+		s.waitForCurrentPhase2()
 		return s.metrics(nil)
 	case "compute_phase2":
 		return s.computePhase2()
@@ -921,6 +916,12 @@ func withChangedFlag(payload []byte, changed bool) ([]byte, error) {
 	return json.Marshal(obj)
 }
 
+// afterPhase2, when set, runs each time a Phase-2 wait or recompute has
+// finished, before its result is checked against the session's current
+// analysis. Tests only: it is how a reload is landed inside that window
+// deterministically.
+var afterPhase2 func(*Session)
+
 // computePhase2 re-runs the full analysis with every metric enabled and
 // blocks until it finishes.
 //
@@ -938,12 +939,50 @@ func (s *Session) computePhase2() ([]byte, error) {
 
 	stats := an.AnalyzeAsync(context.Background())
 	stats.WaitForPhase2()
+	if afterPhase2 != nil {
+		afterPhase2(s)
+	}
 
+	// A reload may have replaced the analyzer while this one ran — calls on
+	// a session are not serialised (vbx-7it5). Stats for the old bead set
+	// must not be installed beside the new analyzer; the reload's own
+	// analysis stands, and the answer describes it.
 	s.mu.Lock()
-	s.stats = stats
+	replaced := s.analyzer != an
+	if !replaced {
+		s.stats = stats
+	}
 	s.mu.Unlock()
 
+	if replaced {
+		s.waitForCurrentPhase2()
+	}
 	return s.metrics(nil)
+}
+
+// waitForCurrentPhase2 blocks until Phase 2 of the session's current analysis
+// has finished. A reload may swap the stats while this waits — calls on a
+// session are not serialised (vbx-7it5) — and the caller wants the metrics of
+// the bead set it will be answered about, so it waits again on the new ones.
+func (s *Session) waitForCurrentPhase2() {
+	for {
+		s.mu.RLock()
+		st := s.stats
+		s.mu.RUnlock()
+		if st == nil {
+			return
+		}
+		st.WaitForPhase2()
+		if afterPhase2 != nil {
+			afterPhase2(s)
+		}
+		s.mu.RLock()
+		same := s.stats == st
+		s.mu.RUnlock()
+		if same {
+			return
+		}
+	}
 }
 
 // triageHistoryLimit is how far back triage looks for staleness signal.

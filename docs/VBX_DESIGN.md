@@ -224,7 +224,7 @@ flowchart TB
     subgraph D["Domain · actor-isolated"]
         WATCH["FileWatchService<br/>FSEvents"]:::core
         LAY["GraphLayoutService<br/>Sugiyama · force"]:::core
-        EA["EngineActor<br/>serialises engine calls"]:::core
+        EA["EngineActor<br/>owns the handle's lifecycle"]:::core
     end
 
     subgraph B["Bridge"]
@@ -379,9 +379,14 @@ sequenceDiagram
     B->>G: ctx cancelled
 ```
 
-- Swift never blocks the main thread on the engine. `EngineActor` serialises access to a
-  single `VbxHandle`; concurrency happens inside Go, where the existing worker pools and
-  `errgroup` usage already live.
+- Swift never blocks the main thread on the engine, nor a cooperative-pool thread: each
+  `vbx_call` runs on `BeadsEngine.callQueue`, a concurrent dispatch queue, and the caller
+  suspends. The `BeadsEngine` actor does not serialise calls (vbx-7it5) — a read answers
+  while `wait_phase2` or the first history walk is still in Go. Only the handle's lifecycle
+  is exclusive: `open` admits no call until the new handle is in place, and `close` detaches
+  the handle at once but releases it when the last call on it returns. The Go session swaps
+  its state under its own lock, and its concurrency tests run every long call beside the
+  reads under `-race`.
 - The C callback is a `@convention(c)` free function. It cannot capture Swift context, so it
   looks up the token in a lock-protected registry and resumes the parked
   `CheckedContinuation` — or feeds an `AsyncStream` for progress-bearing calls.

@@ -518,7 +518,7 @@ and build a fully native SwiftUI/AppKit front end against it.</p>
     subgraph D[&quot;Domain · actor-isolated&quot;]
         WATCH[&quot;FileWatchService&lt;br/&gt;FSEvents&quot;]:::core
         LAY[&quot;GraphLayoutService&lt;br/&gt;Sugiyama · force&quot;]:::core
-        EA[&quot;EngineActor&lt;br/&gt;serialises engine calls&quot;]:::core
+        EA[&quot;EngineActor&lt;br/&gt;owns the handle&#x27;s lifecycle&quot;]:::core
     end
 
     subgraph B[&quot;Bridge&quot;]
@@ -690,9 +690,14 @@ callable from <code>vbx</code> with no C, no Go, and no build change.</p>
     E-&gt;&gt;B: vbx_cancel(token)
     B-&gt;&gt;G: ctx cancelled</pre></div>
 <ul>
-<li>Swift never blocks the main thread on the engine. <code>EngineActor</code> serialises access to a
-  single <code>VbxHandle</code>; concurrency happens inside Go, where the existing worker pools and
-  <code>errgroup</code> usage already live.</li>
+<li>Swift never blocks the main thread on the engine, nor a cooperative-pool thread: each
+  <code>vbx_call</code> runs on <code>BeadsEngine.callQueue</code>, a concurrent dispatch queue, and the caller
+  suspends. The <code>BeadsEngine</code> actor does not serialise calls (vbx-7it5) — a read answers
+  while <code>wait_phase2</code> or the first history walk is still in Go. Only the handle's lifecycle
+  is exclusive: <code>open</code> admits no call until the new handle is in place, and <code>close</code> detaches
+  the handle at once but releases it when the last call on it returns. The Go session swaps
+  its state under its own lock, and its concurrency tests run every long call beside the
+  reads under <code>-race</code>.</li>
 <li>The C callback is a <code>@convention(c)</code> free function. It cannot capture Swift context, so it
   looks up the token in a lock-protected registry and resumes the parked
   <code>CheckedContinuation</code> — or feeds an <code>AsyncStream</code> for progress-bearing calls.</li>
