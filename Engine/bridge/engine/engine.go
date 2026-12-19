@@ -1239,17 +1239,32 @@ func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelatio
 	}
 }
 
+// planRequest is plan's request: the scope, and since bv v0.29.0 the opt-in
+// not-ready label-class (which marks an item not_ready and never claimable)
+// and --robot-max-results, which caps the items across the tracks.
+type planRequest struct {
+	scopeRequest
+	NotReadyLabels string `json:"not_ready_labels"`
+	MaxResults     int    `json:"max_results"`
+}
+
 // plan is the execution plan; a `label` in the request plans the label's
 // subgraph, offering only its labelled beads as work, and a `recipe` plans
 // what the recipe selects (scope.go). bv nests the plan under `plan` beside
 // its robot envelope; vbx returns the plan itself with the envelope at its
 // top level (vbx-6su).
 func (s *Session) plan(req []byte) ([]byte, error) {
-	sc, err := parseScopeRequest(req)
+	r, err := decode[planRequest](req)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.view(sc)
+	v, err := s.view(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
+	// bv v0.29.0 annotates each item with its actions, read from the issues
+	// the plan was drawn from — the scope's graph, or every bead unscoped.
+	g, err := s.graphScopeFor(r.scopeRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -1257,17 +1272,72 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 	if v.scoped() {
 		// bv v0.27.0 plans over the graph the scope selected from
 		// (GraphAnalyzer), offering only the scope's candidates.
-		g, err := s.graphScopeFor(sc)
-		if err != nil {
-			return nil, err
-		}
 		an = g.analyzer(s.readinessIndex())
 	}
 	if an == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
 	defer s.pinClock(an)()
-	return s.envelope(an.GetExecutionPlan(), v.dataHash, v.scope, envelopeFull)
+	plan := an.GetExecutionPlanWithOptions(notReadyLabels(r.NotReadyLabels))
+	annotatePlanActions(&plan, g.issues, s.claimsProven())
+	capPlanTracks(&plan, r.MaxResults)
+	return s.envelope(plan, v.dataHash, v.scope, envelopeFull)
+}
+
+// annotatePlanActions is bv's annotatePlanItemsWithActions: every item gets
+// the bead's actions, claimable only when the plan found it so; while claims
+// are unproven nothing is claimable, and a not-ready item says why.
+func annotatePlanActions(plan *analysis.ExecutionPlan, issues []model.Issue, claimsProven bool) {
+	byID := make(map[string]model.Issue, len(issues))
+	for _, issue := range issues {
+		byID[issue.ID] = issue
+	}
+	for ti := range plan.Tracks {
+		for ii := range plan.Tracks[ti].Items {
+			item := &plan.Tracks[ti].Items[ii]
+			issue, ok := byID[item.ID]
+			if !ok {
+				continue
+			}
+			if !claimsProven {
+				item.Claimable = false
+				actions := issue.Actions(false)
+				actions.Claim = nil
+				actions.UnavailableReason = incompleteAuthority
+				item.Actions = &actions
+				continue
+			}
+			actions := issue.Actions(item.Claimable)
+			if item.NotReady && (actions.UnavailableReason == "" ||
+				actions.UnavailableReason == "snapshot does not establish claim readiness") {
+				actions.UnavailableReason = "marked not-ready by label"
+			}
+			item.Actions = &actions
+		}
+	}
+}
+
+// capPlanTracks is bv's capExecutionPlanTracks: --robot-max-results caps the
+// items across the tracks, in order, dropping a track left with none.
+func capPlanTracks(plan *analysis.ExecutionPlan, maxResults int) {
+	if maxResults <= 0 {
+		return
+	}
+	remaining := maxResults
+	capped := make([]analysis.ExecutionTrack, 0, len(plan.Tracks))
+	for _, track := range plan.Tracks {
+		if remaining <= 0 {
+			break
+		}
+		if len(track.Items) > remaining {
+			track.Items = track.Items[:remaining]
+		}
+		if len(track.Items) > 0 {
+			capped = append(capped, track)
+			remaining -= len(track.Items)
+		}
+	}
+	plan.Tracks = capped
 }
 
 func (s *Session) impact() ([]byte, error) {

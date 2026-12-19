@@ -186,7 +186,11 @@ let robotCommands: [RobotCommand] = [
         waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-plan", method: "plan", summary: "Parallel execution tracks",
-        scope: .scoped),
+        scope: .scoped,
+        request: { options in
+            let request = options.fields(["robot-not-ready-labels", "robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand(
         "robot-priority", method: "priority", summary: "Priority misalignment",
         waitsForPhase2: true, scope: .scoped,

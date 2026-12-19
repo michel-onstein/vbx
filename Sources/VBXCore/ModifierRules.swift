@@ -169,7 +169,7 @@ public enum ModifierRules {
             "robot-not-ready-labels",
             requires: [
                 "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
-                "emit-script", "priority-brief", "agent-brief", "export", "export-md",
+                "robot-plan", "emit-script", "priority-brief", "agent-brief", "export", "export-md",
                 "export-pages", "pages", "export-graph",
             ],
             section: .triage, usage: "--robot-not-ready-labels A,B",

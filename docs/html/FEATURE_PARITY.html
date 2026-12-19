@@ -230,7 +230,7 @@ pre.mermaid svg { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td><strong>Date</strong></td>
-<td>2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1), on bv 0.28.0 2026-12-19 (vbx-987b.2)</td>
+<td>2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1), on bv 0.28.0 2026-12-19 (vbx-987b.2), on bv 0.29.1 2026-12-19 (vbx-987b.3)</td>
 </tr>
 <tr>
 <td><strong>Build state</strong></td>
@@ -253,7 +253,7 @@ History view, time travel with diff badges, recipes, alerts and drift with
 baselines, the sprint dashboard, multi-repository workspaces, App Intents, the
 <code>vbx://</code> URL scheme, Spotlight indexing, the tutorial, and <code>vbx-cli</code> speaking
 the robot protocol with TOON output.</p>
-<p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.28.0, and the
+<p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.29.1, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with <code>suggested_action</code> and <code>labels</code>
 (engine, <code>vbx-cli</code> and the Alerts panel, vbx-fc7), <code>defer_until</code> in readiness
@@ -1212,13 +1212,13 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-plan</code></td>
-<td>✓</td>
+<td>✓ (since bv 0.29 each item carries <code>claimable</code>, <code>not_ready</code> and its actions, and <code>--robot-not-ready-labels</code> and <code>--robot-max-results</code> apply — vbx-987b.3)</td>
 <td>Actionable Plan view</td>
 <td>6</td>
 </tr>
 <tr>
 <td><code>--robot-insights</code>, <code>--robot-metrics</code></td>
-<td>✓</td>
+<td>✓ (bv 0.29's operational risk: <code>full_stats.risk_score</code> and <code>high_risk</code> — vbx-987b.3)</td>
 <td>Insights dashboard</td>
 <td>6</td>
 </tr>
@@ -1362,13 +1362,19 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-not-ready-labels</code> (+ <code>BV_ROBOT_NOT_READY_LABELS</code>), <code>--robot-max-results</code>, <code>--robot-min-confidence</code></td>
-<td>✓ (not-ready labels on triage and <code>--robot-next</code>, as in bv; the other two read by <code>--robot-priority</code>)</td>
+<td>✓ (not-ready labels on triage, <code>--robot-next</code> and <code>--robot-plan</code>, as in bv; the other two read by <code>--robot-priority</code>)</td>
 <td>Corresponding UI controls</td>
 <td>6</td>
 </tr>
 <tr>
 <td><code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--brief</code> (bv 0.27)</td>
 <td><strong>Not built:</strong> <code>vbx-cli</code> does not parse them (<code>--brief</code> compacts <code>--robot-triage</code> to its decision fields; <code>--robot-include-inactive</code> adds parked, blocked and container-epic diagnostics; the timeout bounds the history prologue, which vbx caps at a fixed 10 s). Recorded by vbx-987b.1.9; filed as vbx-tk8c</td>
+<td><code>vbx-cli</code></td>
+<td>6</td>
+</tr>
+<tr>
+<td><code>--robot-check-dep</code>, batch <code>--robot-whatif</code>, <code>--diff-since</code> beside an export, label health's <code>cooccurrence</code> and <code>subgraph_*</code> (bv 0.29)</td>
+<td><strong>Not built:</strong> <code>vbx-cli</code> does not parse <code>--robot-check-dep</code> or <code>--robot-whatif</code>, refuses <code>--diff-since</code> beside an export, and returns label health's <code>results</code> alone. Filed as vbx-6e7q</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>

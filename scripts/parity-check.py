@@ -579,7 +579,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-triage", ["--alert-label", "engine"]),
         ("robot-orphans", ["--history-since", "2026-08-06"]),
         ("robot-plan", ["--history-limit", "3"]),
-        ("robot-plan", ["--robot-not-ready-labels", "needs-design"]),
+        ("robot-priority", ["--robot-not-ready-labels", "needs-design"]),
         ("robot-priority", ["--min-confidence", "0.5"]),
         ("robot-file-hotspots", ["--orphans-min-score", "0"]),
         ("robot-file-hotspots", ["--file-beads-limit", "2"]),
@@ -648,6 +648,8 @@ MODIFIER_RUNS = (
     # (vbx-pfy), and --graph-root beside triage and next, which it also roots.
     ("robot-suggest", ["--suggest-bead", "vbx-6"], {}),
     ("robot-suggest", ["--suggest-bead", "no-such-bead"], {}),
+    # bv v0.29.0 caps a plan's items across its tracks.
+    ("robot-plan", ["--robot-max-results", "2"], PLAN_PATHS),
     ("robot-graph", ["--graph-root", "vbx-3"], {}),
     ("robot-graph", ["--graph-root", "vbx-3", "--graph-depth", "1"], {}),
     ("robot-graph", ["--graph-root", "vbx-3", "--graph-format", "mermaid"], {}),
@@ -1005,13 +1007,15 @@ COMPARISONS = [
     )
 ] + [
     # bv's opt-in not-ready label-class keeps a bead out of the claimable top
-    # picks of triage and --robot-next, from the flag or, failing that, the
-    # environment (vbx-5ba). Over the feedback fixture, whose fb-6 is a
+    # picks of triage and --robot-next, and since bv v0.29.0 marks a plan's
+    # item not_ready, from the flag or, failing that, the environment
+    # (vbx-5ba). Over the feedback fixture, whose fb-6 is a
     # high-ranked bead labelled needs-design. The last run sets both, and the
     # flag must win.
     {"vbx": command, "bv": command, "name": f"{command} {spelling}", "only": {"feedback"},
      **paths, **how}
-    for command, paths in (("robot-triage", TRIAGE_PATHS), ("robot-next", {}))
+    for command, paths in (("robot-triage", TRIAGE_PATHS), ("robot-next", {}),
+                           ("robot-plan", PLAN_PATHS))
     for spelling, how in (
         (f"--robot-not-ready-labels {NOT_READY}",
          {"vbx_args": ["--robot-not-ready-labels", NOT_READY],
