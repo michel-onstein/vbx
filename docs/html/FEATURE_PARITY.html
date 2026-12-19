@@ -1368,7 +1368,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--brief</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code> (bv 0.27)</td>
-<td>✓ (vbx-tk8c) <code>--brief</code> compacts <code>--robot-triage</code> to its decision fields; <code>--robot-include-inactive</code> adds parked, blocked and container-epic diagnostics to triage, priority, insights, forecast and capacity; the timeout (or <code>BV_ROBOT_HISTORY_TIMEOUT_MS</code>) bounds triage's history walk, 0 for unbounded, default 10 s. <code>--robot-next</code> accepts the timeout but does not walk history. Not carried to the script and export surfaces</td>
+<td>✓ (vbx-tk8c) <code>--brief</code> compacts <code>--robot-triage</code> to its decision fields; <code>--robot-include-inactive</code> adds parked, blocked and container-epic diagnostics to triage, priority, insights, forecast and capacity; the timeout (or <code>BV_ROBOT_HISTORY_TIMEOUT_MS</code>) bounds triage's history walk, 0 for unbounded, default 10 s. <code>--robot-next</code> accepts the timeout but does not walk history. <code>--brief</code> is not carried to bv's script and export surfaces (<code>--emit-script</code>, <code>--priority-brief</code>, <code>--agent-brief</code>, <code>--export-pages</code>), which do not read it in vbx-cli</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>
