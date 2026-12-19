@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.41.1 — 2026-12-19
+
+### Fixes
+
+- fix(cli): vbx-cli exports honour --graph-root, as bv v0.30.0 does (vbx-8051) ([#205](https://github.com/michel-onstein/vbx/pull/205))
+
 ## 0.41.0 — 2026-12-19
 
 ### Features
