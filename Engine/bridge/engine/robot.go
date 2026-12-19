@@ -606,16 +606,17 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 		"full_stats": map[string]any{
 			// The key names differ from the accessor names, which is bv's
 			// choice and therefore ours. Betweenness, core number and
-			// articulation points are the active subgraph's (bv v0.27.0): the
-			// open work, without the closed beads that only connect it.
+			// articulation points are the active subgraph's (bv v0.27.0), and
+			// so are critical path and slack (v0.28.0): the open work, without
+			// the closed beads that only connect it.
 			"pagerank":            limitFloatMap(floats(stats.PageRank()), limit),
 			"betweenness":         limitFloatMap(floats(stats.ActiveBetweenness()), limit),
 			"eigenvector":         limitFloatMap(floats(stats.Eigenvector()), limit),
 			"hubs":                limitFloatMap(floats(stats.Hubs()), limit),
 			"authorities":         limitFloatMap(floats(stats.Authorities()), limit),
-			"critical_path_score": limitFloatMap(floats(stats.CriticalPathScore()), limit),
+			"critical_path_score": limitFloatMap(floats(stats.ActiveCriticalPathScore()), limit),
 			"core_number":         limitIntMap(ints(stats.ActiveCoreNumber()), limit),
-			"slack":               limitFloatMap(floats(stats.Slack()), limit),
+			"slack":               limitFloatMap(floats(stats.ActiveSlack()), limit),
 			"articulation_points": limitSlice(ids(stats.ActiveArticulationPoints()), limit),
 		},
 	}, v.dataHash, v.scope, envelopeFull)
@@ -744,6 +745,12 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 		Root:     r.Root,
 		Depth:    r.Depth,
 		DataHash: dataHash,
+		// bv v0.28.0 marks each node actionable from the full source's
+		// readiness at the pinned clock, and leaves the mark out while the
+		// source's claims are unproven.
+		Readiness:          s.readinessIndex(),
+		ReferenceNow:       robotNow(),
+		SuppressActionable: !s.claimsProven(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("exporting the graph: %w", err)

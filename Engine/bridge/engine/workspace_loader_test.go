@@ -169,6 +169,81 @@ discovery:
 			}
 			return root
 		},
+		// bv v0.28.0 also watches a symlinked database's target and its -wal.
+		"a member whose database is a symlink": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web})
+			beads := filepath.Join(root, "web", ".beads")
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(beads, "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(beads, "store"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(beads, "store", "real.db"),
+				[][2]string{{"w1", "From the database"}, {"w2", "Also from the database"}})
+			if err := os.Symlink(filepath.Join("store", "real.db"), filepath.Join(beads, "beads.db")); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0 discovers a member whose only source is the database
+		// metadata.json names; v0.27.0 looked for beads.db alone.
+		"discovered, a member with only metadata.json's database": func(t *testing.T) string {
+			root := writeWorkspace(t, `discovery:
+  enabled: true
+`, map[string]string{"api": api, "web": web})
+			beads := filepath.Join(root, "web", ".beads")
+			if err := os.Remove(filepath.Join(beads, "issues.jsonl")); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(beads, "custom.db"),
+				[][2]string{{"w1", "From the database"}, {"w2", "Also from the database"}})
+			if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(`{"database":"custom.db"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0: metadata.json naming another backend means no SQLite
+		// source at all, so a fresher beads.db beside it is not read.
+		"a member whose metadata names another backend": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web + `{"id":"2","title":"Web docs","status":"open","issue_type":"docs","priority":2}
+`})
+			beads := filepath.Join(root, "web", ".beads")
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(beads, "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(beads, "beads.db"), [][2]string{{"w1", "Not read"}})
+			if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(`{"backend":"unknown-tracker"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0 confines metadata.json's database to the tracker directory.
+		"a member whose metadata names a database outside it": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web + `{"id":"2","title":"Web docs","status":"open","issue_type":"docs","priority":2}
+`})
+			beads := filepath.Join(root, "web", ".beads")
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(beads, "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(root, "web", "outside.db"), [][2]string{{"w1", "Not read"}})
+			if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(`{"database":"../outside.db"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
 		"live trackers, br and Dolt": func(t *testing.T) string {
 			root, _ := liveTrackerMultiRepo(t)
 			return root
