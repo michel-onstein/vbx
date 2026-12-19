@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v5"
@@ -89,8 +90,10 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 	// bv's as-of context carries the revision's own unscoped hash, which every
 	// envelope then reports, whatever label or recipe cut the beads.
 	v := robotView{issues: historical, asOf: info, dataHash: analysis.ComputeDataHash(historical)}
-	v.scope = provenanceScope{label: sc.Label, recipe: sc.Recipe, asOf: info}
-	if sc.Label == "" && sc.Recipe == "" {
+	v.scope = provenanceScope{
+		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), asOf: info,
+	}
+	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
 		return v, nil
 	}
 	scoped, candidates, err := s.scopeSelection(
@@ -99,6 +102,10 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 		return robotView{}, fmt.Errorf("%w", err)
 	}
 	v.issues, v.candidates = scoped, candidates
+	if sc.rooted() {
+		// Under a root bv's envelope hashes the rooted subgraph.
+		v.dataHash = rootedDataHash(historical, sc)
+	}
 	selected := make([]string, 0, len(scoped))
 	for _, issue := range scoped {
 		if candidates == nil || candidates[issue.ID] {

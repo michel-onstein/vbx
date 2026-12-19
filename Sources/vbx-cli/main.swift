@@ -123,6 +123,13 @@ struct RobotCommand {
         var scope: [String: Any] = [:]
         if let label = options.label, !label.isEmpty { scope["label"] = label }
         if let recipe = options.recipe, !recipe.isEmpty { scope["recipe"] = recipe }
+        // bv v0.30.0's --graph-root scopes every command alongside the label.
+        // The graph, triage and next carry it in their own request.
+        if let root = options.graphRoot, !root.isEmpty, payload?["graph_root"] == nil,
+            payload?["root"] == nil
+        {
+            scope["graph_root"] = root
+        }
         if !scope.isEmpty {
             payload = (payload ?? [:]).merging(scope) { _, scope in scope }
         }
@@ -175,6 +182,9 @@ func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> Str
     }
     return nil
 }
+
+/// The engine's error for a `--graph-root` the scope does not hold.
+func isRootNotFound(_ message: String) -> Bool { message.hasPrefix("Root issue not found: ") }
 
 let robotCommands: [RobotCommand] = [
     // Triage and planning
@@ -1232,6 +1242,11 @@ func run() async -> Int32 {
 
         emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
         return status
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
+        // scope with the `Error: ` prefix its handlers' own errors lack.
+        complain("Error: \(message)")
+        return 1
     } catch EngineError.callFailed(_, let message) where command.bvErrorText {
         complain(message)
         return 1

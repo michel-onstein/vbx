@@ -121,20 +121,25 @@ func renamedModifierRules() {
     #expect(ModifierRules.rule("suggest-bead")?.message
         == "--suggest-bead requires --robot-suggest")
     #expect(ModifierRules.rule("graph-depth")?.message == "--graph-depth requires --robot-graph")
-    #expect(ModifierRules.rule("graph-root")?.message
-        == "--graph-root requires one of --robot-graph, --robot-triage, --robot-triage-by-track,"
-        + " --robot-triage-by-label or --robot-next")
+    let graphRoot = ModifierRules.rule("graph-root")?.message
+    #expect(graphRoot?.hasPrefix("--graph-root requires one of --robot-graph, --robot-triage,") == true)
+    #expect(graphRoot?.hasSuffix(" --agent-brief, --emit-script or --debug-render") == true)
     // vbx-cli's own spellings are gone, with no rule left behind for them.
     for old in ["limit", "depth", "root", "threshold"] {
         #expect(ModifierRules.rule(old) == nil)
     }
 }
 
+// vbx-987b.4.3: bv v0.30.0 lets --graph-root scope every robot command, not
+// the graph, triage and next alone; the commands that still refuse it are the
+// ones with no analysis to root (metrics, recipes).
 @Test(
-    "--graph-root modifies the graph, triage and next, and nothing else",
+    "--graph-root modifies every command bv v0.30.0 scopes with it",
     arguments: [
         ("robot-graph", true), ("robot-triage", true), ("robot-next", true),
-        ("robot-plan", false), ("robot-insights", false), ("robot-suggest", false),
+        ("robot-plan", true), ("robot-insights", true), ("robot-suggest", true),
+        ("robot-alerts", true), ("robot-burndown", true), ("search", true),
+        ("robot-metrics", false), ("robot-recipes", false), ("robot-baseline", false),
     ])
 func graphRootCommands(command: String, accepted: Bool) {
     let message = ModifierRules.violation(

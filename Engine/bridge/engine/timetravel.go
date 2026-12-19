@@ -208,8 +208,16 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 		}
 	}
 	fromReadiness := model.NewReadinessIndex(authority)
+	fromHash := analysis.ComputeDataHash(historical)
 	fromScope, err := s.graphScopeOf(historical, fromReadiness, nil, r.scopeRequest)
-	if err != nil {
+	switch {
+	case err == nil && r.rooted():
+		fromHash = rootedDataHash(historical, r.scopeRequest)
+	case r.rooted() && isRootNotFound(err):
+		// A root that did not exist yet, or was out of scope, at the revision
+		// is an empty historical subgraph, so the current beads report as new.
+		fromScope, err, fromHash = graphScope{candidates: map[string]bool{}}, nil, ""
+	case err != nil:
 		return nil, err
 	}
 	liveIssues, _, liveStats := s.snapshot()
@@ -257,7 +265,7 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 		"requested_revision": r.Revision,
 		"resolved_revision":  hash.String(),
 		"short_revision":     shortHash(hash.String()),
-		"from_data_hash":     analysis.ComputeDataHash(historical),
+		"from_data_hash":     fromHash,
 		"to_data_hash":       v.dataHash,
 		"diff":               diff,
 		"badges":             diffBadges(diff),
