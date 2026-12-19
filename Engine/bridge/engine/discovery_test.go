@@ -137,6 +137,22 @@ func TestDiscoveryHonoursBeadsDirOverAWorkspace(t *testing.T) {
 	}
 }
 
+// bv v0.27.0: BEADS_DIR names the tracker even when it is not there, and a
+// workspace is then not discovered around it — the session fails to open the
+// missing tracker instead of silently opening the workspace.
+func TestDiscoveryIgnoresAWorkspaceWhenBeadsDirIsSet(t *testing.T) {
+	root := multiRepoWorkspace(t)
+	t.Setenv("BEADS_DIR", filepath.Join(t.TempDir(), "missing", ".beads"))
+
+	if configPath := discoverWorkspaceConfig(root); configPath != "" {
+		t.Errorf("discovered %s with BEADS_DIR set", configPath)
+	}
+	t.Setenv("BEADS_DIR", "")
+	if configPath := discoverWorkspaceConfig(root); configPath == "" {
+		t.Error("discovered no workspace once BEADS_DIR was unset")
+	}
+}
+
 // vbx-cli's --workspace: the configuration as given, with no discovery — so
 // it wins over the `.beads` that discovery would have taken.
 func TestExplicitWorkspaceWinsOverTheBeadsDiscoveryWouldTake(t *testing.T) {

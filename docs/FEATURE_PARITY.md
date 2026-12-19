@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Status** | Living document — the Phase column is the *plan*, not the build state |
-| **Date** | 2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.26.0 2026-11-13 (vbx-xhh) |
+| **Date** | 2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1) |
 | **Build state** | See "Implementation status" below, and the root `README.md` |
 
 Companion to the [vbx Design Document](VBX_DESIGN.md). Every capability of `bv` is listed
@@ -24,7 +24,7 @@ baselines, the sprint dashboard, multi-repository workspaces, App Intents, the
 `vbx://` URL scheme, Spotlight indexing, the tutorial, and `vbx-cli` speaking
 the robot protocol with TOON output.
 
-**Except the bv 0.21–0.25 additions.** The engine runs on bv v0.26.0, and the
+**Except the bv 0.21–0.25 additions.** The engine runs on bv v0.27.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with `suggested_action` and `labels`
 (engine, `vbx-cli` and the Alerts panel, vbx-fc7), `defer_until` in readiness
@@ -267,7 +267,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | What-if analysis | Graph "what if this closes" mode | Engine + Native | 4 |
 | Risk scoring | List column + insights | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
-| Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). `vbx-cli` reads the working directory's `.beads`, as bv does, so from a folder below a workspace root it uses no feedback; the app reads and writes the root's (vbx-15s, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |
+| Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's `feedback.json` lives in its `.bv` directory, and `vbx-cli` and the app read the same file (vbx-987b.1.2, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |
 
 ---
 
@@ -377,6 +377,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-by-label`, `--robot-by-assignee` | ✓ (refused beside any command but `--robot-priority`, as in bv — vbx-uao) | Grouping controls | 6 |
 | `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | ✓ | Help menu → "Robot protocol reference" | 6 |
 | `--robot-not-ready-labels` (+ `BV_ROBOT_NOT_READY_LABELS`), `--robot-max-results`, `--robot-min-confidence` | ✓ (not-ready labels on triage and `--robot-next`, as in bv; the other two read by `--robot-priority`) | Corresponding UI controls | 6 |
+| `--robot-include-inactive`, `--robot-history-timeout-ms`, `--brief` (bv 0.27) | **Not built:** `vbx-cli` does not parse them (`--brief` compacts `--robot-triage` to its decision fields; `--robot-include-inactive` adds parked, blocked and container-epic diagnostics; the timeout bounds the history prologue, which vbx caps at a fixed 10 s). Recorded by vbx-987b.1.9; filed as vbx-tk8c | `vbx-cli` | 6 |
 | `--feedback-accept ID`, `--feedback-ignore ID`, `--feedback-reset`, `--feedback-show` (not robot commands: bv prints prose and writes `.beads/feedback.json`) | ✓ (vbx-rt3; two at once is a usage error where bv picks one; answered before workspace discovery and `--workspace`, over the folder's own `.beads`, as bv does — vbx-v1t, ADR-026) | Triage panel: Accept / Not now per recommendation, feedback count line, Reset (vbx-442) | 6 |
 | TOON token-optimised encoding | ✓ | — | 6 |
 | Data hash + config echoed in every payload | ✓ | Status bar shows the hash | 6 |
@@ -390,7 +391,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `bv` capability | `vbx` surface | Mechanism | Phase |
 |---|---|---|---|
 | `--export-md` Markdown report with Mermaid | `vbx-cli --export-md`; in the app, File → Export Report (`⌘⇧E`) with Markdown chosen | Engine + Native | 7 |
-| `--export` with `--export-format` (markdown, json, csv or mermaid), `--export-template`, `--export-include-graph`, recipe export defaults (bv 0.25, `export.GenerateReport`) | ✓ `vbx-cli` with bv's flags, `--recipe` and `--label`; the engine's `export_report`; File → Export Report sheet (format, graph, template). Byte-identical to bv in `parity-check.py`, except the JSON report's `source_authority` (§9) (vbx-im9) | Engine + Native | — |
+| `--export` with `--export-format` (markdown, html, json, csv or mermaid), `--export-template` (a recipe's template runs only when named explicitly; `--export-template=` disables it, bv v0.27.0), `--export-include-graph`, recipe export defaults (bv 0.25, `export.GenerateReport`) | ✓ `vbx-cli` with bv's flags, `--recipe` and `--label`; the engine's `export_report`; File → Export Report sheet (format, graph, template). Byte-identical to bv in `parity-check.py`, except the JSON report's `source_authority` (§9) (vbx-im9) | Engine + Native | — |
 | Priority brief, agent brief bundle | Export submenu | Engine + Native | 7 |
 | `--export-graph` interactive HTML | Export submenu; opens in the browser | Engine | 7 |
 | Static site export wizard | Native multi-step sheet | Engine + Native | 7 |
@@ -400,7 +401,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | WASM hybrid search scorer for the static bundle | Built and embedded as `bv` does | Engine | 7 |
 | Graph snapshots (SVG/PNG) | Export + drag-out from the canvas + Share sheet | Engine + Native | 3 |
 | Shell script emission | Export submenu; copy to clipboard | Engine + Native | 7 |
-| Hooks around export phases (`.bv/hooks.yaml`, `--no-hooks`) | ✓ `vbx-cli --export` / `--export-md` run bv's own `pkg/hooks` around the write — pre-export before it (a failure aborts, exit 1), post-export after it (`on_error: fail` exits 1 after the summary), bv's `BV_*` environment with credential-bearing variables scrubbed — and `--no-hooks` skips them. Output, exit status, file and each hook's effects match bv in `parity-check.py` (vbx-uos). **Security:** a hook is a command the repository configures, run through `sh -c` with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass `--no-hooks` there. The app runs none (§9) | Engine + Native | — |
+| Hooks around export phases (`.bv/hooks.yaml`, `--no-hooks`) | ✓ `vbx-cli --export` / `--export-md` run bv's own `pkg/hooks` around the write — pre-export before it (a failure aborts, exit 1), post-export after it (`on_error: fail` exits 1 after the summary), bv's `BV_*` environment with credential-bearing variables scrubbed — and `--no-hooks` skips them. Since bv v0.27.0 a hook runs only for the digest the user reviewed: `--trust-hooks DIGEST` (and `--hook-env NAME` for each ambient variable a hook may read), refused before anything runs or is written otherwise, and an unreadable `hooks.yaml` is an error, not a warning. `bv --hooks-info`, which prints the digest, is not ported — take it from bv. Output, exit status, file and each hook's effects match bv in `parity-check.py` (vbx-uos, vbx-987b.1.5). **Security:** a hook is a command the repository configures, run through `sh -c` with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass `--no-hooks` there. The app runs none (§9) | Engine + Native | — |
 | `AGENTS.md` / `CLAUDE.md` blurb management | Menu item "Add bv blurb to AGENTS.md" | Engine + Native | 7 |
 | Self-update engine | Sparkle 2 with a signed appcast | Native | 7 |
 

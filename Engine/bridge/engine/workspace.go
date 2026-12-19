@@ -65,16 +65,18 @@ func workspaceConfigFor(cfg OpenConfig) string {
 
 // discoverWorkspaceConfig is bv's precedence, applied to a path (ADR-026).
 //
-// A port of the unexported discoverWorkspaceConfig in bv v0.26.0's
+// A port of the unexported discoverWorkspaceConfig in bv v0.27.0's
 // cmd/bv/main.go, which works from the working directory; this one takes the
 // path the caller names instead, because the app opens a folder the user chose
 // and vbx-cli's --path names one too. The rule is bv's: a reachable `.beads`
 // always wins, so a repository inside a workspace keeps its own view. Reachable
 // is what loader.GetBeadsDir resolves — BEADS_DB or BEADS_DIR when set, else
 // `.beads` in the directory itself, else at the root of the checkout it sits
-// in (the main checkout's, for a linked worktree). It does not climb arbitrary
-// parents. Only when no `.beads` is reachable does a `.bv/workspace.yaml` here
-// or in any parent select the workspace.
+// in (the main checkout's, for a linked worktree), else — since v0.27.0 — the
+// nearest ancestor's, with the climb stopped by a git checkout, a temp-directory
+// root or GIT_CEILING_DIRECTORIES. Only when no `.beads` is reachable does a
+// `.bv/workspace.yaml` here or in any parent select the workspace. An explicit
+// BEADS_DB or BEADS_DIR rules workspace discovery out altogether.
 //
 // Two cases bv never meets, because it starts from a directory, are vbx's:
 //
@@ -108,6 +110,11 @@ func discoverWorkspaceConfig(path string) string {
 		return ""
 	}
 	if filepath.Base(abs) == ".beads" {
+		return ""
+	}
+	// bv v0.27.0: an explicit BEADS_DB or BEADS_DIR names the tracker, even
+	// one that is not there, so no workspace is discovered around it.
+	if strings.TrimSpace(os.Getenv("BEADS_DB")) != "" || strings.TrimSpace(os.Getenv("BEADS_DIR")) != "" {
 		return ""
 	}
 	if beadsDir, err := loader.GetBeadsDir(abs); err == nil {

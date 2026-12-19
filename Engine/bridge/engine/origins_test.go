@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 )
@@ -35,7 +37,23 @@ func markLiveTracker(t *testing.T, beads string) {
 	if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(metadata), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(beads, "beads.db"), nil, 0o644); err != nil {
+	// bv v0.27.0 validates a sibling beads.db before trusting a member's
+	// source, and a zero-byte file fails ("missing issues table") and withholds
+	// every claim. A database with the tracker's schema and no rows is valid;
+	// it is aged so the member's JSONL stays the freshest source it reads.
+	dbPath := filepath.Join(beads, "beads.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT, status TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-24 * time.Hour)
+	if err := os.Chtimes(dbPath, old, old); err != nil {
 		t.Fatal(err)
 	}
 }

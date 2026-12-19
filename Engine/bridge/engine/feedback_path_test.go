@@ -8,13 +8,12 @@ import (
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 )
 
-// Which feedback.json a robot command reads (vbx-15s). bv 0.25.2's triage,
-// next and priority all read it through loader.GetBeadsDir(""), the working
-// directory's `.beads`, whichever graph they answer over. From a folder below
-// a workspace root that is the folder's own `.beads` — absent — so bv reports
-// no feedback block and scores with the default weights, with --workspace or
-// without. vbx-cli opens with FeedbackFromPath to match; the app does not,
-// and keeps the root's file, which it both shows and writes.
+// Which feedback.json a robot command reads (vbx-15s). bv 0.27's triage, next
+// and priority read a workspace's from its `.bv` directory and a repository's
+// from its own `.beads`, wherever the command is run from. bv 0.26 read the
+// working directory's `.beads` whichever graph it answered over, which below
+// a workspace root was a folder's own, absent one; vbx-cli's FeedbackFromPath
+// matched that and is now ignored, the app and the CLI reading the same file.
 
 // feedbackBelowRootLayout is the parity harness's discovery layout: a
 // discovered workspace whose root holds a `.beads` of its own, with
@@ -123,61 +122,74 @@ func sameScoring(a, b scoringShape) bool {
 	return near(a.next, b.next)
 }
 
-// TestPathFeedbackBelowAWorkspaceRoot is the bead's reproduction: from
-// `notes/`, with --workspace and without, triage reports no feedback block
-// and triage, next and priority score exactly as with no feedback.json at
-// all. vbx-cli used to report and apply the root's.
-func TestPathFeedbackBelowAWorkspaceRoot(t *testing.T) {
-	root, notes := feedbackBelowRootLayout(t, true)
-	_, controlNotes := feedbackBelowRootLayout(t, false)
-	control := scoring(t, openFeedbackConfig(t, OpenConfig{Path: controlNotes, FeedbackFromPath: true}))
-
-	// The premise: the root's verdicts, applied, do move these scores.
-	appRule := openFeedbackConfig(t, OpenConfig{Path: notes})
-	if appRule.kind != "workspace" {
-		t.Fatalf("notes/ opens as %q, want the discovered workspace", appRule.kind)
+// copyFeedbackInto puts Fixtures/feedback's four verdicts in dir.
+func copyFeedbackInto(t *testing.T, dir string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(feedbackFixturePath(t, "feedback"), ".beads", analysis.FeedbackFile))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if sameScoring(scoring(t, appRule), control) {
-		t.Fatal("the root's feedback does not move the scores; the test proves nothing")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-
-	config := filepath.Join(root, ".bv", "workspace.yaml")
-	for name, cfg := range map[string]OpenConfig{
-		"discovered":  {Path: notes, FeedbackFromPath: true},
-		"--workspace": {Path: notes, Workspace: config, FeedbackFromPath: true},
-	} {
-		s := openFeedbackConfig(t, cfg)
-		if s.kind != "workspace" {
-			t.Errorf("%s: opens as %q, want the workspace", name, s.kind)
-		}
-		got := scoring(t, s)
-		if got.triage.Feedback != nil {
-			t.Errorf("%s: triage reports the root's feedback block (%d events); bv reports none",
-				name, got.triage.Feedback.TotalEvents)
-		}
-		if !sameScoring(got, control) {
-			t.Errorf("%s: scores with the root's feedback weights, want bv's defaults", name)
-		}
+	if err := os.WriteFile(filepath.Join(dir, analysis.FeedbackFile), raw, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// TestPathFeedbackAtAWorkspaceRoot: at the root the working directory's
-// `.beads` is the root's, so its block is reported and its weights applied —
-// whether the root's own repository or, by --workspace, the members are
-// scored.
-func TestPathFeedbackAtAWorkspaceRoot(t *testing.T) {
-	root, _ := feedbackBelowRootLayout(t, true)
+// TestFeedbackBelowAWorkspaceRoot: from `notes/`, below a root that holds a
+// `.beads` of its own, the nearest `.beads` is the root's, so the session is
+// that one repository and its feedback.json is the root's — with
+// the session opened as the app or as vbx-cli opens it.
+func TestFeedbackBelowAWorkspaceRoot(t *testing.T) {
+	_, notes := feedbackBelowRootLayout(t, true)
 	for name, cfg := range map[string]OpenConfig{
-		"discovered":  {Path: root, FeedbackFromPath: true},
-		"--workspace": {Path: root, Workspace: filepath.Join(root, ".bv", "workspace.yaml"), FeedbackFromPath: true},
+		"app":     {Path: notes},
+		"vbx-cli": {Path: notes},
 	} {
 		s := openFeedbackConfig(t, cfg)
+		if s.kind == "workspace" {
+			t.Errorf("%s: notes/ opens as a workspace, want the root's repository", name)
+		}
 		got := call[feedbackTriageShape](t, s, "triage", nil)
 		if got.Feedback == nil || got.Feedback.TotalEvents != 4 || !got.Feedback.Applied {
 			t.Errorf("%s: feedback block = %+v, want the root's four verdicts, applied", name, got.Feedback)
 		}
+	}
+}
+
+// TestWorkspaceFeedbackIsKeptBesideTheConfiguration: bv 0.27 reads a
+// workspace's feedback.json from the directory its configuration sits in —
+// `.bv` — not from the root's `.beads`, so a file there is not applied and
+// one in `.bv` is, whichever way the workspace was reached.
+func TestWorkspaceFeedbackIsKeptBesideTheConfiguration(t *testing.T) {
+	root, notes := feedbackBelowRootLayout(t, true)
+	config := filepath.Join(root, ".bv", "workspace.yaml")
+	cases := map[string]OpenConfig{
+		"--workspace at the root":   {Path: root, Workspace: config},
+		"--workspace from a folder": {Path: notes, Workspace: config},
+	}
+
+	for name, cfg := range cases {
+		s := openFeedbackConfig(t, cfg)
+		if s.kind != "workspace" {
+			t.Fatalf("%s: opens as %q, want the workspace", name, s.kind)
+		}
+		if got := call[feedbackTriageShape](t, s, "triage", nil); got.Feedback != nil {
+			t.Errorf("%s: triage reports the root's .beads feedback (%d events); bv reads .bv",
+				name, got.Feedback.TotalEvents)
+		}
+	}
+
+	copyFeedbackInto(t, filepath.Join(root, ".bv"))
+	for name, cfg := range cases {
+		s := openFeedbackConfig(t, cfg)
+		got := call[feedbackTriageShape](t, s, "triage", nil)
+		if got.Feedback == nil || got.Feedback.TotalEvents != 4 || !got.Feedback.Applied {
+			t.Errorf("%s: feedback block = %+v, want .bv's four verdicts, applied", name, got.Feedback)
+		}
 		if s.feedbackWeights() == nil {
-			t.Errorf("%s: the root's weights are not applied", name)
+			t.Errorf("%s: .bv's weights are not applied", name)
 		}
 	}
 }
@@ -188,7 +200,7 @@ func TestPathFeedbackInARepository(t *testing.T) {
 	path := feedbackFixturePath(t, "feedback")
 	ordinary := call[feedbackTriageShape](t, openFeedback(t, path), "triage", nil)
 	got := call[feedbackTriageShape](t,
-		openFeedbackConfig(t, OpenConfig{Path: path, FeedbackFromPath: true}), "triage", nil)
+		openFeedbackConfig(t, OpenConfig{Path: path}), "triage", nil)
 	if got.Feedback == nil || got.Feedback.TotalEvents != ordinary.Feedback.TotalEvents {
 		t.Errorf("feedback block = %+v, want the repository's own", got.Feedback)
 	}
@@ -197,22 +209,20 @@ func TestPathFeedbackInARepository(t *testing.T) {
 	}
 }
 
-// TestAppFeedbackBelowAWorkspaceRootStaysTheRoots: the app opens without
-// FeedbackFromPath, and must show the file it writes. A verdict recorded in a
-// workspace session lands in the root's `.beads` — never the folder's — and
-// the reload that follows shows it.
-func TestAppFeedbackBelowAWorkspaceRootStaysTheRoots(t *testing.T) {
-	fixFeedbackScoreClock(t, bvFeedbackRunDay)
-	root, notes := feedbackBelowRootLayout(t, true)
-	s := openFeedbackConfig(t, OpenConfig{Path: notes})
+// TestAppWorkspaceVerdictLandsBesideTheConfiguration: a verdict recorded in a
+// workspace session lands in the `.bv` directory the app reads — created if
+// it is not there — and the reload that follows shows it.
+func TestAppWorkspaceVerdictLandsBesideTheConfiguration(t *testing.T) {
+	root, notes := feedbackBelowRootLayout(t, false)
+	config := filepath.Join(root, ".bv", "workspace.yaml")
+	s := openFeedbackConfig(t, OpenConfig{Path: notes, Workspace: config})
 
-	before := call[feedbackTriageShape](t, s, "triage", nil)
-	if before.Feedback == nil || before.Feedback.TotalEvents != 4 {
-		t.Fatalf("the app's triage block = %+v, want the root's four verdicts", before.Feedback)
+	if before := call[feedbackTriageShape](t, s, "triage", nil); before.Feedback != nil {
+		t.Fatalf("the workspace has feedback before any verdict: %+v", before.Feedback)
 	}
 	recorded := call[feedbackRecordShape](t, s, "triage_feedback_record",
 		map[string]string{"id": "api-4", "action": "accept"})
-	if want := filepath.Join(root, ".beads", analysis.FeedbackFile); recorded.Path != want {
+	if want := filepath.Join(root, ".bv", analysis.FeedbackFile); recorded.Path != want {
 		t.Errorf("verdict written to %s, want %s", recorded.Path, want)
 	}
 	if _, err := os.Stat(filepath.Join(notes, ".beads")); !os.IsNotExist(err) {
@@ -224,7 +234,7 @@ func TestAppFeedbackBelowAWorkspaceRootStaysTheRoots(t *testing.T) {
 		t.Fatal("recording a verdict did not reload")
 	}
 	after := call[feedbackTriageShape](t, s, "triage", nil)
-	if after.Feedback == nil || after.Feedback.TotalEvents != 5 {
-		t.Errorf("after the verdict the block = %+v, want the five the app wrote", after.Feedback)
+	if after.Feedback == nil || after.Feedback.TotalEvents != 1 {
+		t.Errorf("after the verdict the block = %+v, want the one the app wrote", after.Feedback)
 	}
 }

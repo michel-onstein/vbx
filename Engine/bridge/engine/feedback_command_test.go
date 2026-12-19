@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,10 +11,12 @@ import (
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 )
 
-// bv's feedback commands answer before workspace discovery (vbx-v1t). Every
-// expected message here was read from bv 0.25.2 run over the same layout: a
-// copy of Fixtures/dropped-workspace outside any checkout, and the parity
-// harness's discovery workspace, whose root has a `.beads` of its own.
+// bv's feedback commands run after workspace discovery since 0.27 (vbx-v1t).
+// Every expected message here was read from bv 0.27.0 run over the same
+// layout: a copy of Fixtures/dropped-workspace outside any checkout, and the
+// parity harness's discovery workspace, whose root has a `.beads` of its own.
+// bv 0.26 answered them before discovery, so at a workspace root with no
+// `.beads` they failed to load anything.
 
 const feedbackWorkspaceConfig = `repos:
   - {name: api, path: api, prefix: "api-"}
@@ -55,69 +58,74 @@ func feedbackCallError(t *testing.T, s *Session, method string, req any) string 
 	return err.Error()
 }
 
-// TestFeedbackCommandInADiscoveredWorkspace is the bead's reproduction: at a
-// workspace root with no `.beads`, bv reads the root's own `.beads` and
-// never the workspace. Show is the defaults, reset cannot write, and a
-// verdict — even on a member's bead — fails to load, with no discovery
-// notice. vbx used to answer the verdict over the whole workspace.
+// TestFeedbackCommandInADiscoveredWorkspace: at a workspace root with no
+// `.beads`, bv 0.27 answers over the workspace. Feedback lives beside its
+// configuration, in `.bv`; a verdict on a member's bead is scored over the
+// members, by its id or by the id it has in its own repository; and the
+// notice that the workspace was discovered is printed, as for any command.
 func TestFeedbackCommandInADiscoveredWorkspace(t *testing.T) {
 	root := discoveredFeedbackWorkspace(t)
-
-	// The premise: an ordinary open of the same folder is the workspace.
-	if ordinary := openFeedback(t, root); ordinary.kind != "workspace" {
-		t.Fatalf("an ordinary open is %q, want the discovered workspace", ordinary.kind)
-	}
+	bvDir := filepath.Join(root, ".bv")
 
 	s := openFeedbackCommand(t, OpenConfig{Path: root})
-	info := call[map[string]any](t, s, "info", nil)
-	if stderr, _ := info["load_stderr"].([]any); len(stderr) != 0 {
-		t.Errorf("load_stderr = %v, want nothing: bv prints no discovery notice here", stderr)
+	if s.kind != "workspace" {
+		t.Fatalf("a feedback session opens as %q, want the discovered workspace", s.kind)
 	}
 
 	shown := call[feedbackRecordShape](t, s, "triage_feedback", nil)
-	if shown.Feedback.TotalEvents != 0 || shown.Path != filepath.Join(root, ".beads", "feedback.json") {
-		t.Errorf("show = %d events from %s, want the defaults from the root's .beads",
-			shown.Feedback.TotalEvents, shown.Path)
+	if shown.Feedback.TotalEvents != 0 || shown.Path != filepath.Join(bvDir, "feedback.json") {
+		t.Errorf("show = %d events from %s, want the defaults from .bv", shown.Feedback.TotalEvents, shown.Path)
 	}
 
-	beads := filepath.Join(root, ".beads")
-	if got, want := feedbackCallError(t, s, "triage_feedback_reset", nil),
-		"Error saving feedback: failed to write feedback file: open "+
-			filepath.Join(beads, "feedback.json")+": no such file or directory"; got != want {
-		t.Errorf("reset:\n got %q\nwant %q", got, want)
-	}
-
-	loadErr := "Error loading issues: failed to read beads directory: open " + beads +
-		": no such file or directory"
-	for _, id := range []string{"no-such-bead", "api-1", "web-1"} {
-		got := feedbackCallError(t, s, "triage_feedback_record",
+	// bv 0.27.0: api-1 and web-1 are both found, scored at 0.434.
+	for _, id := range []string{"api-1", "web-1"} {
+		got := call[feedbackRecordShape](t, s, "triage_feedback_record",
 			map[string]string{"id": id, "action": "accept"})
-		if got != loadErr {
-			t.Errorf("accept %s:\n got %q\nwant %q", id, got, loadErr)
+		if got.IssueID != id || got.Score == nil || fmt.Sprintf("%.3f", *got.Score) != "0.434" {
+			t.Errorf("accept %s = %+v, want bv's score 0.434", id, got)
+		}
+		if got.Path != filepath.Join(bvDir, "feedback.json") {
+			t.Errorf("accept %s wrote %s, want the file in .bv", id, got.Path)
 		}
 	}
-	if _, err := os.Stat(beads); !os.IsNotExist(err) {
+	if got := feedbackCallError(t, s, "triage_feedback_record",
+		map[string]string{"id": "no-such-bead", "action": "accept"}); got != "Issue not found: no-such-bead" {
+		t.Errorf("accept no-such-bead: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".beads")); !os.IsNotExist(err) {
 		t.Errorf("the root's .beads was created (stat err %v)", err)
+	}
+
+	reset := call[feedbackRecordShape](t, s, "triage_feedback_reset", nil)
+	if reset.Message != "Feedback data reset to defaults." || reset.Feedback.TotalEvents != 0 {
+		t.Errorf("reset = %+v", reset)
 	}
 }
 
-// TestFeedbackCommandIgnoresWorkspace: bv reads --workspace only after it has
-// answered the feedback flags, so naming the configuration changes nothing.
-func TestFeedbackCommandIgnoresWorkspace(t *testing.T) {
-	root := discoveredFeedbackWorkspace(t)
+// TestFeedbackCommandNamesAMemberBeadByItsLocalId: in a workspace a verdict
+// may name a bead by the id it has in its own repository, when exactly one
+// bead has it. Here api-4 is the only bead whose local id is 4, and "1" is
+// both api-1 and web-1.
+func TestFeedbackCommandNamesAMemberBeadByItsLocalId(t *testing.T) {
+	_, notes := feedbackBelowRootLayout(t, false)
+	root := filepath.Dir(notes)
 	s := openFeedbackCommand(t, OpenConfig{
 		Path: root, Workspace: filepath.Join(root, ".bv", "workspace.yaml"),
 	})
-	got := feedbackCallError(t, s, "triage_feedback_record",
-		map[string]string{"id": "web-1", "action": "ignore"})
-	if !strings.HasPrefix(got, "Error loading issues: failed to read beads directory") {
-		t.Errorf("ignore web-1 with --workspace: %q, want bv's load failure", got)
+	got := call[feedbackRecordShape](t, s, "triage_feedback_record",
+		map[string]string{"id": "4", "action": "accept"})
+	if got.IssueID != "api-4" {
+		t.Errorf("accept 4 recorded %q, want api-4", got.IssueID)
+	}
+	if got := feedbackCallError(t, s, "triage_feedback_record",
+		map[string]string{"id": "1", "action": "accept"}); got != "Issue not found: 1" {
+		t.Errorf("accept 1 (ambiguous): %q", got)
 	}
 }
 
 // TestFeedbackCommandBelowAWorkspaceRoot: from a folder below a root that
-// has a `.beads` of its own, the folder's `.beads` is the one bv reads — not
-// the root's, where vbx used to read, show and write.
+// has a `.beads` of its own, that `.beads` is the nearest, so it is the
+// repository bv answers over — not the workspace the root also holds.
 func TestFeedbackCommandBelowAWorkspaceRoot(t *testing.T) {
 	root := discoveredFeedbackWorkspace(t)
 	rootBeads := filepath.Join(root, ".beads")
@@ -134,41 +142,41 @@ func TestFeedbackCommandBelowAWorkspaceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A verdict at the root is the root's, as a single repository.
-	fixFeedbackScoreClock(t, bvFeedbackRunDay)
-	atRoot := openFeedbackCommand(t, OpenConfig{Path: root})
-	call[feedbackRecordShape](t, atRoot, "triage_feedback_record",
-		map[string]string{"id": "vbx-2", "action": "accept"})
-	before, err := os.ReadFile(filepath.Join(rootBeads, analysis.FeedbackFile))
-	if err != nil {
-		t.Fatalf("the root's verdict was not written: %v", err)
-	}
-
 	below := openFeedbackCommand(t, OpenConfig{Path: notes})
-	shown := call[feedbackRecordShape](t, below, "triage_feedback", nil)
-	if shown.Feedback.TotalEvents != 0 {
-		t.Errorf("show below the root reports %d events, want the defaults: bv does not"+
-			" read the root's file", shown.Feedback.TotalEvents)
-	}
-	if got := feedbackCallError(t, below, "triage_feedback_reset", nil); !strings.Contains(got,
-		filepath.Join(notes, ".beads", "feedback.json")) {
-		t.Errorf("reset below the root: %q, want a failure to write the folder's own file", got)
+	call[feedbackRecordShape](t, below, "triage_feedback_record",
+		map[string]string{"id": "vbx-2", "action": "accept"})
+	if _, err := os.ReadFile(filepath.Join(rootBeads, analysis.FeedbackFile)); err != nil {
+		t.Errorf("the verdict did not land in the root's .beads: %v", err)
 	}
 	if got := feedbackCallError(t, below, "triage_feedback_record",
-		map[string]string{"id": "api-1", "action": "accept"}); got !=
-		"Error loading issues: failed to read beads directory: open "+
-			filepath.Join(notes, ".beads")+": no such file or directory" {
+		map[string]string{"id": "api-1", "action": "accept"}); got != "Issue not found: api-1" {
 		t.Errorf("accept api-1 below the root: %q", got)
 	}
-	if after, _ := os.ReadFile(filepath.Join(rootBeads, analysis.FeedbackFile)); string(after) != string(before) {
-		t.Error("a command below the root changed the root's feedback.json")
+	if _, err := os.Stat(filepath.Join(root, ".bv", analysis.FeedbackFile)); !os.IsNotExist(err) {
+		t.Errorf("the workspace's feedback.json was written (stat err %v)", err)
+	}
+}
+
+// TestFeedbackCommandWithoutABeadsDirectory: where nothing loads, bv still
+// answers show and reset from the beads directory it resolves, and a verdict
+// fails with the load's error.
+func TestFeedbackCommandWithoutABeadsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	s := openFeedbackCommand(t, OpenConfig{Path: dir})
+	beads := filepath.Join(dir, ".beads")
+	shown := call[feedbackRecordShape](t, s, "triage_feedback", nil)
+	if shown.Feedback.TotalEvents != 0 || shown.Path != filepath.Join(beads, "feedback.json") {
+		t.Errorf("show = %d events from %s", shown.Feedback.TotalEvents, shown.Path)
+	}
+	if got := feedbackCallError(t, s, "triage_feedback_record",
+		map[string]string{"id": "x-1", "action": "accept"}); !strings.HasPrefix(got, "Error loading issues:") {
+		t.Errorf("accept with nothing loaded: %q", got)
 	}
 }
 
 // TestFeedbackCommandInARepository: where a `.beads` is reachable nothing
 // changes — the verdict lands in it, as an ordinary session's does.
 func TestFeedbackCommandInARepository(t *testing.T) {
-	fixFeedbackScoreClock(t, bvFeedbackRunDay)
 	workspace := writableFeedbackFixture(t, "feedback")
 	s := openFeedbackCommand(t, OpenConfig{Path: workspace})
 	before := len(feedbackOnDisk(t, workspace).Events)

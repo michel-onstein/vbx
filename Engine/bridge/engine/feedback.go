@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/loader"
@@ -38,18 +37,18 @@ import (
 // would never pick it up. The file sits beside the bead data, in the
 // directory the app's file watch already follows.
 
-// feedbackDir is the `.beads` directory whose feedback.json applies.
+// feedbackDir is the directory whose feedback.json applies.
 //
-// bv reads the file from the beads directory it resolved for the current
-// working directory. For a single repository that is the directory the data
-// was read from. For a workspace the "source" is `.bv/workspace.yaml`, and bv
-// run at the workspace root reads the root's `.beads`.
+// For a single repository it is the data's own `.beads`. For a workspace bv
+// 0.27 (workspaceFeedbackDirForContext) keeps it with the workspace
+// configuration rather than in some member's `.beads`: the `.bv` directory
+// the configuration sits in, from wherever the workspace was discovered.
 func feedbackDir(source, kind string) string {
 	if source == "" {
 		return ""
 	}
 	if kind == "workspace" {
-		return filepath.Join(filepath.Dir(filepath.Dir(source)), ".beads")
+		return filepath.Dir(source)
 	}
 	// A data file outside a .beads directory has no feedback: the file's own
 	// directory is somebody else's, as projectDir's is.
@@ -87,21 +86,11 @@ func readFeedback(dir string) (*analysis.FeedbackData, string) {
 }
 
 // sessionFeedbackDir is the directory this session reads feedback from:
-// feedbackDir for the source, or — for a FeedbackCommand or FeedbackFromPath
-// session — the beads directory bv resolved for the working directory,
-// whatever was loaded.
-//
-// The two rules part only for a workspace opened from a folder below its
-// root: bv's robot commands read the folder's own `.beads` (vbx-15s), while
-// the app, which opens a workspace by its configuration and has no working
-// directory, reads the root's. The app writes its verdicts through this same
-// directory, so what it shows is always what it records.
+// feedbackDir for the source — or, for a FeedbackCommand session whose load
+// failed, the beads directory bv resolved for the working directory.
 func (s *Session) sessionFeedbackDir(source, kind string) string {
-	if s.config.FeedbackCommand {
+	if s.config.FeedbackCommand && (s.feedbackLoadErr != nil || s.feedbackCommandDirErr != nil) {
 		return s.feedbackCommandDir
-	}
-	if s.config.FeedbackFromPath {
-		return s.pathFeedbackDir
 	}
 	return feedbackDir(source, kind)
 }
@@ -152,6 +141,14 @@ type triageRequest struct {
 	scopeRequest
 	NotReadyLabels string `json:"not_ready_labels"`
 	GraphRoot      string `json:"graph_root"`
+	// IncludeInactive is bv's --robot-include-inactive: by default triage and
+	// next rank only what can be worked now — ready, leaf beads — and this
+	// adds the planning diagnostics (blocked, parked, container epics).
+	IncludeInactive bool `json:"include_inactive"`
+	// MaxResults is bv's --robot-max-results for triage: how many
+	// recommendations to rank, and the cap on the top picks. Zero is bv's
+	// default of ten.
+	MaxResults int `json:"max_results"`
 }
 
 func parseTriageRequest(req []byte) (triageRequest, error) {
@@ -266,19 +263,11 @@ func (s *Session) triageFeedbackReset() ([]byte, error) {
 		return nil, err
 	}
 	fb.Reset()
-	if err := fb.Save(dir); err != nil {
+	if err := s.saveFeedback(fb, dir); err != nil {
 		return nil, fmt.Errorf("Error saving feedback: %w", err)
 	}
 	return json.Marshal(feedbackResult(fb, dir, "Feedback data reset to defaults."))
 }
-
-// feedbackScoreClock is the instant a verdict's score is computed at: the
-// wall clock, never SOURCE_DATE_EPOCH. bv 0.26.0's --feedback-accept scores a
-// fresh analyzer it never pins (NewAnalyzer takes time.Now), so its score —
-// whose risk factor reads a bead's age — moves with the wall clock whatever
-// the environment says. Matching bv means matching where it does not pin, as
-// robotNow matches where it does. A variable so a test can fix it.
-var feedbackScoreClock = time.Now
 
 // triageFeedbackRecordRequest names the bead and the verdict.
 type triageFeedbackRecordRequest struct {
@@ -288,11 +277,13 @@ type triageFeedbackRecordRequest struct {
 
 // triageFeedbackRecord is --feedback-accept and --feedback-ignore.
 //
-// The verdict carries the bead's impact score and breakdown under the
-// default weights, as bv computes them — whatever feedback is already on
-// file, since bv scores a fresh analyzer. A bead outside the analysis set, an
-// unknown id or a tombstone, is bv's "Issue not found"; a closed bead is
-// found but has no impact score, so it is recorded at zero, as bv records it.
+// The verdict carries the bead's impact score and breakdown at the pinned
+// clock, scored with the feedback weights once the file on disk has enough
+// samples to apply them, as bv 0.27 does (0.26 scored with the defaults). A
+// bead outside the analysis set, an unknown id or a tombstone, is bv's "Issue
+// not found"; a closed bead is found but has no impact score, so it is
+// recorded at zero, as bv records it. In a workspace a bead may also be named
+// by its member-local id, when that names exactly one.
 func (s *Session) triageFeedbackRecord(req []byte) ([]byte, error) {
 	var r triageFeedbackRecordRequest
 	if err := decodeInto(req, &r); err != nil {
@@ -318,27 +309,13 @@ func (s *Session) triageFeedbackRecord(req []byte) ([]byte, error) {
 	if an == nil || stats == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
-	if !slices.ContainsFunc(issues, func(issue model.Issue) bool { return issue.ID == r.ID }) {
-		return nil, fmt.Errorf("Issue not found: %s", r.ID)
-	}
-
-	// bv's scores include the Phase-2 metrics, which it computes
-	// synchronously. Wait before taking the clock, never while holding it.
-	// The session analyzer scores with the default weights: priority sets the
-	// feedback weights only for its own computation, under the same lock.
-	stats.WaitForPhase2()
-	s.clockMu.Lock()
-	an.SetNow(feedbackScoreClock())
-	scores := an.ComputeImpactScoresFromStats(stats, an.Now())
-	s.clockMu.Unlock()
-
-	var score float64
-	var breakdown analysis.ScoreBreakdown
-	for _, candidate := range scores {
-		if candidate.IssueID == r.ID {
-			score, breakdown = candidate.Score, candidate.Breakdown
-			break
+	id := r.ID
+	if !slices.ContainsFunc(issues, func(issue model.Issue) bool { return issue.ID == id }) {
+		local, found := uniqueLocalID(issues, id)
+		if !found || s.workspaceSource() == "" {
+			return nil, fmt.Errorf("Issue not found: %s", r.ID)
 		}
+		id = local
 	}
 
 	s.feedbackWriteMu.Lock()
@@ -348,52 +325,107 @@ func (s *Session) triageFeedbackRecord(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := fb.RecordFeedback(r.ID, r.Action, score, breakdown); err != nil {
+
+	// bv's scores include the Phase-2 metrics, which it computes
+	// synchronously. Wait before taking the clock, never while holding it.
+	// The session analyzer is shared with every other call, so the weights
+	// hold only for this computation, under the same lock priority takes.
+	stats.WaitForPhase2()
+	release := s.pinClock(an)
+	scoring := an.CaptureScoring()
+	if fb.Applies() {
+		an.SetWeights(fb.Weights())
+	}
+	scores := an.ComputeImpactScoresFromStats(stats, an.Now())
+	an.RestoreScoring(scoring)
+	release()
+
+	var score float64
+	var breakdown analysis.ScoreBreakdown
+	for _, candidate := range scores {
+		if candidate.IssueID == id {
+			score, breakdown = candidate.Score, candidate.Breakdown
+			break
+		}
+	}
+
+	if err := fb.RecordFeedback(id, r.Action, score, breakdown); err != nil {
 		return nil, fmt.Errorf("Error recording feedback: %w", err)
 	}
-	if err := fb.Save(dir); err != nil {
+	if err := s.saveFeedback(fb, dir); err != nil {
 		return nil, fmt.Errorf("Error saving feedback: %w", err)
 	}
 
 	result := feedbackResult(fb, dir, fmt.Sprintf(
-		"Recorded %s feedback for %s (score: %.3f)\n%s", r.Action, r.ID, score, fb.Summary()))
-	result.IssueID, result.Action, result.Score = r.ID, r.Action, &score
+		"Recorded %s feedback for %s (score: %.3f)\n%s", r.Action, id, score, fb.Summary()))
+	result.IssueID, result.Action, result.Score = id, r.Action, &score
 	return json.Marshal(result)
 }
 
-// ---- bv's feedback commands, before discovery (vbx-v1t) --------------------
+// workspaceSource is the workspace configuration the session loaded, empty
+// for a single repository.
+func (s *Session) workspaceSource() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.workspacePath
+}
+
+// uniqueLocalID is bv's workspace fallback: a verdict may name a bead by the
+// id it has in its own repository, when exactly one bead has it.
+func uniqueLocalID(issues []model.Issue, local string) (string, bool) {
+	found := ""
+	for _, issue := range issues {
+		if issue.Origin == nil || strings.TrimSpace(issue.Origin.LocalID) != local {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = issue.ID
+	}
+	return found, found != ""
+}
+
+// saveFeedback writes feedback.json, and for a workspace — whose `.bv`
+// directory may not exist yet — creates it and keeps it out of the project's
+// version control, as bv does before a write.
+func (s *Session) saveFeedback(fb *analysis.FeedbackData, dir string) error {
+	if s.workspaceSource() != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		_ = loader.EnsureBVIgnored(filepath.Dir(dir))
+	}
+	return fb.Save(dir)
+}
+
+// ---- bv's feedback commands (vbx-v1t) ---------------------------------------
 //
-// bv 0.26.0 answers its four feedback flags early in cmd/bv/main.go, before
-// it discovers a `.bv/workspace.yaml` and before it reads --workspace at all.
-// So where no `.beads` is reachable — a workspace root, or a folder below one
-// — bv does not answer over the workspace, as every robot command there does:
-//
-//   - feedback.json is the one in loader.GetBeadsDir(cwd), a directory that
-//     does not exist there. Show reports the defaults, and reset fails to
-//     write into it;
-//   - a verdict looks the bead up in datasource.LoadIssues(""), the working
-//     directory as one repository, which fails with "Error loading issues:
-//     failed to read beads directory: …".
-//
-// A FeedbackCommand session is that: Path as one repository, never a
-// workspace, and the beads directory bv would resolve for it.
+// bv 0.27.0 answers its four feedback flags after workspace discovery, so a
+// workspace root with no `.beads` is the workspace — its feedback.json is the
+// one in `.bv`, and a verdict is scored over its members' beads, exactly as
+// a robot command there is. (bv 0.26 answered before discovery and read the
+// root's own, absent, `.beads`.) Where nothing loads — no `.beads`, no
+// workspace — bv still answers show and reset from the beads directory
+// loader.GetBeadsDir resolves, and fails a verdict with the load's error.
 
 // openForFeedback prepares a FeedbackCommand session. It never fails: bv's
 // show and reset need only the directory, so a load that fails is kept for a
 // verdict to report, and a directory that cannot be resolved is reported by
 // whichever command runs.
 func (s *Session) openForFeedback() {
+	err := s.load()
+	if err == nil {
+		return
+	}
 	s.feedbackCommandDir, s.feedbackCommandDirErr = bvFeedbackBeadsDir(s.config.Path)
 	if s.feedbackCommandDirErr != nil {
 		return
 	}
-	stderr, err := s.loadSingle()
-	if err != nil {
-		s.feedbackLoadErr = bvLoadIssuesError(s.feedbackCommandDir, err)
-		s.mu.Lock()
-		s.loadStderr = stderr
-		s.mu.Unlock()
-	}
+	s.feedbackLoadErr = bvLoadIssuesError(s.feedbackCommandDir, err)
+	s.mu.Lock()
+	s.loadStderr = nil
+	s.mu.Unlock()
 }
 
 // bvFeedbackBeadsDir is the directory bv reads and writes feedback.json in:

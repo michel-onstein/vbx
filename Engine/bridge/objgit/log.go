@@ -29,12 +29,20 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 	var revisions []string
 	var pathArgs []string
 	noAbbrev := false
+	endOfOptions := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--":
 			pathArgs = args[i+1:]
 			i = len(args)
+		case endOfOptions:
+			revisions = append(revisions, arg)
+		case arg == "--end-of-options":
+			// What follows is a revision even when it starts with a dash
+			// (bv v0.27.0 passes it ahead of every revision); `--` still
+			// ends the revisions.
+			endOfOptions = true
 		case arg == "--no-merges":
 			req.walk.noMerges = true
 		case arg == "--first-parent":
@@ -92,7 +100,7 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 	}
 	req.paths = ps
 	if req.follow {
-		if ps == nil || len(ps.include) != 1 || len(ps.exclude) != 0 || ps.include[0] == "" {
+		if ps == nil || len(ps.include) != 1 || len(ps.exclude) != 0 || len(ps.excludeAnywhere) != 0 || ps.include[0] == "" {
 			return nil, fatal("--follow requires exactly one pathspec")
 		}
 		req.followedPath = ps.include[0]

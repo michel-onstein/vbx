@@ -2,6 +2,8 @@ package engine
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -64,8 +66,31 @@ func (s *Session) suggest(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	hash := v.dataHash
-	return s.envelope(
-		analysis.GenerateRobotSuggestOutput(v.issues, config, hash), hash, v.scope, envelopeProvenance)
+	source := v.issues
+	maxSuggestions := config.MaxSuggestions
+	capped := false
+	if v.scoped() {
+		// bv v0.27.0 draws suggestions from the whole workspace and reports
+		// only those whose target is one of the scope's candidates; capping
+		// waits until after that, so out-of-scope context cannot crowd out
+		// in-scope suggestions.
+		g, err := s.graphScopeFor(r.scopeRequest)
+		if err != nil {
+			return nil, err
+		}
+		source, _, _ = s.snapshot()
+		if g.candidates != nil {
+			config.CandidateIDs = g.candidates
+			config.MaxSuggestions = 0
+			capped = true
+		}
+	}
+	out := analysis.GenerateRobotSuggestOutputAt(source, config, hash, robotNow())
+	if capped && maxSuggestions > 0 && len(out.Set.Suggestions) > maxSuggestions {
+		out.Set = analysis.NewSuggestionSetAt(
+			out.Set.Suggestions[:maxSuggestions], out.Set.DataHash, out.Set.GeneratedAt)
+	}
+	return s.envelope(out, hash, v.scope, envelopeProvenance)
 }
 
 // priority ranks beads whose priority looks wrong, with the reasoning.
@@ -75,6 +100,9 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 		MaxResults    int     `json:"max_results"`
 		ByLabel       string  `json:"by_label"`
 		ByAssignee    string  `json:"by_assignee"`
+		// IncludeInactive is bv's --robot-include-inactive: blocked and
+		// parked beads are recommended too, as planning diagnostics.
+		IncludeInactive bool `json:"include_inactive"`
 		// The scope is bv's global --label and --recipe (scope.go), not
 		// ByLabel's filter: it changes the graph the recommendations are
 		// computed over.
@@ -88,7 +116,18 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues, analyzer, stats := v.issues, v.analyzer, v.stats
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
+	// bv 0.27 scores over the graph the scope selected from, with the scope's
+	// candidates reporting and its unblock set crediting, not over the
+	// selection alone.
+	issues := g.issues
+	analyzer, stats := v.analyzer, v.stats
+	if v.scoped() {
+		analyzer, stats = s.analyseGraph(g)
+	}
 	if analyzer == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
@@ -102,16 +141,18 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 	}
 
 	// bv's --robot-priority scores with the feedback weights too. The
-	// analyzer is the session's, shared with every other call, so the weights
-	// hold only for this computation: set under the clock lock, which already
-	// serialises the analyzer's scoring state, and restored before it is
-	// released.
+	// analyzer is the session's, shared with every other call, and the
+	// weights hold only for this computation: set under the clock lock, which
+	// already serialises the analyzer's scoring state, and restored before it
+	// is released. Without a feedback file nothing is set.
 	release := s.pinClock(analyzer)
 	scoring := analyzer.CaptureScoring()
 	if w := s.feedbackWeights(); w != nil {
 		analyzer.SetWeights(*w)
 	}
-	recommendations := analyzer.GenerateEnhancedRecommendations()
+	recommendations := analyzer.GenerateEnhancedRecommendationsFromStats(
+		stats, analysis.DefaultThresholds(), 0, r.IncludeInactive)
+	total := analyzer.CountStatusPartition().Total
 	analyzer.RestoreScoring(scoring)
 	release()
 
@@ -126,12 +167,12 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 			continue
 		}
 		issue, known := byID[rec.IssueID]
-		if r.ByLabel != "" {
-			if !known || !containsExact(issue.Labels, r.ByLabel) {
+		if want := strings.TrimSpace(r.ByLabel); want != "" {
+			if !known || !containsFold(issue.Labels, want) {
 				continue
 			}
 		}
-		if r.ByAssignee != "" {
+		if strings.TrimSpace(r.ByAssignee) != "" {
 			if !known || issue.Assignee != r.ByAssignee {
 				continue
 			}
@@ -160,10 +201,10 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 	if r.MinConfidence > 0 {
 		filters["min_confidence"] = r.MinConfidence
 	}
-	if r.ByLabel != "" {
+	if strings.TrimSpace(r.ByLabel) != "" {
 		filters["by_label"] = r.ByLabel
 	}
-	if r.ByAssignee != "" {
+	if strings.TrimSpace(r.ByAssignee) != "" {
 		filters["by_assignee"] = r.ByAssignee
 	}
 
@@ -172,16 +213,18 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 		"field_descriptions": analysis.DefaultFieldDescriptions(),
 		"filters":            filters,
 		"summary": map[string]any{
-			"total_issues":    len(issues),
+			"total_issues":    total,
 			"recommendations": len(filtered),
 			"high_confidence": highConfidence,
 		},
 	}, v.dataHash, v.scope, envelopeFull)
 }
 
-func containsExact(values []string, needle string) bool {
+// containsFold reports whether a label equals want, ignoring case and the
+// whitespace around it, as bv's --robot-by-label does.
+func containsFold(values []string, want string) bool {
 	for _, value := range values {
-		if value == needle {
+		if strings.EqualFold(strings.TrimSpace(value), want) {
 			return true
 		}
 	}
@@ -267,27 +310,35 @@ func (s *Session) next(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues, stats := v.issues, v.stats
-	if stats != nil {
-		stats.WaitForPhase2()
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
 	}
+	plan, err := s.triagePlan(r, v, g)
+	if err != nil {
+		return nil, err
+	}
+	v = plan.view
+	issues := plan.graph
 
 	now := robotNow()
 	// The full-source authority, not one rebuilt from the visible set: a
 	// tombstoned blocker is resolved, and without its record it would read
 	// as missing and withhold its dependents.
 	readiness := s.readinessIndex()
-	opts := analysis.TriageOptions{
-		WaitForPhase2:  true,
-		Readiness:      readiness,
-		CandidateIDs:   v.candidates,
-		UseFastConfig:  true,
-		SeedDataHash:   v.seedHash(),
-		NotReadyLabels: notReadyLabels(r.NotReadyLabels),
-		Weights:        s.feedbackWeights(),
-		RootIssueID:    r.GraphRoot,
-	}
+	opts := plan.options(s, r)
 	triage := analysis.ComputeTriageWithOptionsAndTime(issues, opts, now)
+
+	// bv names the project's own retry wrapper in its hints only when it is
+	// there to be run.
+	actionableHint := "Use br ready --json plus the claim gate before mutating Beads state in crowded swarms."
+	noActionableRepair := "Use br ready --json for authoritative claim candidates."
+	if dir := s.projectDir(); dir != "" {
+		if info, err := os.Stat(filepath.Join(dir, "scripts", "br_retry.sh")); err == nil && !info.IsDir() {
+			actionableHint = "Use scripts/br_retry.sh actionable --json plus the claim gate before mutating Beads state in crowded swarms."
+			noActionableRepair = "Use br ready --json or scripts/br_retry.sh actionable --json for authoritative claim candidates."
+		}
+	}
 
 	hash := v.dataHash
 	output := nextOutput{
@@ -296,18 +347,33 @@ func (s *Session) next(req []byte) ([]byte, error) {
 		Phase2Ready: triage.Meta.Phase2Ready,
 		Status:      triage.Status,
 		UsageHints: []string{
-			"Use scripts/br_retry.sh actionable --json plus the claim gate before mutating Beads state in crowded swarms.",
+			actionableHint,
 			"No claim_command is emitted unless the item is open, unblocked, unassigned, and triage metrics are ready.",
 			"Inspect .status for skipped, timeout, or pending graph phases.",
 		},
 	}
 	picks := triage.QuickRef.TopPicks
 
+	// The top candidate robot-next declined: the first pick, or — when every
+	// recommendation was withheld and there is no pick — the first
+	// recommendation itself.
+	topDiagnostic := func() *nextDiagnosticPick {
+		if len(picks) > 0 {
+			return diagnosticFromPick(picks[0])
+		}
+		if len(triage.Recommendations) > 0 {
+			rec := triage.Recommendations[0]
+			return &nextDiagnosticPick{
+				ID: rec.ID, Title: rec.Title, Score: rec.Score,
+				Reasons: rec.Reasons, Unblocks: len(rec.UnblocksIDs),
+			}
+		}
+		return nil
+	}
+
 	if !s.claimsProven() {
 		output.Message = "No claim command emitted because source authority is incomplete or stale"
-		if len(picks) > 0 {
-			output.DiagnosticTopPick = diagnosticFromPick(picks[0])
-		}
+		output.DiagnosticTopPick = topDiagnostic()
 		output.Degraded = []nextDegradation{{
 			Code: "source_authority_incomplete", Severity: "warning",
 			Message: "Readiness is provisional; inspect source_authority for failed sources, dropped records, or stale fallback.",
@@ -318,11 +384,33 @@ func (s *Session) next(req []byte) ([]byte, error) {
 
 	if len(picks) == 0 {
 		output.Message = "No proven actionable item available"
+		diag := topDiagnostic()
+		output.DiagnosticTopPick = diag
+		message := "No open, unblocked, unassigned non-epic recommendation passed the robot-next claimability filter."
+		if diag != nil {
+			byID := make(map[string]model.Issue, len(issues))
+			for _, issue := range issues {
+				byID[issue.ID] = issue
+			}
+			reasons := claimabilityReasons(diag.ID, byID, readiness, now)
+			if issue, known := byID[diag.ID]; known {
+				for _, notReady := range opts.NotReadyLabels {
+					for _, label := range issue.Labels {
+						if strings.EqualFold(strings.TrimSpace(label), notReady) {
+							reasons = append(reasons, fmt.Sprintf("%s carries not-ready label %q", diag.ID, label))
+						}
+					}
+				}
+			}
+			if len(reasons) > 0 {
+				message = fmt.Sprintf("%s Top candidate %s withheld: %s.", message, diag.ID, strings.Join(reasons, "; "))
+			}
+		}
 		output.Degraded = []nextDegradation{{
 			Code:     "no_actionable_recommendation",
 			Severity: "info",
-			Message:  "No open, unblocked, unassigned non-epic recommendation passed the robot-next claimability filter.",
-			Repair:   "Use br ready --json or scripts/br_retry.sh actionable --json for authoritative claim candidates.",
+			Message:  message,
+			Repair:   noActionableRepair,
 		}}
 		return s.envelope(output, hash, v.scope, envelopeProvenance)
 	}
@@ -414,6 +502,15 @@ func claimabilityReasons(
 	if assignee := strings.TrimSpace(issue.Assignee); assignee != "" {
 		reasons = append(reasons, fmt.Sprintf("%s is already assigned to %s", id, assignee))
 	}
+	if issue.Ephemeral {
+		reasons = append(reasons, fmt.Sprintf("%s is ephemeral", id))
+	}
+	if issue.Pinned {
+		reasons = append(reasons, fmt.Sprintf("%s is pinned", id))
+	}
+	if issue.IsTemplate {
+		reasons = append(reasons, fmt.Sprintf("%s is a template", id))
+	}
 	// A future defer_until withholds the bead, exactly as `br ready` hides it.
 	if issue.IsDeferredAt(now) {
 		reasons = append(reasons, fmt.Sprintf("%s is deferred until %s",
@@ -451,27 +548,75 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// bv v0.27.0 analyses the graph the scope selected from (GraphIssues,
+	// GraphAnalyzer), and under a recipe reports only the recipe's picks.
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
 	analyzer, stats := v.analyzer, v.stats
+	if v.scoped() {
+		analyzer, stats = s.analyseGraph(g)
+	}
 	if analyzer == nil || stats == nil {
 		return nil, fmt.Errorf("session has no analysis")
 	}
 	stats.WaitForPhase2()
+
+	floats := func(m map[string]float64) map[string]float64 {
+		if !g.recipe || g.candidates == nil {
+			return m
+		}
+		kept := make(map[string]float64, len(g.candidates))
+		for id, value := range m {
+			if g.candidates[id] {
+				kept[id] = value
+			}
+		}
+		return kept
+	}
+	ints := func(m map[string]int) map[string]int {
+		if !g.recipe || g.candidates == nil {
+			return m
+		}
+		kept := make(map[string]int, len(g.candidates))
+		for id, value := range m {
+			if g.candidates[id] {
+				kept[id] = value
+			}
+		}
+		return kept
+	}
+	ids := func(in []string) []string {
+		if !g.recipe || g.candidates == nil {
+			return in
+		}
+		kept := make([]string, 0, len(in))
+		for _, id := range in {
+			if g.candidates[id] {
+				kept = append(kept, id)
+			}
+		}
+		return kept
+	}
 
 	return s.envelope(map[string]any{
 		"insights": stats.GenerateInsights(50),
 		"status":   stats.Status(),
 		"full_stats": map[string]any{
 			// The key names differ from the accessor names, which is bv's
-			// choice and therefore ours.
-			"pagerank":            limitFloatMap(stats.PageRank(), limit),
-			"betweenness":         limitFloatMap(stats.Betweenness(), limit),
-			"eigenvector":         limitFloatMap(stats.Eigenvector(), limit),
-			"hubs":                limitFloatMap(stats.Hubs(), limit),
-			"authorities":         limitFloatMap(stats.Authorities(), limit),
-			"critical_path_score": limitFloatMap(stats.CriticalPathScore(), limit),
-			"core_number":         limitIntMap(stats.CoreNumber(), limit),
-			"slack":               limitFloatMap(stats.Slack(), limit),
-			"articulation_points": limitSlice(stats.ArticulationPoints(), limit),
+			// choice and therefore ours. Betweenness, core number and
+			// articulation points are the active subgraph's (bv v0.27.0): the
+			// open work, without the closed beads that only connect it.
+			"pagerank":            limitFloatMap(floats(stats.PageRank()), limit),
+			"betweenness":         limitFloatMap(floats(stats.ActiveBetweenness()), limit),
+			"eigenvector":         limitFloatMap(floats(stats.Eigenvector()), limit),
+			"hubs":                limitFloatMap(floats(stats.Hubs()), limit),
+			"authorities":         limitFloatMap(floats(stats.Authorities()), limit),
+			"critical_path_score": limitFloatMap(floats(stats.CriticalPathScore()), limit),
+			"core_number":         limitIntMap(ints(stats.ActiveCoreNumber()), limit),
+			"slack":               limitFloatMap(floats(stats.Slack()), limit),
+			"articulation_points": limitSlice(ids(stats.ActiveArticulationPoints()), limit),
 		},
 	}, v.dataHash, v.scope, envelopeFull)
 }
@@ -580,8 +725,21 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 		format = "json"
 	}
 
+	issues, stats := v.issues, v.stats
+	if r.Root != "" {
+		// bv exports the root's neighbourhood and analyses that, so every
+		// node's metrics are the subgraph's own, and hashes it.
+		if !v.graphRootInScope(r.Root) || !hasIssue(issues, r.Root) {
+			return nil, errRootNotFound(r.Root)
+		}
+		issues = neighbourhoodSubgraph(issues, r.Root, r.Depth)
+		v = v.withGraphRoot(r.Root, issues)
+		_, stats = s.analyse(issues, s.readinessIndex(), v.candidates)
+		stats.WaitForPhase2()
+	}
+
 	dataHash := v.dataHash
-	result, err := export.ExportGraph(v.issues, v.stats, export.GraphExportConfig{
+	result, err := export.ExportGraph(issues, stats, export.GraphExportConfig{
 		Format:   format,
 		Root:     r.Root,
 		Depth:    r.Depth,

@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 )
@@ -42,16 +40,6 @@ func writableFeedbackFixture(t *testing.T, name string) string {
 		}
 	}
 	return dir
-}
-
-// bvFeedbackRunDay is when bv 0.25.2's verdict expectations were read.
-var bvFeedbackRunDay = time.Date(2026, 10, 1, 17, 0, 0, 0, time.UTC)
-
-func fixFeedbackScoreClock(t *testing.T, at time.Time) {
-	t.Helper()
-	previous := feedbackScoreClock
-	feedbackScoreClock = func() time.Time { return at }
-	t.Cleanup(func() { feedbackScoreClock = previous })
 }
 
 type feedbackRecordShape struct {
@@ -182,28 +170,27 @@ func TestFeedbackShowWithoutFileWritesNothing(t *testing.T) {
 }
 
 // TestFeedbackAcceptAndIgnoreRecordBvsVerdicts: the score is the bead's
-// default-weight impact score, the summary is bv's, and both verdicts reach
+// impact score under the feedback weights on file, the summary is bv's, and both verdicts reach
 // the file through bv's own RecordFeedback — including a closed bead, which
 // bv records at zero.
 //
-// bv scores a verdict at the wall clock, ignoring SOURCE_DATE_EPOCH, so the
-// expectations were read from bv 0.25.2 run on bvFeedbackRunDay and the score
-// clock is fixed there — while openFeedback pins SOURCE_DATE_EPOCH to
-// readinessClock, a month earlier, which must make no difference.
+// bv 0.27 scores a verdict at the pinned clock, with the feedback weights once
+// they apply (0.26 scored at the wall clock, with the defaults), so the
+// expectations were read from bv 0.27.0 at readinessClock, which openFeedback
+// pins.
 func TestFeedbackAcceptAndIgnoreRecordBvsVerdicts(t *testing.T) {
-	fixFeedbackScoreClock(t, bvFeedbackRunDay)
 	workspace := writableFeedbackFixture(t, "feedback")
 	s := openFeedback(t, workspace)
 
 	accepted := call[feedbackRecordShape](t, s, "triage_feedback_record",
 		map[string]string{"id": "fb-5", "action": "accept"})
-	// bv 0.25.2.
-	if want := "Recorded accept feedback for fb-5 (score: 0.376)\n" +
-		"Feedback: 3 accepted (avg score 0.38), 2 ignored (avg score 0.61), 5 total events"; accepted.Message != want {
+	// bv 0.27.0.
+	if want := "Recorded accept feedback for fb-5 (score: 0.529)\n" +
+		"Feedback: 3 accepted (avg score 0.43), 2 ignored (avg score 0.61), 5 total events"; accepted.Message != want {
 		t.Errorf("accept message =\n%s\nwant bv's\n%s", accepted.Message, want)
 	}
 	if accepted.IssueID != "fb-5" || accepted.Action != "accept" || accepted.Score == nil ||
-		fmt.Sprintf("%.3f", *accepted.Score) != "0.376" {
+		fmt.Sprintf("%.3f", *accepted.Score) != "0.529" {
 		t.Errorf("accept result = %+v", accepted)
 	}
 
@@ -211,7 +198,7 @@ func TestFeedbackAcceptAndIgnoreRecordBvsVerdicts(t *testing.T) {
 		map[string]string{"id": "fb-8", "action": "ignore"})
 	// bv 0.25.2: fb-8 is closed, so it has no impact score.
 	if want := "Recorded ignore feedback for fb-8 (score: 0.000)\n" +
-		"Feedback: 3 accepted (avg score 0.38), 3 ignored (avg score 0.41), 6 total events"; ignored.Message != want {
+		"Feedback: 3 accepted (avg score 0.43), 3 ignored (avg score 0.41), 6 total events"; ignored.Message != want {
 		t.Errorf("ignore message =\n%s\nwant bv's\n%s", ignored.Message, want)
 	}
 
@@ -305,8 +292,9 @@ func TestFeedbackResetClearsTheFile(t *testing.T) {
 // only the feedback fingerprint can tell the reload anything changed. The
 // write leaves the session's copy alone — the app's file watch triggers the
 // reload — and that reload must report `changed` and apply the new weights.
-// Two verdicts plus a third crosses MinFeedbackSamples, which reorders
-// triage from the hub first to fb-5 first.
+// Two verdicts plus a third crosses MinFeedbackSamples, which moves the scores
+// — the hub falls from 0.5127 to bv 0.27.0's 0.455, fb-5 rises from 0.3161 to
+// 0.4386.
 func TestFeedbackWriteReachesTriageThroughReload(t *testing.T) {
 	workspace := writableFeedbackFixture(t, "feedback-few")
 	s := openFeedback(t, workspace)
@@ -335,7 +323,9 @@ func TestFeedbackWriteReachesTriageThroughReload(t *testing.T) {
 	if after.Feedback == nil || !after.Feedback.Applied || after.Feedback.TotalEvents != 3 {
 		t.Fatalf("feedback after reload = %+v", after.Feedback)
 	}
-	if after.order()[0] != "fb-5" || slices.Equal(after.order(), before.order()) {
-		t.Errorf("order after reload = %v, want fb-5 first", after.order())
+	if !near(before.Recommendations[0].Score, 0.5127) || !near(after.Recommendations[0].Score, 0.455) ||
+		!near(after.Recommendations[1].Score, 0.4386) {
+		t.Errorf("scores after reload = %v, %v (before %v), want bv's 0.455, 0.4386 (before 0.5127)",
+			after.Recommendations[0].Score, after.Recommendations[1].Score, before.Recommendations[0].Score)
 	}
 }

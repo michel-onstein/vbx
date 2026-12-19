@@ -18,17 +18,18 @@ func modifierMessages() {
     #expect(ModifierRules.rule("orphans-min-score")?.message
         == "--orphans-min-score requires --robot-orphans")
     #expect(ModifierRules.rule("min-confidence")?.message
-        == "--min-confidence requires one of --robot-history or --bead-history")
-    #expect(ModifierRules.rule("history-limit")?.message
-        == "--history-limit requires one of --robot-history, --bead-history or --robot-causality")
+        == "--min-confidence requires one of --robot-history, --bead-history or --robot-commit")
+    #expect(ModifierRules.rule("history-since")?.message
+        == "--history-since requires one of --robot-history, --bead-history, --robot-causality or --robot-commit")
 }
 
 // Regression (vbx-uao): vbx-cli answered --robot-orphans --history-limit 3
-// where bv refuses it.
+// where bv v0.26 refused it; v0.27.0 takes it there, so the refusal is now
+// pinned beside a command that does not walk history.
 @Test(
     "Every history modifier is refused beside a command that does not take it",
     arguments: [
-        ("history-limit", "robot-orphans"), ("history-since", "robot-file-hotspots"),
+        ("history-limit", "robot-plan"), ("history-since", "robot-orphans"), ("history-since", "robot-file-hotspots"),
         ("min-confidence", "robot-priority"), ("orphans-min-score", "robot-file-hotspots"),
         ("file-beads-limit", "robot-file-relations"), ("hotspots-limit", "robot-orphans"),
         ("relations-threshold", "robot-file-beads"), ("relations-limit", "robot-impact"),
@@ -52,9 +53,29 @@ func historyModifierRefused(modifier: String, command: String) {
         ("forecast-agents", "robot-forecast"), ("agents", "robot-capacity"),
         ("severity", "robot-alerts"), ("robot-not-ready-labels", "robot-next"),
         ("robot-by-label", "robot-priority"), ("suggest-confidence", "robot-suggest"),
+        // bv v0.27.0's wider rules (vbx-987b.1.9).
+        ("history-limit", "robot-orphans"), ("history-limit", "robot-impact"),
+        ("history-limit", "robot-triage"), ("severity", "robot-drift"),
+        ("robot-max-results", "robot-alerts"), ("robot-max-results", "robot-priority"),
+        ("robot-min-confidence", "robot-priority"), ("robot-min-confidence", "robot-suggest"),
+        ("min-confidence", "robot-commit"),
     ])
 func modifierAccepted(modifier: String, command: String) {
     #expect(ModifierRules.violation(given: [modifier], isActive: active(command: command)) == nil)
+}
+
+// bv v0.27.0 (vbx-987b.1.5): a hook's approval is meaningful only beside an
+// export, and the rule lists bv's seven commands in bv's order.
+@Test("--trust-hooks and --hook-env are refused alone and accepted beside an export")
+func hookTrustModifiers() {
+    #expect(ModifierRules.rule("trust-hooks")?.message
+        == "--trust-hooks requires one of --export, --export-md, --export-pages, --export-graph, "
+        + "--priority-brief, --agent-brief or --pages")
+    for modifier in ["trust-hooks", "hook-env"] {
+        #expect(ModifierRules.violation(given: [modifier], isActive: active(command: nil)) != nil)
+        #expect(ModifierRules.violation(
+            given: [modifier], isActive: active(command: nil, also: ["export"])) == nil)
+    }
 }
 
 @Test("bv's --bead-history is active as --robot-history with an id")
@@ -235,4 +256,24 @@ func exportRefusesRevision() {
     #expect(ModifierRules.unhonouredViolation(
         given: ["diff-since"], command: nil, exporting: true)
         == "--diff-since is not supported with an export")
+}
+
+@Test("bv v0.27.0's --robot-max-results and --robot-min-confidence are refused where it refuses them")
+func robotResultModifiersRefused() {
+    #expect(ModifierRules.violation(
+        given: ["robot-max-results"], isActive: active(command: "robot-graph"))
+        .map { $0.hasPrefix("--robot-max-results requires one of --robot-triage") } == true)
+    #expect(ModifierRules.violation(
+        given: ["robot-min-confidence"], isActive: active(command: "robot-triage"))
+        == "--robot-min-confidence requires one of --robot-priority, --robot-suggest, --robot-history, --bead-history or --robot-commit")
+}
+
+@Test("pflag 1.1's value errors name what the flag wanted")
+func valueErrorsAreNotStrconvs() throws {
+    #expect(throws: FlagFailure.self) { try FlagSpecs.boolValue("maybe", flag: "--x") }
+    do {
+        _ = try FlagSpecs.boolValue("maybe", flag: "--x")
+    } catch let failure as FlagFailure {
+        #expect(failure.message == "invalid argument \"maybe\" for \"--x\" flag: must be true or false")
+    }
 }

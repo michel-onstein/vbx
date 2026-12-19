@@ -51,22 +51,13 @@ type OpenConfig struct {
 	// discovery — bv's --workspace, which vbx-cli's sets. Path is then not
 	// read. Empty means discover from Path, by bv's precedence (ADR-026).
 	Workspace string `json:"workspace,omitempty"`
-	// FeedbackCommand opens the session the way bv answers --feedback-accept,
-	// --feedback-ignore, --feedback-show and --feedback-reset: before it
-	// discovers a workspace or reads --workspace. Workspace is ignored, Path
-	// is read as a single repository, and feedback.json is the one in the
-	// beads directory bv resolves for Path. A load that fails does not fail
+	// FeedbackCommand opens the session for bv's --feedback-accept,
+	// --feedback-ignore, --feedback-show and --feedback-reset: only the
+	// feedback methods are available, and a load that fails does not fail
 	// the open, because bv's show and reset never load; it fails a verdict
-	// instead, with bv's text (vbx-v1t). See openForFeedback.
+	// instead, with bv's text (vbx-v1t). Since bv 0.27 the flags run after
+	// workspace discovery, so a workspace is the workspace here as anywhere.
 	FeedbackCommand bool `json:"feedback_command,omitempty"`
-	// FeedbackFromPath reads feedback.json the way bv's robot commands do:
-	// from the beads directory bv resolves for Path, standing in for the
-	// working directory — loader.GetBeadsDir("") — whichever graph the session
-	// loaded. Below a workspace root that is the folder's own `.beads`, not
-	// the root's. Off — the app's setting — a workspace's feedback is its
-	// root's, which the app both shows and writes (vbx-15s). Only vbx-cli
-	// sets it. See sessionFeedbackDir.
-	FeedbackFromPath bool `json:"feedback_from_path,omitempty"`
 	// IDPatterns are bv's --id-pattern values: extra bead-id regexes the
 	// history's explicit-id strategy and orphan detector recognise, for ids
 	// bv's built-in patterns miss — a br-minted vbx-8ou has no numeric
@@ -132,17 +123,12 @@ type Session struct {
 	previewMu sync.Mutex
 	previews  map[string]*previewServer
 	// feedbackCommandDir, feedbackCommandDirErr and feedbackLoadErr are set
-	// only for a FeedbackCommand session: the beads directory bv resolved
-	// (or why it could not), and why the issues it scores a verdict against
-	// did not load. See openForFeedback.
+	// only for a FeedbackCommand session whose load failed: the beads
+	// directory bv resolved (or why it could not), and why the issues it
+	// scores a verdict against did not load. See openForFeedback.
 	feedbackCommandDir    string
 	feedbackCommandDirErr error
 	feedbackLoadErr       error
-	// pathFeedbackDir is, for a FeedbackFromPath session, the beads
-	// directory bv resolves for Path — empty when it cannot be resolved,
-	// where bv scores without feedback. Resolved once, at open, because the
-	// resolution may run git.
-	pathFeedbackDir string
 
 	loadedAt time.Time
 
@@ -187,12 +173,6 @@ func Open(cfg OpenConfig) (*Session, error) {
 	if cfg.FeedbackCommand {
 		s.openForFeedback()
 		return s, nil
-	}
-	if cfg.FeedbackFromPath {
-		// bv's loadRobotFeedback swallows a failure to resolve the
-		// directory and scores with the defaults; an empty directory here
-		// reads no feedback.
-		s.pathFeedbackDir, _ = bvFeedbackBeadsDir(cfg.Path)
 	}
 	if err := s.load(); err != nil {
 		return nil, err
@@ -402,6 +382,17 @@ func (s *Session) analyse(
 		// skipping has to be expressed through the config rather than by
 		// choosing the sync entry point. The resulting status entries read
 		// "skipped", which is what the UI renders instead of a fake zero.
+		st := an.AnalyzeWithConfig(phase1OnlyConfig())
+		return an, &st
+	}
+	return an, an.AnalyzeAsync(context.Background())
+}
+
+// analyseGraph analyses a scoped graph the way bv's GraphAnalyzer does: its
+// topology, the source's readiness, the candidates and the unblock scope.
+func (s *Session) analyseGraph(g graphScope) (*analysis.Analyzer, *analysis.GraphStats) {
+	an := g.analyzer(s.readinessIndex())
+	if s.config.SkipPhase2 {
 		st := an.AnalyzeWithConfig(phase1OnlyConfig())
 		return an, &st
 	}
@@ -1024,31 +1015,37 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues := v.issues
-
-	opts := analysis.TriageOptions{
-		WaitForPhase2:  true,
-		UseFastConfig:  true,
-		Readiness:      s.readinessIndex(),
-		CandidateIDs:   v.candidates,
-		SeedDataHash:   v.seedHash(),
-		NotReadyLabels: notReadyLabels(r.NotReadyLabels),
-		Weights:        s.feedbackWeights(),
-		RootIssueID:    r.GraphRoot,
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
 	}
+	plan, err := s.triagePlan(r, v, g)
+	if err != nil {
+		return nil, err
+	}
+	v = plan.view
 
-	historyStatus := "skipped"
-	if hasOpenIssues(issues) {
-		if gated := s.triageHistoryGate(); gated != "" {
+	opts := plan.options(s, r)
+	opts.TopN = r.MaxResults
+	opts.ActionableOnly = !r.IncludeInactive
+
+	// bv reports no status at all when nothing is open to triage, or when the
+	// project is not a repository the history could be read from.
+	historyStatus := ""
+	if hasOpenIssues(plan.historyIssues, g.candidates) {
+		if gated, refused := s.triageHistoryGate(); refused {
 			historyStatus = gated
 		} else {
-			report, status := s.triageHistory(issues)
+			report, status := s.triageHistory(plan.historyIssues)
 			opts.History = report
 			historyStatus = status
 		}
 	}
 
-	result := analysis.ComputeTriageWithOptionsAndTime(issues, opts, robotNow())
+	result := analysis.ComputeTriageWithOptionsAndTime(plan.graph, opts, robotNow())
+	if r.MaxResults > 0 && len(result.QuickRef.TopPicks) > r.MaxResults {
+		result.QuickRef.TopPicks = result.QuickRef.TopPicks[:r.MaxResults]
+	}
 	result.Meta.HistoryStatus = historyStatus
 	if !s.claimsProven() {
 		suppressUnprovenTriageClaims(&result)
@@ -1062,12 +1059,105 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	}{result, s.feedbackBlock()}, v.dataHash, v.scope, envelopeFull)
 }
 
+// triageRun is what triage and next share: the graph they rank over and the
+// view whose envelope describes it.
+type triageRun struct {
+	view robotView
+	// graph is bv's GraphIssues: the topology, which a --graph-root leaves
+	// whole and tells the ranking to narrow itself.
+	graph []model.Issue
+	// historyIssues is what the git history is correlated against.
+	historyIssues []model.Issue
+	// velocity is the set closure velocity is measured over.
+	velocity []model.Issue
+	scope    graphScope
+	root     string
+}
+
+// triagePlan is the half of bv's handleRobotTriage and handleRobotNext that
+// precedes the ranking: the graph, the --graph-root validated against the
+// scope and extracted from the topology the scope selected from, and the
+// velocity set narrowed to it.
+func (s *Session) triagePlan(r triageRequest, v robotView, g graphScope) (triageRun, error) {
+	run := triageRun{view: v, graph: g.issues, historyIssues: g.issues, velocity: g.velocityIssues(), scope: g}
+	if r.GraphRoot == "" {
+		return run, nil
+	}
+	root := strings.TrimSpace(r.GraphRoot)
+	if !g.rootInScope(root) {
+		return triageRun{}, errRootNotFound(root)
+	}
+	subgraph, found := descendantSubgraph(g.rootSource, root)
+	if !found {
+		return triageRun{}, errRootNotFound(root)
+	}
+	run.root = root
+	run.graph = g.rootSource
+	run.view = v.withGraphRoot(root, subgraph)
+	run.velocity = velocityWithinSubgraph(run.velocity, subgraph, root)
+	// bv hands the history walk the context's own graph, which under a root
+	// is the subgraph unless a recipe kept its topology.
+	if !g.recipe || len(g.rootSource) == 0 {
+		run.historyIssues = subgraph
+	} else {
+		run.historyIssues = g.rootSource
+	}
+	return run, nil
+}
+
+// options is the part of bv's TriageOptions that triage and next build
+// identically.
+func (run triageRun) options(s *Session, r triageRequest) analysis.TriageOptions {
+	return analysis.TriageOptions{
+		WaitForPhase2:  true,
+		UseFastConfig:  true,
+		Readiness:      s.readinessIndex(),
+		CandidateIDs:   run.scope.candidates,
+		UnblockIDs:     run.scope.unblock,
+		VelocityIssues: run.velocity,
+		SeedDataHash:   run.seedHash(),
+		NotReadyLabels: notReadyLabels(r.NotReadyLabels),
+		Weights:        s.feedbackWeights(),
+		RootIssueID:    run.root,
+	}
+}
+
+// seedHash is the data hash the analysis may reuse: only an unscoped graph
+// is described by it.
+func (run triageRun) seedHash() string {
+	if run.root != "" || run.view.scoped() || len(run.graph) != len(run.view.issues) {
+		return ""
+	}
+	return run.view.dataHash
+}
+
+// velocityWithinSubgraph is bv's filterVelocityIssuesToSubgraph: under a root
+// the velocity is the root's descendants', in the velocity set's own order.
+func velocityWithinSubgraph(velocity, subgraph []model.Issue, root string) []model.Issue {
+	if len(velocity) == 0 || root == "" {
+		return velocity
+	}
+	keep := make(map[string]bool, len(subgraph))
+	for _, issue := range subgraph {
+		keep[issue.ID] = true
+	}
+	if sub, ok := descendantSubgraph(velocity, root); ok {
+		for _, issue := range sub {
+			keep[issue.ID] = true
+		}
+	}
+	return pickVisited(velocity, keep)
+}
+
 // hasOpenIssues reports whether there is anything left to triage.
 //
 // bv skips the history walk entirely when nothing is open, and so does this:
 // paying for a commit walk to rank an empty queue is pure cost.
-func hasOpenIssues(issues []model.Issue) bool {
+func hasOpenIssues(issues []model.Issue, candidates map[string]bool) bool {
 	for _, issue := range issues {
+		if candidates != nil && !candidates[issue.ID] {
+			continue
+		}
 		if issue.Status != model.StatusClosed && issue.Status != model.StatusTombstone {
 			return true
 		}
@@ -1076,37 +1166,32 @@ func hasOpenIssues(issues []model.Issue) bool {
 }
 
 // triageHistoryGate decides, before any walk, whether triage may use git
-// history at all, returning the status to report when it may not and "" when
-// it may.
+// history at all, returning the status to report when it may not.
 //
-// Both refusals are bv's (`handleRobotTriage` in v0.26.0), and both leave the
-// history nil — so staleness is *absent* — rather than handing the scorer an
-// empty report. That distinction is the whole point: given a report with no
-// events for a bead, `ComputeStaleness` falls back to `updated_at` and reports
-// a staleness bv never would. That is how an untracked fixture once showed
-// spr-12 as 28 days stale in vbx and nothing at all in bv (vbx-8u3).
+// Both refusals are bv's (`loadTriageHistoryForContext` in v0.27.0), and both
+// leave the history nil. Staleness is then computed from each bead's
+// updated_at, as bv 0.27's triage does for every bead the history has no
+// event for (bv-apal.41); bv 0.26 reported no staleness at all, and a vbx that
+// still gated on a checkout of its own would disagree about the count.
 //
 //   - SOURCE_DATE_EPOCH pinned: "skipped". A git walk raced against a
 //     wall-clock deadline cannot produce stable bytes, which is the only
 //     reason to pin the clock.
-//   - The workspace directory — the one holding `.beads` — is not itself a
-//     git checkout with a JSONL beads file: "error". bv checks for `.git`
-//     right there and never looks further up, so a workspace nested inside
-//     somebody's repository gets no history signal. vbx's object store
-//     *would* find the enclosing repository, and the History view still uses
-//     it; only triage's score has to agree with bv. bv omits the status in
-//     this case; vbx says "error" so an absent signal never reads as a low
-//     one.
-func (s *Session) triageHistoryGate() string {
+//   - The project is in no git repository, or holds no beads file: no status.
+//     bv's context cannot resolve a beads path to correlate against and gives
+//     up silently, so the field is absent rather than "error". A workspace
+//     nested in somebody's repository is not this case: bv 0.27 walks up to
+//     the enclosing repository, as vbx's object store always did.
+func (s *Session) triageHistoryGate() (status string, refused bool) {
 	if _, pinned := sourceDateEpoch(); pinned {
-		return "skipped"
+		return "skipped", true
 	}
 	// An empty directory would make the check read the process's own working
 	// directory instead.
 	if dir := s.projectDir(); dir == "" || correlation.ValidateRepository(dir) != nil {
-		return "error"
+		return "", true
 	}
-	return ""
+	return "", false
 }
 
 // triageHistory fetches the correlation report within a bounded time — bv's
@@ -1169,6 +1254,15 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	an := v.analyzer
+	if v.scoped() {
+		// bv v0.27.0 plans over the graph the scope selected from
+		// (GraphAnalyzer), offering only the scope's candidates.
+		g, err := s.graphScopeFor(sc)
+		if err != nil {
+			return nil, err
+		}
+		an = g.analyzer(s.readinessIndex())
+	}
 	if an == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
@@ -1247,28 +1341,44 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The chain is traced through the scoped set, so a blocker outside a
-	// label's subgraph or a recipe's selection is not in it — bv's
-	// --robot-blocker-chain reads ctx.Issues.
+	// bv v0.27.0 checks the target against the scope's candidates, then traces
+	// the chain over the whole set (ctx.FullIssues), so a blocker outside a
+	// label's subgraph or a recipe's selection is still reached and the
+	// multi-hop chain finds its true roots.
 	v, err := s.scopedView(req)
 	if err != nil {
 		return nil, err
 	}
-	// bv traces it with a bare analyzer over those issues — no readiness
-	// scope, no candidates. A scoped view's analyzer carries both, and under
-	// --label graph that marked a blocker a root where bv does not, so this
-	// one is built the way bv's is.
-	an := analysis.NewAnalyzer(v.issues)
+	candidates := v.scopeCandidates()
+	inScope := false
+	if candidates != nil {
+		inScope = candidates[r.ID]
+	} else {
+		for _, issue := range v.issues {
+			if issue.ID == r.ID {
+				inScope = true
+				break
+			}
+		}
+	}
+	if !inScope {
+		return nil, fmt.Errorf("Issue not found: %s", r.ID)
+	}
+	graphIssues := v.issues
+	if v.scoped() {
+		graphIssues = s.wholeView().issues
+	}
+	an := analysis.NewAnalyzer(graphIssues)
+	an.SetReadinessScope(s.readinessIndex(), candidates)
 	an.SetNow(robotNow())
 	chain := an.GetBlockerChain(r.ID)
 	if chain == nil {
 		// bv's words; it exits 1 rather than printing a null chain.
 		return nil, fmt.Errorf("Issue not found: %s", r.ID)
 	}
-	// bv hashes the issues the chain was traced through, so the hash follows
-	// the scope, and nests the chain under `result`. vbx keeps the chain at
-	// the top level beside the envelope.
-	return s.envelope(chain, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	// bv nests the chain under `result`; vbx keeps it at the top level beside
+	// the envelope, whose data_hash is the unscoped one (bv v0.27.0).
+	return s.envelope(chain, v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) unblocks(req []byte) ([]byte, error) {
@@ -1301,8 +1411,24 @@ func (s *Session) labelHealth(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
+	// bv v0.27.0 hands the label health no graph stats, the source's full
+	// readiness and the scope's candidates — nil when nothing scopes the view.
+	// Scoped, it describes the labels of the whole set, not of the subgraph.
 	return s.envelope(
-		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope, envelopeFull)
+		analysis.ComputeAllLabelHealthWithScope(
+			s.labelAnalysisIssues(v), cfg, robotNow(), nil, s.readinessIndex(), v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
+}
+
+// labelAnalysisIssues is bv v0.27.0's labelAnalysisIssuesForContext: the
+// issues the label commands analyse. Under a scope that is the whole set,
+// which the scope's candidates then narrow (ctx.FullIssues); unscoped it is
+// the view's own.
+func (s *Session) labelAnalysisIssues(v robotView) []model.Issue {
+	if v.scoped() {
+		return s.wholeView().issues
+	}
+	return v.issues
 }
 
 func (s *Session) labelFlow(req []byte) ([]byte, error) {
@@ -1311,7 +1437,9 @@ func (s *Session) labelFlow(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.envelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope, envelopeFull)
+	return s.envelope(
+		analysis.ComputeCrossLabelFlowWithScope(s.labelAnalysisIssues(v), cfg, v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
 }
 
 // labelAttention ranks labels by how much attention they need.
@@ -1327,7 +1455,9 @@ func (s *Session) labelAttention(req []byte) ([]byte, error) {
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
 	return s.envelope(
-		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope, envelopeFull)
+		analysis.ComputeLabelAttentionScoresWithScope(
+			s.labelAnalysisIssues(v), cfg, robotNow(), s.readinessIndex(), v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) eta(req []byte) ([]byte, error) {

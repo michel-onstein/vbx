@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -34,6 +35,8 @@ type forecastRequest struct {
 	// filters on the targets, distinct from the scope's --label.
 	ForecastLabel  string `json:"forecast_label"`
 	ForecastSprint string `json:"forecast_sprint"`
+	// MaxResults is --robot-max-results: the most forecasts `all` returns.
+	MaxResults int `json:"max_results"`
 	scopeRequest
 }
 
@@ -58,10 +61,14 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-
+	// bv v0.27.0 forecasts over the graph the scope selected from
+	// (GraphIssues, GraphAnalyzer), with the scope's candidates reporting.
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
 	now := robotNow()
-	analyzer := analysis.NewAnalyzer(v.issues)
-	analyzer.SetReadinessScope(s.readinessIndex(), v.candidates)
+	analyzer := g.analyzer(s.readinessIndex())
 	analyzer.SetNow(now)
 	stats := analyzer.Analyze()
 
@@ -84,13 +91,14 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		}
 	}
 
-	targets := make([]model.Issue, 0, len(v.issues))
-	for _, issue := range v.issues {
+	targets := make([]model.Issue, 0, len(g.issues))
+	for _, issue := range g.issues {
 		if !analyzer.IsCandidate(issue.ID) {
 			continue
 		}
-		// Exact and case-sensitive, as --capacity-label's is.
-		if label && !hasLabel(issue, r.ForecastLabel) {
+		// Case-insensitive and blind to surrounding space, as
+		// --capacity-label's is, since bv v0.27.0.
+		if label && !hasLabel(issue, strings.TrimSpace(r.ForecastLabel)) {
 			continue
 		}
 		if sprintBeads != nil && !sprintBeads[issue.ID] {
@@ -99,6 +107,7 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		targets = append(targets, issue)
 	}
 
+	etaIssues := g.velocityOrIssues()
 	agents := r.Agents
 	if agents <= 0 {
 		agents = 1
@@ -106,14 +115,28 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 	forecasts := make([]analysis.ETAEstimate, 0)
 	if r.Target == "all" {
 		for _, issue := range targets {
-			if issue.Status == model.StatusClosed {
+			// bv v0.27.0 forecasts only work still to do: not closed, not a
+			// tombstone, not a template or pinned bead.
+			if issue.Status.IsClosed() || issue.Status.IsTombstone() {
 				continue
 			}
-			eta, err := analysis.EstimateETAForIssue(v.issues, &stats, issue.ID, agents, now)
+			if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned {
+				continue
+			}
+			eta, err := analysis.EstimateETAForIssue(etaIssues, &stats, issue.ID, agents, now)
 			if err != nil {
 				continue
 			}
 			forecasts = append(forecasts, eta)
+		}
+		sort.Slice(forecasts, func(i, j int) bool {
+			if !forecasts[i].ETADate.Equal(forecasts[j].ETADate) {
+				return forecasts[i].ETADate.Before(forecasts[j].ETADate)
+			}
+			return forecasts[i].IssueID < forecasts[j].IssueID
+		})
+		if r.MaxResults > 0 && len(forecasts) > r.MaxResults {
+			forecasts = forecasts[:r.MaxResults]
 		}
 	} else {
 		selected := false
@@ -126,7 +149,7 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		if !selected {
 			return nil, fmt.Errorf("Issue not found in selected forecast scope: %s", r.Target)
 		}
-		eta, err := analysis.EstimateETAForIssue(v.issues, &stats, r.Target, agents, now)
+		eta, err := analysis.EstimateETAForIssue(etaIssues, &stats, r.Target, agents, now)
 		if err != nil {
 			return nil, fmt.Errorf("Error: %v", err)
 		}
@@ -151,7 +174,7 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 	if len(filters) > 0 {
 		output["filters"] = filters
 	}
-	return s.envelope(output, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	return s.envelope(output, v.dataHash, v.scope, envelopeFull)
 }
 
 // summariseForecasts is bv's summary: totals and the ETA span, only when

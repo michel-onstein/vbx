@@ -641,7 +641,7 @@ func TestHistoryWalksABeadsDBOnlyWorkspace(t *testing.T) {
 	if got.Window.Commits == 0 || got.LatestCommitSHA == "" {
 		t.Errorf("expected a walked history, got %d commits at %q", got.Window.Commits, got.LatestCommitSHA)
 	}
-	if gate := s.triageHistoryGate(); gate != "" {
+	if gate, refused := s.triageHistoryGate(); refused {
 		t.Errorf("triage history gate = %q, want open", gate)
 	}
 }

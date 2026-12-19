@@ -443,6 +443,19 @@ HISTORY_RUNS = (
     ("robot-impact-network", ["--id", "hist-1", "--network-depth", "3"],
      ["hist-1", "--network-depth", "3"]),
     ("robot-orphans", [], []),
+    # bv v0.27.0 lets --history-limit modify every command that walks history
+    # (its cliModifierFlagRules); v0.26 refused it beside these.
+    ("robot-orphans", ["--history-limit", "3"], ["--history-limit", "3"]),
+    ("robot-file-beads", ["--file", "src/parser.go", "--history-limit", "3"],
+     ["src/parser.go", "--history-limit", "3"]),
+    ("robot-file-hotspots", ["--history-limit", "3"], ["--history-limit", "3"]),
+    ("robot-file-relations", ["--file", "src/parser.go", "--history-limit", "3"],
+     ["src/parser.go", "--history-limit", "3"]),
+    ("robot-impact", ["--files", "src/parser.go", "--history-limit", "3"],
+     ["src/parser.go", "--history-limit", "3"]),
+    ("robot-related", ["--id", "hist-1", "--history-limit", "3"], ["hist-1", "--history-limit", "3"]),
+    ("robot-impact-network", ["--id", "hist-1", "--history-limit", "3"],
+     ["hist-1", "--history-limit", "3"]),
     ("robot-orphans", ["--orphans-min-score", "0"], ["--orphans-min-score", "0"]),
     ("robot-file-beads", ["--file", "src/parser.go"], ["src/parser.go"]),
     ("robot-file-beads", ["--file", "src/parser.go", "--file-beads-limit", "0"],
@@ -525,6 +538,12 @@ HISTORY_REJECTS = tuple(
     for command in ("robot-causality", "robot-related", "robot-impact-network")
     for bead, scope in (("no-such-bead", []), ("hist-1", ["--recipe", "actionable"]))
 )
+# --graph-root naming no bead: bv v0.27.0 refuses it with "Root issue not
+# found: <id>" on stderr and exit 1, for triage and next alike.
+GRAPH_ROOT_REJECTS = tuple(
+    (command, ["--graph-root", "no-such-bead"], ["--graph-root", "no-such-bead"])
+    for command in ("robot-triage", "robot-next")
+)
 # bv's modifier rules (vbx-uao): each modifier vbx-cli accepts, beside a
 # command it does not modify, is refused by both before anything is loaded —
 # bv's "--x requires ..." line and exit 1. One per rule in vbx-cli's
@@ -535,6 +554,8 @@ HISTORY_REJECTS = tuple(
 # spells it differently on each side.
 MODIFIER_REJECTS = tuple(
     (command, args, args) for command, args in (
+        ("robot-triage", ["--trust-hooks", "sha256:0"]),
+        ("robot-triage", ["--hook-env", "PARITY_SECRET_TOKEN"]),
         ("robot-triage", ["--export-format", "json"]),
         ("robot-triage", ["--export-include-graph"]),
         ("robot-triage", ["--export-template", "report.md"]),
@@ -557,7 +578,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-triage", ["--alert-type", "stale_issue"]),
         ("robot-triage", ["--alert-label", "engine"]),
         ("robot-orphans", ["--history-since", "2026-08-06"]),
-        ("robot-orphans", ["--history-limit", "3"]),
+        ("robot-plan", ["--history-limit", "3"]),
         ("robot-plan", ["--robot-not-ready-labels", "needs-design"]),
         ("robot-priority", ["--min-confidence", "0.5"]),
         ("robot-file-hotspots", ["--orphans-min-score", "0"]),
@@ -573,6 +594,8 @@ MODIFIER_REJECTS = tuple(
         ("robot-capacity", ["--forecast-sprint", "spr-sprint-2"]),
         ("robot-capacity", ["--forecast-agents", "2"]),
         ("robot-triage", ["--agents", "2"]),
+        ("robot-graph", ["--robot-max-results", "2"]),
+        ("robot-triage", ["--robot-min-confidence", "0.5"]),
         ("robot-triage", ["--robot-by-label", "engine"]),
         ("robot-triage", ["--robot-by-assignee", "ada"]),
         ("robot-orphans", ["--history-limit", "3", "--history-since", "2026-08-06"]),
@@ -589,14 +612,14 @@ MODIFIER_REJECTS = tuple(
     )
 ) + (
     ("robot-forecast", ["--id", "all", "--capacity-label", "ui"], ["all", "--capacity-label", "ui"]),
-    ("robot-file-beads", ["--file", "src/parser.go", "--history-limit", "5"],
-     ["src/parser.go", "--history-limit", "5"]),
+    ("robot-file-beads", ["--file", "src/parser.go", "--history-since", "2026-08-06"],
+     ["src/parser.go", "--history-since", "2026-08-06"]),
     ("robot-related", ["--id", "hist-1", "--history-since", "2026-08-06"],
      ["hist-1", "--history-since", "2026-08-06"]),
     ("robot-causality", ["--id", "hist-1", "--min-confidence", "0.5"],
      ["hist-1", "--min-confidence", "0.5"]),
-    ("robot-impact", ["--files", "src/parser.go", "--history-limit", "5"],
-     ["src/parser.go", "--history-limit", "5"]),
+    ("robot-impact", ["--files", "src/parser.go", "--history-since", "2026-08-06"],
+     ["src/parser.go", "--history-since", "2026-08-06"]),
 )
 # vbx-cli refuses --as-of and --diff-since beside a command that does not read
 # them (vbx-xthd), where bv honours them everywhere: a deliberate divergence,
@@ -631,7 +654,6 @@ MODIFIER_RUNS = (
     ("robot-graph", ["--graph-format", "DOT"], {}),
     ("robot-graph", ["--graph-depth", "1"], {}),
     ("robot-triage", ["--graph-root", "vbx-3"], TRIAGE_PATHS),
-    ("robot-triage", ["--graph-root", "no-such-bead"], TRIAGE_PATHS),
     ("robot-next", ["--graph-root", "vbx-3"], {}),
     # pflag's `--flag=value` spelling for every flag (vbx-k5ng): a string, a
     # numeric and a boolean one.
@@ -1079,6 +1101,10 @@ COMPARISONS = [
     for command, vbx_args, bv_args in HISTORY_REJECTS
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
+     "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"demo"}}
+    for command, vbx_args, bv_args in GRAPH_ROOT_REJECTS
+] + [
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history"},
      "env": {"BV_NO_CACHE": "1"}}
     for command, vbx_args, bv_args in HISTORY_ID_PATTERN_RUNS
@@ -1220,6 +1246,7 @@ EXPORT_COMPARISONS = [
         ["--export-format", "json"],
         ["--export-format", "csv"],
         ["--export-format", "mermaid"],
+        ["--export-format", "html"],
         ["--export-include-graph=false"],
         ["--export-format", "json", "--export-include-graph=false"],
         ["--export-format", "csv", "--export-include-graph=false"],
@@ -1241,10 +1268,10 @@ EXPORT_COMPARISONS = [
         ["--export-template", "{missing}"],
     )
 ] + [
-    # bv's older flag, which forces Markdown whatever --export-format says.
+    # bv's older flag, which forces Markdown unless --export-format names one.
     {"name": f"export-md {' '.join(args)}".strip(), "args": args, "flag": "--export-md",
      "only": EXPORT_ONLY | EXPORT_DROPPED if args in EXPORT_OVER_DROPPED else EXPORT_ONLY}
-    for args in ([], ["--export-format", "json"])
+    for args in ([], ["--export-format", "json"], ["--export-format", "html"])
 ]
 
 
@@ -1326,6 +1353,7 @@ _HOOK_WITNESS = (
 )
 _HOOK_ENV_BLOCK = ("      env:\n        GREETING: \"hello ${BV_ISSUE_COUNT}\"\n"
                    "        REGRANTED: \"${PARITY_SECRET_TOKEN}\"\n")
+TRUSTED_HOOKS = "{trusted-hooks}"
 HOOK_CONFIGS = {
     # Both phases succeed; the pre hook sees no report, the post hook sees it.
     "pass": ("hooks:\n  pre-export:\n    - name: before\n      command: "
@@ -1354,11 +1382,16 @@ HOOK_COMPARISONS = [
     {"name": f"export hooks:{config} {' '.join(args)}".strip(), "config": config,
      "args": args, "only": {"demo"}}
     for config in HOOK_CONFIGS
-    for args in ([], ["--no-hooks"])
+    # bv v0.27.0 runs a hook only for the digest `--hooks-info` printed:
+    # TRUSTED_HOOKS expands to it (and a --hook-env for the ambient token),
+    # no argument is the refusal, --no-hooks skips them.
+    for args in ([TRUSTED_HOOKS], [], ["--no-hooks"])
 ] + [
     {"name": f"{flag.removeprefix('--')} hooks:pass {' '.join(args)}".strip(), "config": "pass",
      "flag": flag, "args": args, "only": {"demo"}}
-    for flag, args in (("--export", ["--export-format", "json"]), ("--export-md", []))
+    for flag, args in (("--export", [TRUSTED_HOOKS, "--export-format", "json"]),
+                       ("--export-md", [TRUSTED_HOOKS]),
+                       ("--export-md", [TRUSTED_HOOKS, "--export-format", "json"]))
 ]
 
 
@@ -1370,6 +1403,24 @@ def build_hook_workspace(source: Path, destination: Path, config: str) -> Path:
     (destination / ".bv").mkdir()
     (destination / ".bv" / "hooks.yaml").write_text(HOOK_CONFIGS[config])
     return destination
+
+
+def expand_trusted_hooks(args: list[str], bv: str, workspace: Path) -> list[str]:
+    """`args` with TRUSTED_HOOKS replaced by the --trust-hooks and --hook-env
+    arguments for the workspace's hooks: the digest is the reference bv's
+    `--hooks-info`, which names no absolute path, so one digest serves both
+    binaries. A config bv cannot even load has none, and runs without."""
+    if TRUSTED_HOOKS not in args:
+        return args
+    status, stdout, _ = run(bv, ["--hooks-info"], workspace, HOOK_ENV)
+    digest = ""
+    if status == 0:
+        try:
+            digest = json.loads(stdout).get("digest", "")
+        except json.JSONDecodeError:
+            pass
+    grant = ["--trust-hooks", digest, "--hook-env", next(iter(HOOK_ENV))] if digest else []
+    return [part for arg in args for part in (grant if arg == TRUSTED_HOOKS else [arg])]
 
 
 def run_hooked_export(binary: str, flag: str, args: list[str], workspace: Path,
@@ -1488,6 +1539,13 @@ def run_feedback_sequence(binary: str, steps: list, workspace: Path, scratch: Pa
                      for path in sorted(scratch.rglob("feedback.json"))}
 
 
+def _sorted_leaders(match: re.Match) -> str:
+    """One "Top …:" list of a baseline summary, its rows by score, then id."""
+    rows = [line for line in match.group(2).splitlines() if line.strip()]
+    rows.sort(key=lambda line: (-float(line.rsplit(":", 1)[1]), line))
+    return match.group(1) + "".join(f"{row}\n" for row in rows)
+
+
 def run_baseline_save(binary: str, args: list[str], workspace: Path,
                       copy: Path) -> tuple[int, str, str, dict | None]:
     """Runs a --save-baseline in a fresh copy of the whole workspace, with no
@@ -1504,12 +1562,10 @@ def run_baseline_save(binary: str, args: list[str], workspace: Path,
     for root in (str(copy.resolve()), str(copy)):
         out, err = out.replace(root, "<copy>"), err.replace(root, "<copy>")
     out = re.sub(r"(?m)^Baseline created: .*$", "Baseline created: <now>", out)
-    # The summary's PageRank leaders, ties in id order — see ranked_ties.
-    head, marker, leaders = out.partition("\nTop PageRank:\n")
-    if marker:
-        rows = [line for line in leaders.splitlines() if line.strip()]
-        rows.sort(key=lambda line: (-float(line.rsplit(":", 1)[1]), line))
-        out = head + marker + "".join(f"{row}\n" for row in rows)
+    # Each "Top …:" list of the summary — PageRank, and since bv v0.27.0
+    # betweenness, critical path, hubs and authorities — ranks ties in id
+    # order (see ranked_ties), so each list is sorted on its own.
+    out = re.sub(r"(?m)^(Top [^\n]*:\n)((?:  [^\n]*\n?)*)", _sorted_leaders, out)
     path = copy / ".bv" / "baseline.json"
     saved = None
     if path.exists():
@@ -2304,8 +2360,9 @@ def compare_hook(entry: dict, vbx: str, bv: str, workspace: Path,
     with tempfile.TemporaryDirectory(prefix="vbx-parity-hooks-") as scratch:
         hooked = build_hook_workspace(workspace, Path(scratch) / "workspace", entry["config"])
         out_dir = Path(scratch) / "out"
-        vbx_run = run_hooked_export(vbx, flag, entry["args"], hooked, out_dir)
-        bv_run = run_hooked_export(bv, flag, entry["args"], hooked, out_dir)
+        args = expand_trusted_hooks(entry["args"], bv, hooked)
+        vbx_run = run_hooked_export(vbx, flag, args, hooked, out_dir)
+        bv_run = run_hooked_export(bv, flag, args, hooked, out_dir)
     return hook_differences(vbx_run, bv_run), []
 
 

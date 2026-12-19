@@ -100,64 +100,55 @@ func triageOf(t *testing.T, dir string) triageWithStatus {
 	return call[triageWithStatus](t, s, "triage", nil)
 }
 
-// When triage cannot use git history, staleness is absent — not computed from
-// updated_at against an empty report.
+// Without usable git history, staleness is computed from updated_at.
 //
-// vbx-8u3: Fixtures/sprints, uncommitted inside the vbx repository, made vbx
-// report spr-12 as 28 days stale while bv 0.25.2 reported no staleness at all.
-// bv leaves the history nil whenever the workspace directory is not itself a
-// checkout, and under a pinned clock; vbx used to walk up to the enclosing
-// repository, find no events, and let ComputeStaleness fall back to
-// updated_at. Each case below was checked against bv 0.25.2.
-func TestTriageStalenessIsAbsentWithoutUsableHistory(t *testing.T) {
-	t.Run("workspace nested in a repository, beads file untracked", func(t *testing.T) {
-		t.Setenv("SOURCE_DATE_EPOCH", "")
-		b := newRepo(t)
-		b.write("README.md", "outer project\n")
-		b.commit("Outer project", "ada")
-		workspace := filepath.Join(b.dir, "fixtures", "ws")
-		writeUntracked(t, filepath.Join(workspace, ".beads", "issues.jsonl"), staleBeads)
-
-		out := triageOf(t, workspace)
-		if out.ProjectHealth.Staleness != nil {
-			t.Errorf("staleness %+v reported; bv reports none for a workspace "+
-				"that is not itself a checkout", *out.ProjectHealth.Staleness)
-		}
-		if out.Meta.HistoryStatus != "error" {
-			t.Errorf("history status %q, want error", out.Meta.HistoryStatus)
-		}
-	})
-
-	t.Run("workspace nested in a repository, beads file committed", func(t *testing.T) {
-		t.Setenv("SOURCE_DATE_EPOCH", "")
-		b := newRepo(t)
-		b.write("fixtures/ws/.beads/issues.jsonl", staleBeads)
-		b.commit("Add nested beads", "ada")
-
-		out := triageOf(t, filepath.Join(b.dir, "fixtures", "ws"))
-		if out.ProjectHealth.Staleness != nil {
-			t.Errorf("staleness %+v reported; bv never walks a repository "+
-				"above the workspace", *out.ProjectHealth.Staleness)
-		}
-		if out.Meta.HistoryStatus != "error" {
-			t.Errorf("history status %q, want error", out.Meta.HistoryStatus)
-		}
-	})
-
-	t.Run("not a repository at all", func(t *testing.T) {
-		t.Setenv("SOURCE_DATE_EPOCH", "")
-		dir := t.TempDir()
-		writeUntracked(t, filepath.Join(dir, ".beads", "issues.jsonl"), staleBeads)
-
-		out := triageOf(t, dir)
-		if out.ProjectHealth.Staleness != nil {
-			t.Errorf("staleness %+v reported outside any repository",
-				*out.ProjectHealth.Staleness)
-		}
-		if out.Meta.HistoryStatus != "error" {
-			t.Errorf("history status %q, want error", out.Meta.HistoryStatus)
-		}
-	})
+// bv 0.27 (bv-apal.41) always computes it: a bead the history has no event for
+// — or no history at all — is as stale as its updated_at says. bv 0.26 left
+// the staleness absent whenever the history was nil, and vbx followed it
+// (vbx-8u3: Fixtures/sprints, uncommitted inside the vbx repository, showed
+// spr-12 as 28 days stale in vbx and nothing in bv 0.25). The gate stays: it
+// decides only what `history_status` says, and bv 0.27 no longer refuses a
+// workspace nested in a repository — it walks up to the enclosing one — nor
+// reports "error" for a project outside any repository, which carries no
+// status at all. Each case below was checked against bv 0.27.0.
+func TestTriageStalenessFallsBackToUpdatedAtWithoutUsableHistory(t *testing.T) {
+	cases := []struct {
+		name   string
+		status string
+		build  func(t *testing.T) string
+	}{
+		{"workspace nested in a repository, beads file untracked", "ok", func(t *testing.T) string {
+			b := newRepo(t)
+			b.write("README.md", "outer project\n")
+			b.commit("Outer project", "ada")
+			workspace := filepath.Join(b.dir, "fixtures", "ws")
+			writeUntracked(t, filepath.Join(workspace, ".beads", "issues.jsonl"), staleBeads)
+			return workspace
+		}},
+		{"workspace nested in a repository, beads file committed", "ok", func(t *testing.T) string {
+			b := newRepo(t)
+			b.write("fixtures/ws/.beads/issues.jsonl", staleBeads)
+			b.commit("Add nested beads", "ada")
+			return filepath.Join(b.dir, "fixtures", "ws")
+		}},
+		{"not a repository at all", "", func(t *testing.T) string {
+			dir := t.TempDir()
+			writeUntracked(t, filepath.Join(dir, ".beads", "issues.jsonl"), staleBeads)
+			return dir
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("SOURCE_DATE_EPOCH", "")
+			out := triageOf(t, c.build(t))
+			if out.ProjectHealth.Staleness == nil || out.ProjectHealth.Staleness.StaleCount != 2 {
+				t.Errorf("staleness %+v, want both beads stale from updated_at", out.ProjectHealth.Staleness)
+			}
+			if out.Meta.HistoryStatus != c.status {
+				t.Errorf("history status %q, want %q", out.Meta.HistoryStatus, c.status)
+			}
+		})
+	}
 
 	t.Run("clock pinned by SOURCE_DATE_EPOCH", func(t *testing.T) {
 		t.Setenv("SOURCE_DATE_EPOCH", "1788000000")
@@ -166,9 +157,8 @@ func TestTriageStalenessIsAbsentWithoutUsableHistory(t *testing.T) {
 		b.commit("Add beads", "ada")
 
 		out := triageOf(t, b.dir)
-		if out.ProjectHealth.Staleness != nil {
-			t.Errorf("staleness %+v reported under a pinned clock; bv skips "+
-				"the history walk there", *out.ProjectHealth.Staleness)
+		if out.ProjectHealth.Staleness == nil || out.ProjectHealth.Staleness.StaleCount != 2 {
+			t.Errorf("staleness %+v, want both beads stale from updated_at", out.ProjectHealth.Staleness)
 		}
 		if out.Meta.HistoryStatus != "skipped" {
 			t.Errorf("history status %q, want skipped", out.Meta.HistoryStatus)

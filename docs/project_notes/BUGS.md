@@ -4,6 +4,26 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-19 — Alerts, drift and diff analysed a recipe's selection alone, and stamped the wrong times (vbx-987b.1.7)
+
+**Symptom:** against bv v0.27.0, `--robot-alerts` and `--robot-drift` under `--recipe` raised other alerts, `--robot-drift`
+under `--label` or `--recipe` exited with another status, `--robot-diff` read `from_timestamp` as `0001-01-01T00:00:00Z`,
+named no `to_revision`, and moved its metric deltas under a scope. **Cause:** bv 0.27 analyses the topology a recipe
+selected from and lets only the selection be reported (`GraphIssues()` with `CandidateIDs` and `RecipeUnblockIDs`), counts
+status from the analyzer's dependency-aware partition, takes betweenness from the active subgraph, compares a baseline
+only with the scope it was saved under (`baseline_scope_mismatch` in `skipped_checks`), and stamps a diff's from side
+with the revision's committer time; vbx kept the 0.26 reading of each. **Fix:** `graphscope.go` holds the one reading
+(`graphScopeOf`, `measureScope`) that alerts, drift, `baseline_save` and `diff` share; drift answers in bv's envelope
+with `summary.total`, `skipped_checks` and the filters including `--robot-max-results`. **Regression tests:**
+`TestRecipeScopeKeepsTheGraphAndNarrowsTheCandidates`, `TestDriftCountsOnlyTheScopesCandidatesAsActionable`,
+`TestAlertAndDriftFiltersAndMaxResults`, `TestDriftIsBvsCheckDrift`, `TestDiffScopesBothSidesAlike`
+(`Engine/bridge/engine/forecast_diff_drift_test.go`) and `TestAlertLabelsMatchBV`.
+
+**Not followed, on purpose:** bv 0.27 also compares the beads file with a `beads.db` beside it and raises
+`source_inconsistency` alerts (`attachSourceDiffsForContext`). That reads bv's `internal/datasource`, which another
+module cannot import, and vbx reads exactly one source, so the alert is never raised. No parity fixture holds two
+disagreeing sources, so the harness shows no diff; a workspace that has them would.
+
 ## 2026-12-18 — Uncommitted marks stayed empty after "Return to now" (vbx-dma)
 
 **Symptom:** a change during time travel left the gutter without marks after returning to now; a failed travel showed

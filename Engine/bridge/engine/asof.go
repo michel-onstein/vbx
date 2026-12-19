@@ -8,6 +8,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 	"github.com/qjam/vbx/engine/correlation"
 )
@@ -85,7 +86,9 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 	historical := withoutTombstones(records)
 	info := &asOfInfo{ref: ref, commit: hash.String(), issues: historical, unsupported: []string{"as_of"}}
 
-	v := robotView{issues: historical, asOf: info}
+	// bv's as-of context carries the revision's own unscoped hash, which every
+	// envelope then reports, whatever label or recipe cut the beads.
+	v := robotView{issues: historical, asOf: info, dataHash: analysis.ComputeDataHash(historical)}
 	v.scope = provenanceScope{label: sc.Label, recipe: sc.Recipe, asOf: info}
 	if sc.Label == "" && sc.Recipe == "" {
 		return v, nil

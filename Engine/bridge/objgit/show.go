@@ -24,12 +24,20 @@ func (r *repo) show(ctx context.Context, args []string, stdout io.Writer) error 
 	var format, rev, diffFormat string
 	hasFormat, quiet := false, false
 	var pathArgs []string
+	endOfOptions := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--":
 			pathArgs = args[i+1:]
 			i = len(args)
+		case endOfOptions && rev == "":
+			rev = arg
+		case endOfOptions:
+			return unsupported("show with more than one revision")
+		case arg == "--end-of-options":
+			// As in log: the revision that follows is not an option.
+			endOfOptions = true
 		case arg == "-s":
 			quiet = true
 		case arg == "--name-status", arg == "--numstat":

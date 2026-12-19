@@ -74,6 +74,11 @@ func commandShape(args []string) string {
 		if a == "--" {
 			break
 		}
+		if a == "--end-of-options" {
+			// A separator, not a mode: bv v0.27.0 puts it before every
+			// revision, and objgit reads the line the same either way.
+			continue
+		}
 		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--format=") &&
 			!strings.HasPrefix(a, "--since=") && !strings.HasPrefix(a, "--until=") &&
 			!strings.HasPrefix(a, "-n") {
@@ -294,7 +299,7 @@ func compareWithBV(t *testing.T, dir, beadsPath string, issues []model.Issue, fo
 
 		// The artifact route vbx uses must assemble the same report.
 		c := NewCorrelator(dir, beadsPath)
-		art, err := c.ExtractArtifact(CorrelatorOptions{Limit: opts.Limit, Since: opts.Since, BeadID: opts.BeadID})
+		art, err := c.ExtractArtifact(ours, CorrelatorOptions{Limit: opts.Limit, Since: opts.Since, BeadID: opts.BeadID})
 		if err != nil {
 			t.Fatal(err)
 		}

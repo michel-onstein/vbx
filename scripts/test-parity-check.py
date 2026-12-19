@@ -347,7 +347,13 @@ def test_baseline_save(parity) -> None:
             "#!/bin/sh\nmkdir -p .bv\necho '{\"created_at\": \"now\", \"version\": 1}'"
             " > .bv/baseline.json\n"
             f"echo \"Baseline saved to $PWD/.bv/baseline.json\"\necho '{created}'\n"
-            "printf '\\nTop PageRank:\\n  b: 0.5000\\n  a: 0.5000\\n  c: 0.9000\\n'\n")
+            "printf '\\nTop PageRank:\\n  b: 0.5000\\n  a: 0.5000\\n  c: 0.9000\\n'\n"
+            # bv v0.27.0 added more "Top …:" sections, each ranked on its own
+            # and each tie left in Go's map order: a sort that treated the whole
+            # summary as one list would interleave them, and one that expected a
+            # single section crashed on the second (vbx-987b.1.1).
+            "printf '\\nTop Betweenness:\\n  z: 0.1000\\n  y: 0.7000\\n'\n"
+            "printf '\\nTop Hubs:\\n  q: 0.2000\\n  p: 0.2000\\n'\n")
         printer.chmod(0o755)
         status, out, _, written = parity.run_baseline_save(
             str(printer), [], workspace, Path(scratch) / "copy")
@@ -357,7 +363,10 @@ def test_baseline_save(parity) -> None:
           out.startswith("Baseline saved to <copy>/.bv/baseline.json\n"
                          "Baseline created: <now>\n"), out)
     check("the summary's leaders are in value then id order",
-          out.endswith("Top PageRank:\n  c: 0.9000\n  a: 0.5000\n  b: 0.5000\n"), out)
+          "Top PageRank:\n  c: 0.9000\n  a: 0.5000\n  b: 0.5000\n" in out, out)
+    check("each \"Top …:\" list is sorted on its own, in bv v0.27.0's new sections too",
+          out.endswith("Top Betweenness:\n  y: 0.7000\n  z: 0.1000\n"
+                       "\nTop Hubs:\n  p: 0.2000\n  q: 0.2000\n"), out)
 
 
 def test_bv_zero_times_are_dropped_only_when_zero(parity) -> None:
@@ -1224,7 +1233,7 @@ def test_modifier_rules(parity) -> None:
     print("\nvbx-cli's modifier rules are bv's, and each is compared refused (vbx-uao)")
     rules = cli_modifier_rules()
     check("the CLI's rule table was read", len(rules) > 30
-          and ("history-limit", ["robot-history", "bead-history", "robot-causality"]) in rules,
+          and ("history-since", ["robot-history", "bead-history", "robot-causality", "robot-commit"]) in rules,
           str(rules))
 
     bv = bv_modifier_rules()
@@ -1262,7 +1271,7 @@ def test_modifier_rules(parity) -> None:
           all(f"{command} {' '.join(bv_args)}".strip() in names
               for command, _, bv_args in parity.MODIFIER_REJECTS))
     check("the refusal the bead reported is one of them",
-          "robot-orphans --history-limit 3" in names)
+          "robot-plan --history-limit 3" in names)
     accepted = {entry.get("name") or "" for entry in parity.COMPARISONS
                 if not entry.get("rejects")}
     wanted = {"robot-causality hist-3 --history-limit 5", "robot-history --history-limit 5",

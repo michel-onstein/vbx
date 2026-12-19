@@ -30,8 +30,8 @@ end over bv's own Go analysis engine.
 | Swift | 6.3.3 (Xcode 26.6), package builds in language mode 5 |
 | Go | 1.26.6 and 1.27.1 (`darwin/arm64`) — 1.27 needs `-ldflags=-macos=`, which `build-engine.sh` passes only to a linker that offers it |
 | Minimum macOS | 14.0 |
-| Upstream `bv` | `github.com/Dicklesworthstone/beads_viewer v0.26.0` — its `go 1.26.0` directive is why the engine needs Go 1.26+ |
-| `bv` binary for parity | Must report the same version (`bv --version` → `bv v0.26.0`); `parity-check.py` fails on a mismatch unless `--allow-bv-mismatch`. Homebrew's lags (0.20.0 on 2026-10-01): `brew upgrade bv`, or the release binary for the go.mod tag first on PATH / `--bv <path>` |
+| Upstream `bv` | `github.com/Dicklesworthstone/beads_viewer v0.27.0` — its `go 1.26.0` directive is why the engine needs Go 1.26+ |
+| `bv` binary for parity | Must report the same version (`bv --version` → `bv v0.27.0`); `parity-check.py` fails on a mismatch unless `--allow-bv-mismatch`. Homebrew's lags (0.20.0 on 2026-10-01): `brew upgrade bv`, or the release binary for the go.mod tag first on PATH / `--bv <path>` |
 
 Biome is referenced by the global conventions but is **not configured in this
 repo** — there is no `package.json`, and Biome does not format Markdown. Go is
@@ -331,11 +331,14 @@ view snapshots for inspection.
 - **`VBX_DEVELOPER_ID_APP=-` signs ad-hoc**, which makes the whole packaging
   path runnable with no certificates. It produces nothing distributable and
   says so; notarizing it is refused rather than attempted.
-- **`.beads` discovery does not walk upwards; workspace discovery does.**
-  bv's `GetBeadsDir` checks `<path>/.beads` and then the root of the checkout
-  (the main repository's, for a linked one), and nothing else. A plain folder
-  *below* a project root is therefore not openable. A `.bv/workspace.yaml` is
-  found in any parent, but only when no `.beads` is reachable: bv's
+- **`.beads` discovery climbs, but only so far; workspace discovery climbs
+  further.** Since bv v0.27.0, `GetBeadsDir` checks `<path>/.beads`, the root
+  of the checkout (the main repository's, for a linked one), and then the
+  nearest ancestor's `.beads` — stopping at a git checkout, a temp-directory
+  root and `GIT_CEILING_DIRECTORIES`. So a plain folder *below* a project root
+  is openable, and a folder inside a repository with no `.beads` of its own is
+  not. A `.bv/workspace.yaml` is found in any parent, but only when no `.beads`
+  is reachable, and not at all while `BEADS_DB` or `BEADS_DIR` is set: bv's
   precedence, which the engine follows for the app too (ADR-026). This is why
   the Open panel's guard asks `vbx_probe` rather than testing for `.beads`
   itself. The set of openable paths is wider in one direction (a workspace

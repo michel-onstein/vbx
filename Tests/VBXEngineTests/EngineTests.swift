@@ -153,11 +153,11 @@ func workspaceDiscoveryCrossesTheBridge() async throws {
     await engine.close()
 }
 
-@Test("vbx-cli's feedback flags reach the engine ahead of discovery, as bv answers them")
-func feedbackCommandSkipsDiscovery() async throws {
-    // vbx-v1t: at a workspace root with no .beads, bv's --feedback-accept
-    // reads the root as one repository and fails, where every robot command
-    // answers over the workspace.
+@Test("vbx-cli's feedback flags run after discovery, as bv 0.27 answers them")
+func feedbackCommandFollowsDiscovery() async throws {
+    // vbx-v1t: bv 0.27 discovers the workspace before it answers
+    // --feedback-accept, so a verdict on a member's bead is found and its
+    // feedback.json is the one beside the configuration.
     let root = try copiedWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
     let config = root.appendingPathComponent(".bv/workspace.yaml").path
@@ -165,24 +165,16 @@ func feedbackCommandSkipsDiscovery() async throws {
     let engine = BeadsEngine()
     let opened = try await engine.open(
         path: root.path, skipPhase2: true, workspace: config, feedbackCommand: true)
-    #expect(opened.source.isEmpty)
-    #expect(opened.loadStderr.isEmpty)
-    var failure: String?
-    do {
-        _ = try await engine.recordTriageFeedback(id: "api-1", verdict: .accept)
-    } catch EngineError.callFailed(_, let message) {
-        failure = message
-    }
-    #expect(failure?.hasPrefix("Error loading issues: failed to read beads directory") == true)
+    #expect(opened.source == config)
+    let shown = try await engine.triageFeedback()
+    #expect(shown.path.hasSuffix("/.bv/feedback.json"), "\(shown.path)")
     #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".beads").path))
     await engine.close()
 }
 
-@Test("vbx-cli reads feedback from the working directory's .beads; the app from the root's")
-func feedbackFromPathCrossesTheBridge() async throws {
-    // vbx-15s: below a workspace root, bv's robot commands read the folder's
-    // own .beads/feedback.json, whichever graph they answer over. The app
-    // keeps the root's, which it both shows and writes.
+@Test("A workspace's feedback.json is the one beside its configuration, ")
+func workspaceFeedbackIsBesideTheConfiguration() async throws {
+    // vbx-15s, redrawn by bv 0.27: a workspace's feedback lives in `.bv`.
     let root = try copiedWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
     let notes = root.appendingPathComponent("notes")
@@ -190,16 +182,9 @@ func feedbackFromPathCrossesTheBridge() async throws {
     let config = root.appendingPathComponent(".bv/workspace.yaml").path
 
     let engine = BeadsEngine()
-    for workspace in [nil, config] {
-        _ = try await engine.open(
-            path: notes.path, skipPhase2: true, workspace: workspace, feedbackFromPath: true)
-        let cli = try await engine.triageFeedback().path
-        #expect(cli.hasSuffix("/notes/.beads/feedback.json"), "--workspace \(workspace ?? "none"): \(cli)")
-
-        _ = try await engine.open(path: notes.path, skipPhase2: true, workspace: workspace)
-        let app = try await engine.triageFeedback().path
-        #expect(app.hasSuffix("/.beads/feedback.json") && !app.contains("/notes/"), "\(app)")
-    }
+    _ = try await engine.open(path: notes.path, skipPhase2: true, workspace: config)
+    let path = try await engine.triageFeedback().path
+    #expect(path.hasSuffix("/.bv/feedback.json"), Comment(rawValue: path))
     await engine.close()
 }
 
@@ -284,9 +269,9 @@ func liveTrackerActionsCrossTheBridge() async throws {
 }
 
 /// Exports the demo, from a copy holding a `.bv/hooks.yaml` whose pre-export
-/// hook leaves a marker; returns the reply's hook output and whether the
-/// marker was left.
-private func exportWithHook(exportHooks: Bool?) async throws -> (output: String?, ran: Bool) {
+/// hook leaves a marker; returns the engine's refusal, if any, and whether the
+/// marker was left. No digest is supplied, so bv v0.27.0 refuses to run a hook.
+private func exportWithHook(exportHooks: Bool?) async throws -> (refusal: String?, ran: Bool) {
     let dir = FileManager.default.temporaryDirectory
         .appendingPathComponent("vbx-hooks-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -310,11 +295,14 @@ private func exportWithHook(exportHooks: Bool?) async throws -> (output: String?
     }
     defer { Task { await engine.close() } }
     let report = dir.appendingPathComponent("report.md").path
-    let data = try await engine.rawJSON(
-        "export_report", request: ["path": report, "hooks_dir": dir.path])
-    let reply = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-    return (reply["hook_output"] as? String,
-            FileManager.default.fileExists(atPath: report + ".ran"))
+    var refusal: String?
+    do {
+        _ = try await engine.rawJSON(
+            "export_report", request: ["path": report, "hooks_dir": dir.path])
+    } catch EngineError.callFailed(_, let message) {
+        refusal = message
+    }
+    return (refusal, FileManager.default.fileExists(atPath: report + ".ran"))
 }
 
 @Test("The app's default open never runs an export hook; the CLI's does")
@@ -322,14 +310,14 @@ func exportHooksCrossTheBridge() async throws {
     // A hook is a repository-configured subprocess the App Sandbox forbids,
     // so the app's default must not even read the hook file.
     let app = try await exportWithHook(exportHooks: nil)
-    #expect(app.output == nil)
+    #expect(app.refusal == nil)
     #expect(!app.ran)
 
-    // vbx-cli's setting reaches the engine, which runs bv's hooks around the
-    // write and returns bv's summary for the CLI to print.
+    // vbx-cli's setting reaches the engine, which reads the hooks and, with no
+    // reviewed digest, refuses in bv's words before anything runs.
     let cli = try await exportWithHook(exportHooks: true)
-    #expect(cli.ran)
-    #expect(cli.output?.contains("Hook execution: 1 succeeded, 0 failed") == true)
+    #expect(cli.refusal?.contains("project hooks are not trusted") == true)
+    #expect(!cli.ran)
 }
 
 @Test("Phase 2 metrics arrive and rank the deepest blocker highest")
@@ -420,12 +408,12 @@ func labelScopedTriageAndPlan() async throws {
     let engine = BeadsEngine()
     _ = try await engine.open(path: fixturePath)
 
-    // bv 0.25.2 over the demo: --robot-plan --label engine plans vbx-3 alone,
-    // and --robot-triage --label engine recommends vbx-3, vbx-16, vbx-10.
+    // bv over the demo: --robot-plan --label engine plans vbx-3 alone,
+    // and bv 0.27.0's --robot-triage --label engine recommends vbx-3 alone.
     let plan = try await engine.executionPlan(label: "engine")
     #expect(plan.tracks.flatMap { $0.items.map(\.id) } == ["vbx-3"])
     let triage = try await engine.triage(label: "engine")
-    #expect(triage.recommendations.map(\.id) == ["vbx-3", "vbx-16", "vbx-10"])
+    #expect(triage.recommendations.map(\.id) == ["vbx-3"])
 
     // An unknown label is the empty selection, not the whole project.
     #expect(try await engine.executionPlan(label: "no-such-label").tracks.isEmpty)

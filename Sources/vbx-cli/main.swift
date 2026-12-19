@@ -180,10 +180,10 @@ let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
         "robot-triage", method: "triage", summary: "Ranked recommendations",
-        waitsForPhase2: true, scope: .scoped, request: triageRequest),
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-next", method: "next", summary: "The single claim-safe next bead",
-        waitsForPhase2: true, scope: .scoped, request: triageRequest),
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-plan", method: "plan", summary: "Parallel execution tracks",
         scope: .scoped),
@@ -219,14 +219,22 @@ let robotCommands: [RobotCommand] = [
         "robot-alerts", method: "alerts", summary: "Drift and health alerts",
         scope: .scoped,
         request: { options in
-            let request = options.fields(["severity", "alert-type", "alert-label"])
+            let request = options.fields(
+                ["severity", "alert-type", "alert-label", "robot-max-results"])
             return request.isEmpty ? nil : request
         }),
-    // bv's --check-drift --robot-drift: no envelope, and the process exits
-    // with the verdict's code — 1 critical, 2 warning — as bv's does.
+    // bv's --check-drift --robot-drift: the robot envelope, and the process
+    // exits with the verdict's code — 1 critical, 2 warning — as bv's does.
+    // The alert filters and --robot-max-results act on the alerts, and the
+    // verdict follows what is left.
     RobotCommand(
         "robot-drift", method: "drift", summary: "Drift against the saved baseline",
-        scope: .scoped, bvErrorText: true, exitsWithPayloadCode: true),
+        scope: .scoped, bvErrorText: true, exitsWithPayloadCode: true,
+        request: { options in
+            let request = options.fields(
+                ["severity", "alert-type", "alert-label", "robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand("robot-baseline", method: "baseline_info", summary: "The saved baseline"),
     // bv's --save-baseline DESCRIPTION: writes .bv/baseline.json and prints
     // bv's prose. bv saves the scoped issues; vbx saves the whole workspace,
@@ -301,7 +309,7 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped, bvErrorText: true,
         request: { options in
             var request = options.fields([
-                "related-min-relevance", "related-max-results", "related-include-closed",
+                "related-min-relevance", "related-max-results", "related-include-closed", "history-limit",
             ])
             request["id"] = try options.require("id", for: "robot-related")
             return request
@@ -310,40 +318,40 @@ let robotCommands: [RobotCommand] = [
         "robot-impact-network", method: "impact_network", summary: "Bead impact network",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            options.fields(["id", "network-depth"])
+            options.fields(["id", "network-depth", "history-limit"])
         }),
     RobotCommand(
         "robot-orphans", method: "orphans", summary: "Commits no bead accounts for",
         scope: .scoped,
         request: { options in
-            options.fields(["orphans-min-score"])
+            options.fields(["orphans-min-score", "history-limit"])
         }),
     RobotCommand(
         "robot-file-beads", method: "file_beads", summary: "Beads that touched a file",
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-beads", allowEmpty: true)
-            return options.fields(["file", "file-beads-limit"])
+            return options.fields(["file", "file-beads-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-file-hotspots", method: "file_hotspots", summary: "Most-touched files",
         scope: .scoped,
         request: { options in
-            options.fields(["hotspots-limit"])
+            options.fields(["hotspots-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-file-relations", method: "file_relations", summary: "Co-change partners",
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-relations", allowEmpty: true)
-            return options.fields(["file", "relations-threshold", "relations-limit"])
+            return options.fields(["file", "relations-threshold", "relations-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-impact", method: "file_impact", summary: "Risk of changing files",
         scope: .scoped,
         request: { options in
             _ = try options.require("files", for: "robot-impact")
-            return options.fields(["files"])
+            return options.fields(["files", "history-limit"])
         }),
     // bv loads and scopes issues first, then reports the feedback file alone.
     RobotCommand(
@@ -445,12 +453,15 @@ func parseSearchMinScore(_ raw: String) throws -> Double? {
 
 /// The engine request for an export. Only the modifiers that were given are
 /// sent, so a recipe's `export:` defaults apply to the rest — bv's
-/// `ReportOverrides`. `--export-md` forces Markdown whatever `--export-format`
-/// says, as it does in bv.
+/// `ReportOverrides`. `--export-md` forces Markdown unless `--export-format`
+/// names a format, as in bv v0.27.0.
 func exportRequest(_ options: Options, path: String) -> [String: Any] {
-    var request = options.fields(["export-format", "export-include-graph", "export-template"])
+    var request = options.fields([
+        "export-format", "export-include-graph", "export-template", "trust-hooks", "hook-env",
+    ])
     request["path"] = path
-    if options.exportMarkdownPath != nil { request["format"] = "markdown" }
+    // bv's older flag forces Markdown only when no format was named.
+    if options.exportMarkdownPath != nil, request["format"] == nil { request["format"] = "markdown" }
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
     return request
@@ -459,38 +470,55 @@ func exportRequest(_ options: Options, path: String) -> [String: Any] {
 /// Runs `--export` / `--export-md`: renders the report, writes it, and prints
 /// bv's two progress lines. Failures print the engine's message bare on
 /// stderr, which is bv's own text for the same failure.
+///
+/// bv's order is kept: the pre-export hooks (and their trust check) run
+/// before the "Exporting" line, the post-export hooks after it, and a hook
+/// failure is a stderr line and exit 1 with no "Done!".
 func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
     struct Reply: Decodable {
         let issueCount: Int
         let labelMatches: Int?
-        let hookOutput: String?
-        let hookFailed: Bool?
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        let path: String?
         private enum CodingKeys: String, CodingKey {
             case issueCount = "issue_count"
             case labelMatches = "label_matches"
-            case hookOutput = "hook_output"
-            case hookFailed = "hook_failed"
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+            case path
         }
     }
     do {
         let data = try await engine.rawJSON(
             "export_report", request: exportRequest(options, path: path))
         let reply = try JSONDecoder().decode(Reply.self, from: data)
+        // Through print, as emit is: a direct write would bypass print's
+        // buffer and land out of order on a pipe.
+        if let output = reply.hookPreOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        // A pre-export hook that failed wrote nothing: bv stops before its
+        // "Exporting" line.
+        if let error = reply.hookError, (reply.path ?? "").isEmpty {
+            complain(error)
+            return 1
+        }
         if reply.labelMatches == 0, let label = options.label {
             // bv's warning, word for word: an unknown label exports an empty
             // report rather than failing.
             complain("Warning: No issues found with label \"\(label)\"")
         }
         emit("Exporting \(reply.issueCount) issues to \(path)...")
-        // bv's hook lines, the summary and any failure, already formatted by
-        // bv's own code in the engine. All of it is stdout, as in bv, and a
-        // failed hook is bv's exit 1 with no "Done!".
-        // Through print, as emit is: a direct write would bypass print's
-        // buffer and land before the "Exporting" line on a pipe.
-        if let output = reply.hookOutput, !output.isEmpty {
+        if let output = reply.hookPostOutput, !output.isEmpty {
             print(output, terminator: "")
         }
-        if reply.hookFailed == true { return 1 }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
         emit("Done!")
         return 0
     } catch EngineError.callFailed(_, let message) {
@@ -690,7 +718,9 @@ func parseArguments() throws -> Options {
                 case .optionalBool:
                     options.values[name] = inline == nil ? .bool(true) : try spec.parse(inline!)
                 case .repeated:
-                    options.values[name] = .list(options.idPatterns + [try value(arg)])
+                    var collected: [String] = []
+                    if case .list(let earlier)? = options.values[name] { collected = earlier }
+                    options.values[name] = .list(collected + [try value(arg)])
                 default: options.values[name] = try spec.parse(try value(arg))
                 }
             } catch let failure as FlagFailure {
@@ -1144,7 +1174,7 @@ func run() async -> Int32 {
         // graph is loaded (vbx-15s); the app reads a workspace's root.
         info = try await engine.open(
             path: options.path, liveTrackerActions: true, workspace: options.workspace,
-            feedbackCommand: command.answersBeforeDiscovery, feedbackFromPath: true,
+            feedbackCommand: command.answersBeforeDiscovery,
             idPatterns: options.idPatterns)
     } catch {
         if let message = idPatternError(error) {

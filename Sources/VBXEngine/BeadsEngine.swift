@@ -44,7 +44,7 @@ public struct Readiness: Sendable, Equatable {
 /// concurrency tests in `Engine/bridge/engine` run every long call beside the
 /// reads under `-race`.
 ///
-/// Only the handle's lifecycle is exclusive. ``open(path:skipPhase2:liveTrackerActions:exportHooks:workspace:feedbackCommand:feedbackFromPath:idPatterns:idPatternsFromPrefix:)``
+/// Only the handle's lifecycle is exclusive. ``open(path:skipPhase2:liveTrackerActions:exportHooks:workspace:feedbackCommand:idPatterns:idPatternsFromPrefix:)``
 /// admits no other call until the new handle is in place, and ``close()``
 /// detaches the handle at once but releases it in Go only when the last call
 /// still running on it has returned, so no call ever finds its session torn
@@ -107,13 +107,6 @@ public actor BeadsEngine {
     /// that fails does not fail the open — bv's show and reset never load —
     /// but fails a recorded verdict, with bv's text. Only `vbx-cli` passes it.
     ///
-    /// `feedbackFromPath` reads `feedback.json` where bv's robot commands do:
-    /// in the beads directory bv resolves for `path` as the working directory,
-    /// whichever graph was loaded — so from a folder below a workspace root,
-    /// the folder's own `.beads`, not the root's. Only `vbx-cli` passes it.
-    /// The app leaves it off: it opens a workspace by its configuration, and
-    /// shows and records feedback in the root's `.beads` (vbx-15s, ADR-026).
-    ///
     /// `idPatterns` are bv's `--id-pattern` values: extra bead-id regexes the
     /// history's explicit-id strategy and orphan detector recognise. One that
     /// does not compile fails the open with bv's text, `Invalid --id-pattern
@@ -128,8 +121,7 @@ public actor BeadsEngine {
     public func open(
         path: String, skipPhase2: Bool = false, liveTrackerActions: Bool = false,
         exportHooks: Bool = false, workspace: String? = nil, feedbackCommand: Bool = false,
-        feedbackFromPath: Bool = false, idPatterns: [String] = [],
-        idPatternsFromPrefix: Bool = false
+        idPatterns: [String] = [], idPatternsFromPrefix: Bool = false
     ) async throws -> WorkspaceInfo {
         await waitForOpen()
         opening = true
@@ -144,7 +136,6 @@ public actor BeadsEngine {
             ] as [String: Any]
         if let workspace { config["workspace"] = workspace }
         if feedbackCommand { config["feedback_command"] = true }
-        if feedbackFromPath { config["feedback_from_path"] = true }
         if !idPatterns.isEmpty { config["id_patterns"] = idPatterns }
         if idPatternsFromPrefix { config["id_patterns_from_prefix"] = true }
         let configData = try JSONSerialization.data(withJSONObject: config)
