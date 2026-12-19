@@ -45,9 +45,7 @@ struct PlanSummaryBar: View {
 
             if !plan.highestImpact.isEmpty {
                 Divider().frame(height: 14)
-                Button {
-                    store.select(id: plan.highestImpact)
-                } label: {
+                BeadLink(id: plan.highestImpact) {
                     Label(
                         "Highest impact: \(plan.highestImpact)"
                             + (plan.unblocksCount > 0 ? " (unblocks \(plan.unblocksCount))" : ""),

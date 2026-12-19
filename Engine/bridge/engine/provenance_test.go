@@ -269,3 +269,24 @@ func TestEnvelopeModesOnTheEnvelopesOwnKeys(t *testing.T) {
 		t.Errorf("override mode: %v", got)
 	}
 }
+
+// bv's --robot-graph leads with generated_at and data_hash in every format;
+// vbx emitted neither generated_at (vbx-cofd).
+func TestGraphExportLeadsWithGeneratedAtInEveryFormat(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openDemo(t)
+	for _, format := range []string{"json", "dot", "mermaid"} {
+		out, err := s.Call("graph_export", []byte(`{"format":"`+format+`"}`))
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		want := `{"generated_at":"` + readinessClock.Format(time.RFC3339) + `","data_hash":"`
+		if !strings.HasPrefix(string(out), want) {
+			head := string(out)
+			if len(head) > 120 {
+				head = head[:120]
+			}
+			t.Errorf("%s: payload starts %s, want %s", format, head, want)
+		}
+	}
+}

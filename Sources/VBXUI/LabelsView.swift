@@ -84,8 +84,7 @@ struct AttentionBanner: View {
             HStack(spacing: 6) {
                 ForEach(labels.prefix(8), id: \.self) { label in
                     Button {
-                        store.query.labels = [label]
-                        store.surface = .list
+                        store.showLabelInList(label)
                     } label: {
                         Text(label)
                             .font(.caption)

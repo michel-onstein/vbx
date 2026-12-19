@@ -186,10 +186,13 @@ struct AlertActionTests {
     /// Renders one row at a fixed width and returns it with its natural height.
     private func renderRow(_ alert: HealthAlert, name: String) throws -> (RenderResult, CGFloat) {
         let width: CGFloat = 640
-        let height = NSHostingView(rootView: AlertRow(alert: alert).frame(width: width))
-            .fittingSize.height
+        let store = ProjectStore()
+        let height = NSHostingView(
+            rootView: AlertRow(alert: alert).environmentObject(store).frame(width: width)
+        ).fittingSize.height
         let result = try Snapshot.render(
-            AlertRow(alert: alert).frame(maxHeight: .infinity, alignment: .top),
+            AlertRow(alert: alert).environmentObject(store)
+                .frame(maxHeight: .infinity, alignment: .top),
             name: name,
             size: CGSize(width: width, height: 200))
         return (result, height)

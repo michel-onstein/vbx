@@ -806,6 +806,17 @@ public final class ProjectStore: ObservableObject {
         surface = .list
     }
 
+    /// Follow a link to a bead: select it and show it in the list.
+    ///
+    /// The one navigation rule for every bead link in the app. A bead that is
+    /// not in the workspace selects nothing and leaves the surface alone.
+    @discardableResult
+    public func openBead(_ id: String) -> Bool {
+        guard select(id: id) else { return false }
+        surface = .list
+        return true
+    }
+
     @discardableResult
     public func select(id: String) -> Bool {
         guard issuesByIDStore[id] != nil else { return false }

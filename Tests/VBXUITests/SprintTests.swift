@@ -116,11 +116,14 @@ struct SprintTests {
 
         let size = CGSize(width: 700, height: 220)
         let flagged = try Snapshot.render(
-            SprintAtRiskSection(items: items), name: "sprint-at-risk", size: size)
+            SprintAtRiskSection(items: items).environmentObject(store),
+            name: "sprint-at-risk", size: size)
         let none = try Snapshot.render(
-            SprintAtRiskSection(items: []), name: "sprint-at-risk-none", size: size)
+            SprintAtRiskSection(items: []).environmentObject(store),
+            name: "sprint-at-risk-none", size: size)
         let unknown = try Snapshot.render(
-            SprintAtRiskSection(items: nil), name: "sprint-at-risk-unknown", size: size)
+            SprintAtRiskSection(items: nil).environmentObject(store),
+            name: "sprint-at-risk-unknown", size: size)
 
         // A row per bead, with its signals, is more ink than the one-line
         // "none" — and unknown draws nothing, rather than a reassuring "none".

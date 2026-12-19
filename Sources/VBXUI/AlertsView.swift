@@ -180,10 +180,7 @@ struct AlertsView: View {
                         .foregroundStyle(tint(group.severity))
 
                         ForEach(group.alerts) { alert in
-                            AlertRow(alert: alert) { id in
-                                store.select(id: id)
-                                store.surface = .list
-                            }
+                            AlertRow(alert: alert)
                         }
                     }
                 }
@@ -240,7 +237,6 @@ struct AlertRow: View {
     let alert: HealthAlert
     /// Selects a bead in the list. The alert's bead and its related bead both
     /// go through it, so the two links cannot navigate differently.
-    var open: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -309,11 +305,7 @@ struct AlertRow: View {
     }
 
     private func beadLink(_ id: String) -> some View {
-        Button {
-            open(id)
-        } label: {
-            Text(id).font(.caption.monospaced())
-        }
-        .buttonStyle(.link)
+        BeadLink(id: id)
+            .buttonStyle(.link)
     }
 }

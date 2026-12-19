@@ -97,7 +97,7 @@ struct SprintView: View {
     }
 
     private var atRiskSection: some View {
-        SprintAtRiskSection(items: store.burndown.atRisk) { store.select(id: $0) }
+        SprintAtRiskSection(items: store.burndown.atRisk)
     }
 
     /// Beads that joined or left after the sprint was planned — the reason
@@ -114,9 +114,7 @@ struct SprintView: View {
                             .font(.caption)
                         Text(change.date, style: .date).font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
-                        Button {
-                            store.select(id: change.issueID)
-                        } label: {
+                        BeadLink(id: change.issueID) {
                             Text(change.issueID).font(.caption.monospaced())
                         }
                         .buttonStyle(.link)
@@ -243,9 +241,7 @@ struct SprintView: View {
                                 Image(systemName: "arrow.right").font(.system(size: 7))
                                     .foregroundStyle(.tertiary)
                             }
-                            Button {
-                                store.select(id: id)
-                            } label: {
+                            BeadLink(id: id) {
                                 Text(id).font(.caption2.monospaced())
                             }
                             .buttonStyle(.link)
@@ -259,9 +255,7 @@ struct SprintView: View {
                     Text("Bottlenecks").font(.caption2).foregroundStyle(.secondary)
                     ForEach(store.capacity.bottlenecks) { bottleneck in
                         HStack(spacing: 6) {
-                            Button {
-                                store.select(id: bottleneck.id)
-                            } label: {
+                            BeadLink(id: bottleneck.id) {
                                 Text(bottleneck.id).font(.caption.monospaced())
                             }
                             .buttonStyle(.link)
@@ -289,7 +283,6 @@ struct SprintView: View {
 /// at risk" and says so.
 struct SprintAtRiskSection: View {
     let items: [AtRiskItem]?
-    var select: (String) -> Void = { _ in }
 
     var body: some View {
         if let items {
@@ -312,12 +305,8 @@ struct SprintAtRiskSection: View {
     private func row(_ item: AtRiskItem) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Button {
-                    select(item.id)
-                } label: {
-                    Text(item.id).font(.caption.monospaced())
-                }
-                .buttonStyle(.link)
+                BeadLink(id: item.id)
+                    .buttonStyle(.link)
                 Text("P\(item.priority)").font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Text(item.title).font(.caption).lineLimit(1)
