@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Per-bead reports refetch when the workspace reloads (vbx-5ug)
+
+The Inspector's unblocks and the history timeline's causality are keyed on `BeadReportKey`, the
+bead id plus `ProjectStore.reloadStamp`, which every load and reload bumps. `UnblocksCacheTests`
+asserts a reload moves the key.
+
 ## 2026-12-18 — Long engine calls no longer block the others (vbx-7it5)
 
 `BeadsEngine` stopped serialising a session's calls. Every `vbx_call` (and `vbx_open`) runs on

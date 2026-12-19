@@ -4,6 +4,15 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — Unblocks and causality went stale after a reload (vbx-5ug)
+
+**Symptom:** with a bead selected that plan and triage do not cover, a dependent added outside the
+app updated "Blocks" but left "Unblocks" and "Closing this unblocks" on the old answer. **Cause:** the
+two `.task(id:)` modifiers keyed on the bead id only, and a reload rebuilds `unblocksCache`
+without changing the id. **Fix:** key on `BeadReportKey(id:reload:)` with `reloadStamp`.
+**Regression test:** `A reload moves the stamp, so the per-bead reports refetch`
+(`UnblocksCacheTests`).
+
 ## 2026-12-18 — The next header click toggled the wrong way after the sort moved elsewhere (vbx-cnv)
 
 **Symptom:** sort by Title from the header, pick Priority with the `s` key or the Sort menu, click Title
