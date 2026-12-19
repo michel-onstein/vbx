@@ -144,8 +144,8 @@ func TestSprintCommandsAnswerOverTheScope(t *testing.T) {
 	// every robot envelope carries it since that release, and a scope_hash
 	// naming the label.
 	const (
-		atRiskHash  = "78f236d14ab4590196d3b83afce83ed94117b076c4f2f72bb855315790626519"
-		atRiskScope = "8e046c63cfd8574dccd45a26566d55b2cb67ae3144a0fbbdb4656f4a185254e3"
+		atRiskHash  = "47d454bfc5c24cfeac4e84f60e52b9a7ddf938148113d6dc8d1fb5ef07411afc"
+		atRiskScope = "3cd9e41ec43dbfe969b8d4e784085b8dc4bbedf0fc7fbaf65689969851e354ab"
 	)
 	scope := map[string]any{"label": "at-risk"}
 

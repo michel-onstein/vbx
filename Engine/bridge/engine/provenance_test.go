@@ -82,12 +82,12 @@ func TestEveryEnvelopeCarriesTheSameProvenance(t *testing.T) {
 			t.Errorf("%s: source_kind = %q, want jsonl_local (bv's name for the local JSONL)",
 				c.method, got.SourceKind)
 		}
-		// bv 0.25.2 over Fixtures/sprints, unscoped.
-		if got.ScopeHash != "b05636dd343cade1070f43969d885427abf0e0a91a68f36ec83f167a425e9ab7" {
-			t.Errorf("%s: scope_hash = %q, want bv 0.25.2's", c.method, got.ScopeHash)
+		// bv v0.30.0 over Fixtures/sprints, unscoped.
+		if got.ScopeHash != "a8b4539005c7b3f11d906b448d548447b4392032c66f57616e3318065632a46f" {
+			t.Errorf("%s: scope_hash = %q, want bv v0.30.0's", c.method, got.ScopeHash)
 		}
-		if got.DataHash != "78f236d14ab4590196d3b83afce83ed94117b076c4f2f72bb855315790626519" {
-			t.Errorf("%s: data_hash = %q, want bv 0.25.2's", c.method, got.DataHash)
+		if got.DataHash != "47d454bfc5c24cfeac4e84f60e52b9a7ddf938148113d6dc8d1fb5ef07411afc" {
+			t.Errorf("%s: data_hash = %q, want bv v0.30.0's", c.method, got.DataHash)
 		}
 		if got.Scope != nil {
 			t.Errorf("%s: an unscoped payload reports a scope", c.method)

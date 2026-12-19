@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — Readiness on burndown `at_risk` and sprint-show (vbx-qnrz)
+
+`--robot-burndown` runs bv v0.30.0's detector with the session's full readiness index (tombstones included) and marks
+each at-risk bead `claimable`, `not_ready` and its actions; `--robot-sprint-show` now carries that `at_risk` list and a
+`beads` array of the sprint's beads with `is_blocked` and the same readiness (without bv's ETA and risk telemetry, which
+vbx's sprint view does not show). Both take `--robot-not-ready-labels`, and the drift config's at-risk thresholds. The
+`sprints` fixture's spr-9 now carries `needs-design`, the first labelled open at-risk bead, so parity sees the mark
+(its pinned hashes moved with it); parity cases cover both commands, 0 diffs against bv v0.30.0. Filed: the unblock
+recipe's missing Type/Assignee/Repo filters (vbx-n8pu).
+
 ## 2026-12-19 — The recipe + `--graph-root` fallback (vbx-ibc9)
 
 Under a `--graph-root`, a `--recipe` that selects nothing now ends as bv v0.30.0's does: the root is kept when the recipe

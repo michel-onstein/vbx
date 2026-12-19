@@ -1163,6 +1163,11 @@ COMPARISONS = [
         ("robot-burndown", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints", {}),
         ("robot-sprint-show", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints",
          {"bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO}),
+        # bv v0.30.0 marks at-risk beads not_ready; spr-9 carries the label
+        # (vbx-qnrz). The sprint-show payloads differ in shape, so the at-risk
+        # list is the part compared.
+        ("robot-sprint-show", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints",
+         {"bv_path": "at_risk", "vbx_path": "at_risk", "name": f"robot-sprint-show --robot-not-ready-labels {NOT_READY} (at_risk)"}),
         ("robot-blocker-chain", ["--id", BLOCKER_CHAIN], [BLOCKER_CHAIN], "demo",
          {"bv_path": "result", "bv_lift": ENVELOPE_KEYS}),
         ("robot-file-beads", ["--file", "src/parser.go"], ["src/parser.go"], "history", {}),
