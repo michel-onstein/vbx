@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — `--diff-since` beside `--export` / `--export-md` (vbx-axvt)
+
+An export given `--diff-since REV` renders bv v0.29.0's "Changes since" summary: the engine's `export_report` takes a
+`diff_since` and fills `ReportOptions.Diff` / `DiffSince` from `scopedDiff`, the comparison factored out of the `diff`
+method (bv's `computeScopedDiffForCLI`), under the export's label and recipe and without `--robot-diff`'s tracker
+annotation. Refused beside csv, mermaid or a custom template with bv's text, and a revision that will not load is bv's
+"Error computing diff since REV: loading issues at REV: …" (the cause is the object store's). Eleven parity cases over
+the history fixture, 0 diffs against bv v0.30.0. `--export-graph` and the briefs are not `vbx-cli` commands, so they
+are recorded as such in FEATURE_PARITY. Filed: the export ignores `--graph-root` (vbx-8051).
+
 ## 2026-12-19 — Readiness on burndown `at_risk` and sprint-show (vbx-qnrz)
 
 `--robot-burndown` runs bv v0.30.0's detector with the session's full readiness index (tombstones included) and marks

@@ -53,6 +53,10 @@ type reportRequest struct {
 	// bv's --hook-env, the parent variables an approved hook may read.
 	TrustHooks string   `json:"trust_hooks"`
 	HookEnv    []string `json:"hook_env"`
+	// DiffSince is bv v0.29.0's --diff-since beside an export: the revision
+	// whose scoped snapshot diff the report renders as its "Changes since"
+	// summary. Only the built-in markdown, html and json formats take it.
+	DiffSince string `json:"diff_since"`
 }
 
 // reportPayload is what the engine returns. The content always comes back,
@@ -109,6 +113,16 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	}
 	if r.Title != "" {
 		options.Title = r.Title
+	}
+	// bv refuses the combination before anything runs — no hook, no write —
+	// rather than render a report that silently drops the summary.
+	if r.DiffSince != "" {
+		if options.Template != "" {
+			return nil, fmt.Errorf("--diff-since cannot be combined with custom --export-template; omit --diff-since or use built-in markdown, html, or json format")
+		}
+		if options.Format != "markdown" && options.Format != "html" && options.Format != "json" {
+			return nil, fmt.Errorf("--diff-since is only supported with markdown, html, or json export formats (got %q)", options.Format)
+		}
 	}
 
 	issues, analyzer, stats := s.snapshot()
@@ -171,6 +185,18 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 
 	if err := s.analyseReport(&options, issues, stats, selected, r.Label, r.Recipe, active != nil); err != nil {
 		return nil, err
+	}
+
+	// bv computes the diff last, over the export's own scope, exactly as
+	// --robot-diff computes its own (computeScopedDiffForCLI) — but without
+	// --robot-diff's tracker annotation, which the report does not render.
+	if r.DiffSince != "" {
+		scoped, err := s.scopedDiff(r.DiffSince, scopeRequest{Label: r.Label, Recipe: r.Recipe})
+		if err != nil {
+			return nil, fmt.Errorf("Error computing diff since %s: %w", r.DiffSince, err)
+		}
+		options.Diff = scoped.diff
+		options.DiffSince = r.DiffSince
 	}
 
 	// The whole visible set is the context — bv's issuesForSearch — so a

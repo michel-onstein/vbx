@@ -540,6 +540,10 @@ func exportRequest(_ options: Options, path: String) -> [String: Any] {
     var request = options.fields([
         "export-format", "export-include-graph", "export-template", "trust-hooks", "hook-env",
     ])
+    // bv v0.29.0's "Changes since" summary (vbx-axvt). Not through `fields`:
+    // the flag declares no request key, since --robot-diff sends it as
+    // `revision`.
+    if let value = options.diffSince, !value.isEmpty { request["diff_since"] = value }
     request["path"] = path
     // bv's older flag forces Markdown only when no format was named.
     if options.exportMarkdownPath != nil, request["format"] == nil { request["format"] = "markdown" }
@@ -1003,7 +1007,7 @@ func usageText() -> String {
     ])
     lines.append(contentsOf: FlagSpecs.helpLines(["export", "export-md"]))
     lines.append(contentsOf: modifiers(.export))
-    lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks"]))
+    lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks", "diff-since"]))
     lines.append(contentsOf: ["", "SEARCH (--robot-search):"])
     lines.append(contentsOf: FlagSpecs.helpLines(["search"]))
     lines.append(contentsOf: modifiers(.search))

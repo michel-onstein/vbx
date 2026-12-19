@@ -1481,6 +1481,26 @@ EXPORT_COMPARISONS = [
     {"name": f"export-md {' '.join(args)}".strip(), "args": args, "flag": "--export-md",
      "only": EXPORT_ONLY | EXPORT_DROPPED if args in EXPORT_OVER_DROPPED else EXPORT_ONLY}
     for args in ([], ["--export-format", "json"], ["--export-format", "html"])
+] + [
+    # bv v0.29.0's "Changes since" summary (vbx-axvt): --diff-since beside an
+    # export renders --robot-diff's scoped diff into the report, over the
+    # history fixture whose commits it compares, in each format that takes
+    # it and under the export's scopes. The last two are bv's refusals.
+    {"name": f"{flag.removeprefix('--')} --diff-since {revision} {' '.join(args)}".strip(),
+     "args": ["--diff-since", revision, *args], "flag": flag, "only": {"history"}}
+    for flag, revision, args in (
+        ("--export", "HEAD~5", []),
+        ("--export", "HEAD~12", []),
+        ("--export", "HEAD~5", ["--export-format", "json"]),
+        ("--export", "HEAD~5", ["--export-format", "html"]),
+        ("--export", "HEAD~5", ["--label", "parser"]),
+        ("--export", "HEAD~5", ["--recipe", "actionable"]),
+        ("--export", "HEAD~12", ["--recipe", "actionable", "--label", "parser"]),
+        ("--export-md", "HEAD~5", []),
+        ("--export-md", "HEAD~12", ["--export-format", "json"]),
+        ("--export", "HEAD~5", ["--export-format", "csv", "--export-include-graph=false"]),
+        ("--export", "HEAD~5", ["--export-template", "{template}"]),
+    )
 ]
 
 

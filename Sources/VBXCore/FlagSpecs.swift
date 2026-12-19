@@ -129,7 +129,12 @@ public enum FlagSpecs {
         FlagSpec("recipe", .string, request: "recipe", usage: "--recipe NAME|FILE",
             help: ["What a recipe selects — a name, or a .yaml/.yml path"]),
         FlagSpec("as-of", .string, aliases: ["--revision"]),
-        FlagSpec("diff-since", .string),
+        FlagSpec("diff-since", .string, usage: "--diff-since REV",
+            help: [
+                "With --export or --export-md (markdown, html or json),",
+                "add bv's \"Changes since REV\" summary; with --robot-diff,",
+                "the revision to diff against",
+            ]),
 
         // Reports.
         FlagSpec("export", .string, usage: "--export FILE",
