@@ -7,6 +7,17 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.16 — 2026-12-19
+
+### Fixes
+
+- refactor(engine): build the robot envelope in one helper, spliced not re-encoded (vbx-gv0u)
+- fix(inspector): refetch per-bead reports when the workspace reloads (vbx-5ug)
+- perf(engine): keep long engine calls from blocking every other call (vbx-7it5)
+- refactor(ui): one status tint, one label pill, one stat view (vbx-ek88)
+- fix(list): keep the table's sort descriptors in step with the store (vbx-cnv)
+- chore(scripts): derive each script's --help from its header (vbx-vzrc)
+
 ## 0.32.15 — 2026-12-19
 
 ### Fixes
