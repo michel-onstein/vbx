@@ -84,6 +84,8 @@ type historyRequest struct {
 	OrphansMinScore *int `json:"orphans_min_score"`
 	// MaxResults is --robot-max-results, which orphans honours (0: all).
 	MaxResults *int `json:"max_results"`
+	// Ref is --robot-commit's commit SHA or revision.
+	Ref string `json:"ref"`
 	// Refresh discards the session's cached extraction and walks again.
 	Refresh bool `json:"refresh"`
 	// AsOf is bv's --as-of: a revision at which to read the bead source, and
@@ -227,8 +229,8 @@ func (s *Session) historyArtifact(place historyPlace, infos []correlation.BeadIn
 			// which two requests mean the same window.
 			since = o.Since.UTC().Truncate(time.Minute).Format(time.RFC3339)
 		}
-		return fmt.Sprintf("%s|%s|%d|%s|%s|%s|%s|%q|%s", place.workDir, place.beadsPath, o.Limit,
-			since, o.BeadID, o.CausalityBeadID, o.Revision, patterns, ids)
+		return fmt.Sprintf("%s|%s|%d|%s|%s|%s|%s|%s|%q|%s", place.workDir, place.beadsPath, o.Limit,
+			since, o.BeadID, o.CausalityBeadID, o.Revision, o.TargetCommitSHA, patterns, ids)
 	}
 
 	s.historyMu.Lock()
@@ -397,8 +399,8 @@ func historyReportKey(place historyPlace, opts correlation.CorrelatorOptions, in
 			feedback = fmt.Sprintf("%d|%d", fi.Size(), fi.ModTime().UnixNano())
 		}
 	}
-	return fmt.Sprintf("%x|%s|%s|%t|%s|%d|%s|%s|%s|%s", h.Sum(nil), place.workDir, place.beadsPath, raw,
-		feedback, opts.Limit, since, opts.BeadID, opts.CausalityBeadID, opts.Revision)
+	return fmt.Sprintf("%x|%s|%s|%t|%s|%d|%s|%s|%s|%s|%s", h.Sum(nil), place.workDir, place.beadsPath, raw,
+		feedback, opts.Limit, since, opts.BeadID, opts.CausalityBeadID, opts.Revision, opts.TargetCommitSHA)
 }
 
 // historyView decodes a history request and resolves its scope.

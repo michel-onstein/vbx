@@ -435,6 +435,8 @@ HISTORY_SCOPES = (
 # reads `\s` as a literal s, so a record written `"id": "x"` — as this
 # fixture's Python writer writes it — is never found and the history is
 # empty; vbx always takes the snapshot extraction bv uses above 64 KB.
+# Commits in the history fixture (HISTORY_COMMITS, asserted where it is built).
+HISTORY_COMMIT_COUNT = 15
 HISTORY_RUNS = (
     ("robot-history", [], []),
     ("robot-history", ["--min-confidence", "0.8"], ["--min-confidence", "0.8"]),
@@ -1229,6 +1231,35 @@ COMPARISONS = [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}".strip(),
      "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history", "history (beads.db only)"}}
     for command, vbx_args, bv_args in HISTORY_RUNS
+] + [
+    # bv v0.30.0's --robot-commit (vbx-x857): the beads a commit is linked to,
+    # each with reject_command and ignore_command, an orphan's candidates
+    # with only a confirm_command, and a commit outside the walked window
+    # correlated directly. bv takes the revision as the flag's value, vbx-cli
+    # through --id; HEAD~n names every commit of the fixture, whose dates
+    # are fixed, and a short sha and a branch name are revisions too.
+    {"vbx": "robot-commit", "bv": "robot-commit",
+     "name": f"robot-commit {revision} {' '.join(args)}".strip(),
+     "vbx_args": ["--id", revision, *args], "bv_args": [revision, *args],
+     "only": {"history"}, **how}
+    for revision, args, how in (
+        *[(f"HEAD~{n}", [], {}) for n in range(HISTORY_COMMIT_COUNT)],
+        ("HEAD", ["--history-limit", "3"], {}),
+        ("HEAD~9", ["--history-limit", "3"], {}),
+        ("HEAD~12", ["--history-limit", "1"], {}),
+        ("main", [], {}),
+        ("HEAD~5", ["--min-confidence", "0.99"], {}),
+        ("HEAD~5", ["--robot-min-confidence", "0.99"], {}),
+        ("HEAD~5", ["--robot-max-results", "1"], {}),
+        ("HEAD~3", ["--robot-max-results", "1"], {}),
+        ("HEAD~5", ["--label", "parser"], {}),
+        ("HEAD~5", ["--label", "no-such-label"], {}),
+        ("HEAD~5", ["--recipe", "actionable"], {}),
+        ("HEAD~5", ["--recipe", "actionable", "--label", "parser"], {}),
+        ("HEAD~5", ["--robot-not-ready-labels", "parser"], {}),
+        ("HEAD~5", ["--history-since", "2026-08-06"], {}),
+        ("no-such-commit", [], {"rejects": True}),
+    )
 ] + [
     # And under every scope: the report is built from the scope's beads.
     {"vbx": command, "bv": command, "name": f"{command} {' '.join([*bv_args, *scope])}".strip(),
@@ -2069,6 +2100,7 @@ HISTORY_COMMITS = [
     # which vbx's objgit refused until vbx-lh0.
     (15, 0, "Vendor the YAML parser", {}, {"vendor/yaml/yaml.go": 1}),
 ]
+assert len(HISTORY_COMMITS) == HISTORY_COMMIT_COUNT, "HISTORY_COMMIT_COUNT is stale"
 # The drift baseline is the beads as they stood after this commit's day.
 HISTORY_BASELINE_DAY = 4
 

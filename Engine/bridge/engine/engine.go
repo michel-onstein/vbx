@@ -543,6 +543,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.fileRelations(req)
 	case "orphans":
 		return s.orphans(req)
+	case "commit":
+		return s.commit(req)
 	case "suggest":
 		return s.suggest(req)
 	case "priority":
