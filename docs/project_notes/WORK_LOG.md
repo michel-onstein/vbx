@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Leaving time travel recomputes the marks; a failed travel is reported at the scrubber (vbx-dma)
+
+`returnToNow()` is now async and runs `refreshDirtyState()`, which had set the marks to unknown while travelling.
+A failed `travel(to:)` sets `ProjectStore.timeTravelError`, drawn by `TimeTravelBanner`, instead of the History
+view's `historyError`. Tests in `TimeTravelTests.swift`.
+
 ## 2026-12-18 — Search keys are built once per load (vbx-2ago)
 
 `fuzzyScore` no longer lowercases a bead's fields per evaluation. `SearchKeys` (VBXCore) holds each bead's lowercased

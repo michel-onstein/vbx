@@ -508,6 +508,10 @@ public final class ProjectStore: ObservableObject {
     /// The historical bead set, for showing a bead as it was.
     @Published public private(set) var pastIssues: [String: Issue] = [:]
     @Published public private(set) var timeTravelLoading = false
+    /// Why the last attempt to travel failed. This is the scrubber's own error,
+    /// shown beside it: `historyError` belongs to the History view and is not on
+    /// screen where the user asked for the comparison (vbx-dma).
+    @Published public private(set) var timeTravelError: String?
 
     // MARK: Static site export
     public private(set) var siteBundle: SiteBundle { get { scope.siteBundle } set { scope.siteBundle = newValue } }
@@ -1042,7 +1046,7 @@ public final class ProjectStore: ObservableObject {
                 // a single repository offered that repository's commits
                 // (vbx-bcq). The scrubber reloads per source.
                 revisions = .empty
-                returnToNow()
+                clearTimeTravel()
             }
             try await refreshAll()
             // Positions name beads, and the previous workspace's beads do not
@@ -2322,6 +2326,7 @@ public final class ProjectStore: ObservableObject {
         guard isLoaded, !timeTravelLoading, timeTravelUnavailableReason == nil else { return }
         timeTravelLoading = true
         defer { timeTravelLoading = false }
+        timeTravelError = nil
 
         do {
             timeTravel = try await engine.diff(since: revision)
@@ -2329,15 +2334,25 @@ public final class ProjectStore: ObservableObject {
             pastIssues = Dictionary(
                 snapshot.issues.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         } catch {
-            historyError = error.localizedDescription
-            returnToNow()
+            await returnToNow()
+            timeTravelError = error.localizedDescription
         }
     }
 
-    /// Leaves time travel.
-    public func returnToNow() {
+    /// Leaves time travel, and recomputes the uncommitted marks.
+    ///
+    /// `refreshDirtyState()` sets the marks to unknown while time travelling, so
+    /// anything that changed meanwhile left the gutter empty; nothing else
+    /// would redraw it until the next reload or commit (vbx-dma).
+    public func returnToNow() async {
+        clearTimeTravel()
+        await refreshDirtyState()
+    }
+
+    private func clearTimeTravel() {
         timeTravel = .empty
         pastIssues = [:]
+        timeTravelError = nil
     }
 
     /// The badge a bead earned between the chosen revision and now.
