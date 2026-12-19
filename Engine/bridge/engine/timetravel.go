@@ -30,14 +30,7 @@ type revisionRequest struct {
 }
 
 func (s *Session) decodeRevision(req []byte) (revisionRequest, error) {
-	var r revisionRequest
-	if len(req) == 0 {
-		return r, nil
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
-		return r, err
-	}
-	return r, nil
+	return decode[revisionRequest](req)
 }
 
 // errWorkspaceTimeTravel is why a multi-repository workspace offers no time

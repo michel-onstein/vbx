@@ -155,12 +155,7 @@ type triageRequest struct {
 }
 
 func parseTriageRequest(req []byte) (triageRequest, error) {
-	var r triageRequest
-	if len(req) == 0 {
-		return r, nil
-	}
-	err := json.Unmarshal(req, &r)
-	return r, err
+	return decode[triageRequest](req)
 }
 
 // notReadyLabels splits bv's comma-separated not-ready label-class: trimmed,
@@ -300,10 +295,8 @@ type triageFeedbackRecordRequest struct {
 // found but has no impact score, so it is recorded at zero, as bv records it.
 func (s *Session) triageFeedbackRecord(req []byte) ([]byte, error) {
 	var r triageFeedbackRecordRequest
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 	if r.ID == "" {
 		return nil, fmt.Errorf("feedback requires an \"id\"")
