@@ -111,8 +111,20 @@ struct RepoBadge: View {
     /// Colour derived from the name, so a repository looks the same
     /// everywhere without anyone configuring a palette.
     private var tint: Color {
-        isCrossRepo ? .purple : Self.palette[abs(repo.name.hashValue) % Self.palette.count]
+        isCrossRepo ? .purple : Self.palette[Self.paletteIndex(for: repo.name)]
     }
 
-    private static let palette: [Color] = [.blue, .teal, .indigo, .green, .brown, .cyan]
+    /// The palette slot for a repository name: FNV-1a (64-bit) over the UTF-8
+    /// bytes. `String.hashValue` is seeded per process, so it recoloured every
+    /// repository on each launch; this is stable across launches and machines.
+    static func paletteIndex(for name: String) -> Int {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in name.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return Int(hash % UInt64(palette.count))
+    }
+
+    static let palette: [Color] = [.blue, .teal, .indigo, .green, .brown, .cyan]
 }

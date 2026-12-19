@@ -18,7 +18,7 @@ import Foundation
 //     where 1 is critical drift and 2 a warning, as bv's --check-drift exits,
 //     and a modifier given without the flag it modifies, which bv refuses
 //     with 1 (``ModifierRules``), as it does a numeric flag's value that does
-//     not parse (``intValue``, ``doubleValue``).
+//     not parse (``FlagSpecs``).
 
 // MARK: - Robot command table
 
@@ -136,7 +136,7 @@ struct RobotCommand {
 struct UsageError: Error {
     let message: String
     var status: Int32 = 2
-    /// cobra's own flag-parse line carries no "Error: " (``intValue``); the
+    /// cobra's own flag-parse line carries no "Error: " (``FlagSpecs/intValue``); the
     /// rest of bv's refusals do.
     var bare = false
 
@@ -144,85 +144,11 @@ struct UsageError: Error {
     var line: String { bare ? message : "Error: \(message)" }
 }
 
-/// bv's --history-limit, which only the history and causality commands take.
-func historyRequest(_ options: Options) -> [String: Any] {
-    var request: [String: Any] = [:]
-    if let value = options.historyLimit { request["history_limit"] = value }
-    return request
-}
-
-/// bv's --related-min-relevance: an int percent 0-100, or — when the value
-/// holds a "." — a fraction 0.0-1.0, rounded to the nearest percent.
-func parsePercentOrFraction(_ raw: String, flag: String) throws -> Int {
-    let value = raw.trimmingCharacters(in: .whitespaces)
-    if value.contains(".") {
-        guard let fraction = Double(value) else {
-            throw UsageError(message:
-                "--\(flag): \"\(value)\" is not a number (expected int 0-100 percent OR float 0.0-1.0 fraction)")
-        }
-        guard fraction >= 0, fraction <= 1 else {
-            throw UsageError(message:
-                "--\(flag): float \(fraction) out of range (expected 0.0-1.0 fraction; for percent use int 0-100)")
-        }
-        return Int(fraction * 100 + 0.5)
+extension UsageError {
+    /// A value the flag table refused, with its exit code and its line.
+    init(_ failure: FlagFailure) {
+        self.init(message: failure.message, status: failure.status, bare: failure.bare)
     }
-    guard let percent = Int(value) else {
-        throw UsageError(message:
-            "--\(flag): \"\(value)\" is not an integer (expected int 0-100 percent OR float 0.0-1.0 fraction)")
-    }
-    guard percent >= 0, percent <= 100 else {
-        throw UsageError(message:
-            "--\(flag): int \(percent) out of range (expected 0-100 percent; for fraction use float 0.0-1.0)")
-    }
-    return percent
-}
-
-/// An integer flag's value, refused when it is not one. bv's flags are pflag
-/// `Int`s, so its parse failure is cobra's: the line below, on stderr, and
-/// **exit 1** — not the 2 of an argument vbx-cli itself rejects (`ModifierRules`
-/// is 1 for the same reason). The text is Go's `strconv.ParseInt` error.
-func intValue(_ raw: String, flag: String) throws -> Int {
-    guard let value = Int(raw) else {
-        let digits = raw.drop { $0 == "-" || $0 == "+" }
-        let overflow = !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
-        throw UsageError(message: flagParseMessage(
-            raw, flag: flag, call: "ParseInt", reason: overflow ? "value out of range" : "invalid syntax"),
-            status: 1, bare: true)
-    }
-    return value
-}
-
-/// A float flag's value (pflag `Float64`), refused as `intValue` refuses an
-/// integer. Go's `ParseFloat` takes `inf` and `nan` and Swift's `Double` does
-/// too, so the two accept the same spellings.
-func doubleValue(_ raw: String, flag: String) throws -> Double {
-    guard let value = Double(raw) else {
-        throw UsageError(message: flagParseMessage(
-            raw, flag: flag, call: "ParseFloat", reason: "invalid syntax"), status: 1, bare: true)
-    }
-    return value
-}
-
-/// A boolean flag's `--flag=value` (pflag `Bool`), refused as `intValue`
-/// refuses an integer: cobra's line and exit 1, with Go's `ParseBool` text.
-func boolValue(_ raw: String, flag: String) throws -> Bool {
-    guard let value = parseGoBool(raw) else {
-        throw UsageError(message: flagParseMessage(
-            raw, flag: flag, call: "ParseBool", reason: "invalid syntax"), status: 1, bare: true)
-    }
-    return value
-}
-
-/// cobra's line for a flag value pflag could not parse.
-private func flagParseMessage(_ raw: String, flag: String, call: String, reason: String) -> String {
-    "invalid argument \"\(raw)\" for \"\(flag)\" flag: strconv.\(call): parsing \"\(raw)\": \(reason)"
-}
-
-func requireID(_ options: Options, for flag: String) throws -> String {
-    guard let id = options.id, !id.isEmpty else {
-        throw UsageError(message: "--\(flag) requires --id")
-    }
-    return id
 }
 
 /// The commands bv lets `--robot-not-ready-labels` modify, from its modifier
@@ -234,8 +160,7 @@ let notReadyCommands = Set(ModifierRules.rule("robot-not-ready-labels")?.require
 /// the engine splits and trims it, as bv's `resolveNotReadyLabels` does. And
 /// bv's --graph-root, which ranks only the subgraph below the bead.
 func triageRequest(_ options: Options) -> [String: Any]? {
-    var request: [String: Any] = [:]
-    if let value = options.notReadyLabels { request["not_ready_labels"] = value }
+    var request = options.fields(["robot-not-ready-labels"])
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     return request.isEmpty ? nil : request
 }
@@ -266,11 +191,9 @@ let robotCommands: [RobotCommand] = [
         "robot-priority", method: "priority", summary: "Priority misalignment",
         waitsForPhase2: true, scope: .scoped,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.robotMinConfidence { request["min_confidence"] = value }
-            if let value = options.maxResults { request["max_results"] = value }
-            if let value = options.byLabel { request["by_label"] = value }
-            if let value = options.byAssignee { request["by_assignee"] = value }
+            let request = options.fields([
+                "robot-min-confidence", "robot-max-results", "robot-by-label", "robot-by-assignee",
+            ])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
@@ -289,20 +212,14 @@ let robotCommands: [RobotCommand] = [
         "robot-suggest", method: "suggest", summary: "Duplicates, deps, labels, cycles",
         scope: .scoped,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.suggestType { request["type"] = value }
-            if let value = options.suggestConfidence { request["min_confidence"] = value }
-            if let value = options.suggestBead { request["bead"] = value }
+            let request = options.fields(["suggest-type", "suggest-confidence", "suggest-bead"])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
         "robot-alerts", method: "alerts", summary: "Drift and health alerts",
         scope: .scoped,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.severity { request["severity"] = value }
-            if let value = options.alertType { request["type"] = value }
-            if let value = options.alertLabel { request["alert_label"] = value }
+            let request = options.fields(["severity", "alert-type", "alert-label"])
             return request.isEmpty ? nil : request
         }),
     // bv's --check-drift --robot-drift: no envelope, and the process exits
@@ -335,19 +252,16 @@ let robotCommands: [RobotCommand] = [
         "robot-graph", method: "graph_export", summary: "Graph export",
         scope: .scoped,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.graphFormat { request["format"] = value }
-            if let value = options.graphRoot { request["root"] = value }
-            if let value = options.graphDepth { request["depth"] = value }
+            let request = options.fields(["graph-format", "graph-root", "graph-depth"])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
         "robot-blocker-chain", method: "blocker_chain", summary: "Full blocker chain",
         scope: .scoped, bvErrorText: true,
-        request: { options in ["id": try requireID(options, for: "robot-blocker-chain")] }),
+        request: { options in ["id": try options.require("id", for: "robot-blocker-chain")] }),
     RobotCommand(
         "robot-unblocks", method: "unblocks", summary: "What closing a bead unblocks",
-        request: { options in ["id": try requireID(options, for: "robot-unblocks")] }),
+        request: { options in ["id": try options.require("id", for: "robot-unblocks")] }),
 
     // Search
     RobotCommand(
@@ -355,10 +269,8 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped,
         request: { options in
             // ModifierRules refuses --robot-search without a query.
-            var request: [String: Any] = ["query": options.query ?? ""]
-            if let value = options.searchMode { request["mode"] = value }
-            if let value = options.searchPreset { request["preset"] = value }
-            if let value = options.searchLimit { request["limit"] = value }
+            var request = options.fields(["search-mode", "search-preset", "search-limit"])
+            request["query"] = options.query ?? ""
             if let value = options.searchMinScore { request["min_score"] = value }
             return request
         }),
@@ -374,87 +286,64 @@ let robotCommands: [RobotCommand] = [
         "robot-history", method: "history", summary: "Bead-to-commit correlation",
         scope: .scoped,
         request: { options in
-            var request = historyRequest(options)
-            if let value = options.id { request["id"] = value }
-            if let value = options.historySince { request["history_since"] = value }
-            if let value = options.minConfidence { request["min_confidence"] = value }
-            return request
+            options.fields(["history-limit", "id", "history-since", "min-confidence"])
         }),
     RobotCommand(
         "robot-causality", method: "causality", summary: "One bead's causal chain",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request = historyRequest(options)
-            request["id"] = try requireID(options, for: "robot-causality")
-            if let value = options.historySince { request["history_since"] = value }
+            var request = options.fields(["history-limit", "history-since"])
+            request["id"] = try options.require("id", for: "robot-causality")
             return request
         }),
     RobotCommand(
         "robot-related", method: "related", summary: "Related work",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request: [String: Any] = ["id": try requireID(options, for: "robot-related")]
-            if let value = options.relatedMinRelevance { request["related_min_relevance"] = value }
-            if let value = options.relatedMaxResults { request["related_max_results"] = value }
-            if options.relatedIncludeClosed { request["related_include_closed"] = true }
+            var request = options.fields([
+                "related-min-relevance", "related-max-results", "related-include-closed",
+            ])
+            request["id"] = try options.require("id", for: "robot-related")
             return request
         }),
     RobotCommand(
         "robot-impact-network", method: "impact_network", summary: "Bead impact network",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.id { request["id"] = value }
-            if let value = options.networkDepth { request["network_depth"] = value }
-            return request
+            options.fields(["id", "network-depth"])
         }),
     RobotCommand(
         "robot-orphans", method: "orphans", summary: "Commits no bead accounts for",
         scope: .scoped,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.orphansMinScore { request["orphans_min_score"] = value }
-            return request
+            options.fields(["orphans-min-score"])
         }),
     RobotCommand(
         "robot-file-beads", method: "file_beads", summary: "Beads that touched a file",
         scope: .scoped,
         request: { options in
-            guard let path = options.file else {
-                throw UsageError(message: "--robot-file-beads requires --file")
-            }
-            var request: [String: Any] = ["path": path]
-            if let value = options.fileBeadsLimit { request["file_beads_limit"] = value }
-            return request
+            _ = try options.require("file", for: "robot-file-beads", allowEmpty: true)
+            return options.fields(["file", "file-beads-limit"])
         }),
     RobotCommand(
         "robot-file-hotspots", method: "file_hotspots", summary: "Most-touched files",
         scope: .scoped,
         request: { options in
-            var request: [String: Any] = [:]
-            if let value = options.hotspotsLimit { request["hotspots_limit"] = value }
-            return request
+            options.fields(["hotspots-limit"])
         }),
     RobotCommand(
         "robot-file-relations", method: "file_relations", summary: "Co-change partners",
         scope: .scoped,
         request: { options in
-            guard let path = options.file else {
-                throw UsageError(message: "--robot-file-relations requires --file")
-            }
-            var request: [String: Any] = ["path": path]
-            if let value = options.relationsThreshold { request["relations_threshold"] = value }
-            if let value = options.relationsLimit { request["relations_limit"] = value }
-            return request
+            _ = try options.require("file", for: "robot-file-relations", allowEmpty: true)
+            return options.fields(["file", "relations-threshold", "relations-limit"])
         }),
     RobotCommand(
         "robot-impact", method: "file_impact", summary: "Risk of changing files",
         scope: .scoped,
         request: { options in
-            guard let files = options.files, !files.isEmpty else {
-                throw UsageError(message: "--robot-impact requires --files")
-            }
-            return ["files": files]
+            _ = try options.require("files", for: "robot-impact")
+            return options.fields(["files"])
         }),
     // bv loads and scopes issues first, then reports the feedback file alone.
     RobotCommand(
@@ -487,9 +376,7 @@ let robotCommands: [RobotCommand] = [
         "robot-capacity", method: "capacity", summary: "Capacity simulation",
         scope: .scoped,
         request: { options in
-            var request: [String: Any] = ["agents": options.agents]
-            if let value = options.capacityLabel { request["capacity_label"] = value }
-            return request
+            options.fields(["agents", "capacity-label"])
         }),
     // bv's --robot-forecast takes the bead id or `all` as its value; here it
     // is --id, as for every other command naming a bead.
@@ -497,12 +384,8 @@ let robotCommands: [RobotCommand] = [
         "robot-forecast", method: "forecast", summary: "ETA forecasts, one bead or all",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request: [String: Any] = [
-                "target": try requireID(options, for: "robot-forecast"),
-                "agents": options.forecastAgents,
-            ]
-            if let value = options.forecastLabel { request["forecast_label"] = value }
-            if let value = options.forecastSprint { request["forecast_sprint"] = value }
+            var request = options.fields(["forecast-agents", "forecast-label", "forecast-sprint"])
+            request["target"] = try options.require("id", for: "robot-forecast")
             return request
         }),
 
@@ -511,10 +394,7 @@ let robotCommands: [RobotCommand] = [
     RobotCommand(
         "robot-recipe-apply", method: "recipe_apply", summary: "Beads a recipe selects",
         request: { options in
-            guard let name = options.recipe else {
-                throw UsageError(message: "--robot-recipe-apply requires --recipe")
-            }
-            return ["name": name]
+            ["name": try options.require("recipe", for: "robot-recipe-apply", allowEmpty: true)]
         }),
     RobotCommand("robot-repos", method: "repos", summary: "Repositories in the workspace"),
     RobotCommand("robot-info", method: "info", summary: "Resolved source and hash"),
@@ -563,25 +443,13 @@ func parseSearchMinScore(_ raw: String) throws -> Double? {
     return score
 }
 
-/// Parses a Go `strconv.ParseBool` value, which is what pflag accepts for
-/// `--export-include-graph=<value>`.
-func parseGoBool(_ value: String) -> Bool? {
-    switch value {
-    case "1", "t", "T", "TRUE", "true", "True": true
-    case "0", "f", "F", "FALSE", "false", "False": false
-    default: nil
-    }
-}
-
 /// The engine request for an export. Only the modifiers that were given are
 /// sent, so a recipe's `export:` defaults apply to the rest — bv's
 /// `ReportOverrides`. `--export-md` forces Markdown whatever `--export-format`
 /// says, as it does in bv.
 func exportRequest(_ options: Options, path: String) -> [String: Any] {
-    var request: [String: Any] = ["path": path]
-    if let value = options.exportFormat { request["format"] = value }
-    if let value = options.exportIncludeGraph { request["include_graph"] = value }
-    if let value = options.exportTemplate { request["template"] = value }
+    var request = options.fields(["export-format", "export-include-graph", "export-template"])
+    request["path"] = path
     if options.exportMarkdownPath != nil { request["format"] = "markdown" }
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
@@ -638,99 +506,87 @@ func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> I
 
 struct Options {
     var command: String?
+    /// Every value flag given, by its ``FlagSpec`` name. A flag the table
+    /// declares has no field of its own here: a new one is added to the
+    /// table and nowhere in this struct (vbx-q983).
+    var values: [String: FlagValue] = [:]
+    /// Every flag given, by name, so a modifier can be checked against the
+    /// command it needs whether or not it carried a value.
+    var given: Set<String> = []
+    /// bv's --save-baseline value: the baseline's description.
+    var baselineDescription: String?
+    /// bv's --search-min-score, parsed once the query is known.
+    var searchMinScore: Double?
+
+    func string(_ flag: String) -> String? {
+        if case .string(let value)? = values[flag] { return value }
+        return nil
+    }
+
+    func isSet(_ flag: String) -> Bool {
+        if case .bool(true)? = values[flag] { return true }
+        return false
+    }
+
     /// Empty without --path: the engine resolves the working directory with
     /// Go's os.Getwd, as bv does, which keeps $PWD's spelling of a symlinked
     /// directory (/var/…). FileManager's currentDirectoryPath is getcwd(),
     /// which resolves it (/private/var/…), so every path bv prints from the
     /// working directory would be spelled differently (vbx-9g1).
-    var path = ""
-    /// bv's --workspace: a workspace configuration loaded as given, with no
-    /// discovery. Without it the path is discovered by bv's precedence, where
-    /// a reachable `.beads` wins over a `.bv/workspace.yaml` (ADR-026).
-    var workspace: String?
-    var format = "json"
-    var id: String?
-    var file: String?
-    var files: [String]?
-    var label: String?
-    var recipe: String?
-    /// bv's --diff-since: the base `--robot-diff` compares against.
-    var diffSince: String?
+    var path: String { string("path") ?? "" }
+    var format: String { string("format") ?? "json" }
+    var id: String? { string("id") }
+    var label: String? { string("label") }
+    var recipe: String? { string("recipe") }
+    var query: String? { string("search") }
+    var workspace: String? { string("workspace") }
+    var diffSince: String? { string("diff-since") }
     /// bv's --as-of (and vbx-cli's --revision): the revision `--robot-snapshot`
-    /// and the nine history commands read. Not the same slot as `diffSince`: in bv the two mean different
-    /// things and can be given together.
-    var asOf: String?
-    var query: String?
-    var searchMode: String?
-    var searchPreset: String?
-    /// bv's --search-min-score, as given; parsed once the query is known.
-    var searchMinScoreText: String?
-    var searchMinScore: Double?
-    var suggestType: String?
-    var severity: String?
-    var alertType: String?
-    var alertLabel: String?
-    var capacityLabel: String?
-    /// bv's --forecast-label, --forecast-sprint and --forecast-agents: which
-    /// beads --robot-forecast estimates, and over how many agents.
-    var forecastLabel: String?
-    var forecastSprint: String?
-    var forecastAgents = 1
-    /// bv's --graph-format, --graph-root and --graph-depth: the export's
-    /// format and the subgraph it covers. --graph-root also roots triage and
-    /// next, as in bv.
-    var graphFormat: String?
-    var graphRoot: String?
-    var graphDepth: Int?
-    var agents = 1
-    /// bv's --search-limit and --suggest-bead.
-    var searchLimit: Int?
-    var suggestBead: String?
-    /// bv's --robot-max-results and --robot-min-confidence, which priority
-    /// reads; --suggest-confidence, suggest's; --min-confidence, history's.
-    var maxResults: Int?
-    var robotMinConfidence: Double?
-    var suggestConfidence: Double?
-    var minConfidence: Double?
-    /// The history commands' modifiers, under bv's names: --history-limit,
-    /// --history-since, --hotspots-limit, --relations-threshold,
-    /// --relations-limit, --file-beads-limit, --network-depth,
-    /// --related-min-relevance, --related-max-results,
-    /// --related-include-closed and --orphans-min-score.
-    var historyLimit: Int?
-    var historySince: String?
-    var hotspotsLimit: Int?
-    var relationsThreshold: Double?
-    var relationsLimit: Int?
-    var fileBeadsLimit: Int?
-    var networkDepth: Int?
-    var relatedMinRelevance: Int?
-    var relatedMaxResults: Int?
-    var relatedIncludeClosed = false
-    var orphansMinScore: Int?
-    /// bv's --id-pattern, repeatable: extra bead-id regexes for the history's
-    /// explicit-id strategy and orphan detector. The engine compiles them, so
-    /// the syntax and the error text are Go's, as in bv.
-    var idPatterns: [String] = []
-    var byLabel: String?
-    var byAssignee: String?
-    var notReadyLabels: String?
-    /// bv's --save-baseline value: the baseline's description.
-    var baselineDescription: String?
-    var exportPath: String?
-    var exportMarkdownPath: String?
-    var exportFormat: String?
-    var exportIncludeGraph: Bool?
-    var exportTemplate: String?
-    /// bv's --no-hooks: skip `.bv/hooks.yaml` around an export. Accepted, and
-    /// meaningless, without one, as in bv.
-    var noHooks = false
-    /// Every flag given, by name, so a modifier can be checked against the
-    /// command it needs whether or not it carried a value.
-    var given: Set<String> = []
-    var pretty = false
-    var listCommands = false
-    var showHelp = false
+    /// and the nine history commands read. Not the same slot as `diffSince`:
+    /// in bv the two mean different things and can be given together.
+    var asOf: String? { string("as-of") }
+    var graphRoot: String? { string("graph-root") }
+    var exportPath: String? { string("export") }
+    var exportMarkdownPath: String? { string("export-md") }
+    var searchMinScoreText: String? { string("search-min-score") }
+    var noHooks: Bool { isSet("no-hooks") }
+    var pretty: Bool { isSet("pretty") }
+    var listCommands: Bool { isSet("list-commands") }
+    var showHelp: Bool { isSet("help") }
+    /// bv's --id-pattern, repeatable.
+    var idPatterns: [String] {
+        if case .list(let patterns)? = values["id-pattern"] { return patterns }
+        return []
+    }
+    /// The flag, or the environment variable bv falls back to once resolved.
+    var notReadyLabels: String? {
+        get { string("robot-not-ready-labels") }
+        set { values["robot-not-ready-labels"] = newValue.map { .string($0) } }
+    }
+
+    /// The engine request fields for the flags named, under their request
+    /// keys: only what was given, plus a flag's default where it has one.
+    func fields(_ flags: [String]) -> [String: Any] {
+        var request: [String: Any] = [:]
+        for flag in flags {
+            guard let spec = FlagSpecs.spec(named: flag), let key = spec.requestKey,
+                let value = values[flag] ?? spec.defaultValue
+            else { continue }
+            if case .bool(false) = value, spec.kind == .flag { continue }
+            request[key] = value.requestValue
+        }
+        return request
+    }
+
+    /// A flag a command cannot run without: `--<command> requires --<flag>`.
+    /// Text is refused when empty unless `allowEmpty`.
+    func require(_ flag: String, for command: String, allowEmpty: Bool = false) throws -> String {
+        switch values[flag] {
+        case .string(let value)? where allowEmpty || !value.isEmpty: return value
+        case .list(let list)? where !list.isEmpty: return list.joined(separator: ",")
+        default: throw UsageError(message: "--\(command) requires --\(flag)")
+        }
+    }
 }
 
 /// Whether a flag a modifier requires, under bv's name, is in effect — bv's
@@ -761,18 +617,16 @@ func helpSpelling(_ flag: String) -> String? {
     }
 }
 
-/// Whether `arg` is a flag that takes no value: a command, or a switch.
+/// Whether `arg` is a flag that takes no value: a switch from the flag table,
+/// or a command (`--robot-*` that is not a value flag, the feedback pair and
+/// the format shorthands).
 func isBooleanFlag(_ arg: String) -> Bool {
+    if let spec = FlagSpecs.spec(forArgument: arg) {
+        return spec.kind == .flag || spec.kind == .optionalBool
+    }
     switch arg {
-    case "--export-include-graph", "--no-hooks", "--json", "--toon", "--pretty",
-        "--list-commands", "--help", "--related-include-closed", "--feedback-reset",
-        "--feedback-show":
-        return true
-    case "--robot-not-ready-labels", "--robot-by-label", "--robot-by-assignee",
-        "--robot-max-results", "--robot-min-confidence":
-        return false
-    default:
-        return arg.hasPrefix("--robot-")
+    case "--json", "--toon", "--feedback-reset", "--feedback-show": return true
+    default: return arg.hasPrefix("--robot-")
     }
 }
 
@@ -805,101 +659,51 @@ func parseArguments() throws -> Options {
     }
 
     while index < args.count {
-        var arg = args[index]
-        // pflag's `--flag=value` spelling, which bv accepts for every flag:
-        // `--format=toon`, `--path=/repo`, `--export-template=` (an empty
-        // template) and `--id-pattern=REGEX` all arrive as one argument.
-        var inline: String?
-        if arg.hasPrefix("--"), let equals = arg.firstIndex(of: "=") {
-            inline = String(arg[arg.index(after: equals)...])
-            arg = String(arg[..<equals])
+        // pflag's `--flag=value` spelling, which bv accepts for every flag.
+        var (arg, inline) = FlagSpecs.split(args[index])
+        func value(_ flag: String) throws -> String {
+            if let inline { return inline }
+            return try next(flag)
         }
         // A flag that takes no value accepts `=true`/`=false` as pflag does
         // for a boolean, and `=false` leaves it off, as if it were not given.
-        if let given = inline, isBooleanFlag(arg), arg != "--export-include-graph" {
-            let parsed = try boolValue(given, flag: arg)
+        let spec = FlagSpecs.spec(forArgument: arg)
+        if let given = inline, isBooleanFlag(arg), spec?.kind != .optionalBool {
+            let parsed: Bool
+            do { parsed = try FlagSpecs.boolValue(given, flag: arg) } catch let failure as FlagFailure {
+                throw UsageError(failure)
+            }
             inline = nil
             if !parsed {
                 index += 1
                 continue
             }
         }
-        func value(_ flag: String) throws -> String {
-            if let inline { return inline }
-            return try next(flag)
-        }
         if arg.hasPrefix("--") { options.given.insert(String(arg.dropFirst(2))) }
-        switch arg {
-        case "--export": options.exportPath = try value(arg)
-        case "--export-md": options.exportMarkdownPath = try value(arg)
-        case "--export-format": options.exportFormat = try value(arg)
-        case "--export-template": options.exportTemplate = try value(arg)
-        case "--export-include-graph":
-            if let inline {
-                options.exportIncludeGraph = try boolValue(inline, flag: arg)
-            } else {
-                options.exportIncludeGraph = true
+        if let spec {
+            // Every value flag the table declares: one place reads the value
+            // and one place refuses it.
+            let name = spec.name
+            do {
+                switch spec.kind {
+                case .flag: options.values[name] = .bool(true)
+                case .optionalBool:
+                    options.values[name] = inline == nil ? .bool(true) : try spec.parse(inline!)
+                case .repeated:
+                    options.values[name] = .list(options.idPatterns + [try value(arg)])
+                default: options.values[name] = try spec.parse(try value(arg))
+                }
+            } catch let failure as FlagFailure {
+                throw UsageError(failure)
             }
-        case "--no-hooks": options.noHooks = true
-        case "--path": options.path = try value(arg)
-        case "--workspace": options.workspace = try value(arg)
-        case "--format", "-f": options.format = try value(arg).lowercased()
-        case "--json": options.format = "json"
-        case "--toon": options.format = "toon"
-        case "--id": options.id = try value(arg)
-        case "--file": options.file = try value(arg)
-        case "--files":
-            options.files = try value(arg).split(separator: ",").map(String.init)
-        case "--label": options.label = try value(arg)
-        case "--recipe": options.recipe = try value(arg)
-        case "--diff-since": options.diffSince = try value(arg)
-        case "--as-of", "--revision": options.asOf = try value(arg)
-        case "--search": options.query = try value(arg)
-        case "--search-mode": options.searchMode = try value(arg)
-        case "--search-preset": options.searchPreset = try value(arg)
-        case "--search-min-score": options.searchMinScoreText = try value(arg)
-        case "--suggest-type": options.suggestType = try value(arg)
-        case "--severity": options.severity = try value(arg)
-        case "--alert-type": options.alertType = try value(arg)
-        case "--alert-label": options.alertLabel = try value(arg)
-        case "--capacity-label": options.capacityLabel = try value(arg)
-        case "--forecast-label": options.forecastLabel = try value(arg)
-        case "--forecast-sprint": options.forecastSprint = try value(arg)
-        case "--forecast-agents": options.forecastAgents = try intValue(try value(arg), flag: arg)
-        case "--graph-format": options.graphFormat = try value(arg)
-        case "--agents": options.agents = try intValue(try value(arg), flag: arg)
-        case "--graph-root": options.graphRoot = try value(arg)
-        case "--graph-depth": options.graphDepth = try intValue(try value(arg), flag: arg)
-        case "--search-limit": options.searchLimit = try intValue(try value(arg), flag: arg)
-        case "--suggest-bead": options.suggestBead = try value(arg)
-        case "--min-confidence": options.minConfidence = try doubleValue(try value(arg), flag: arg)
-        case "--suggest-confidence": options.suggestConfidence = try doubleValue(try value(arg), flag: arg)
-        case "--history-limit": options.historyLimit = try intValue(try value(arg), flag: arg)
-        case "--history-since": options.historySince = try value(arg)
-        case "--hotspots-limit": options.hotspotsLimit = try intValue(try value(arg), flag: arg)
-        case "--relations-threshold":
-            options.relationsThreshold = try doubleValue(try value(arg), flag: arg)
-        case "--relations-limit": options.relationsLimit = try intValue(try value(arg), flag: arg)
-        case "--file-beads-limit": options.fileBeadsLimit = try intValue(try value(arg), flag: arg)
-        case "--network-depth": options.networkDepth = try intValue(try value(arg), flag: arg)
-        case "--related-min-relevance":
-            options.relatedMinRelevance = try parsePercentOrFraction(
-                try value(arg), flag: "related-min-relevance")
-        case "--related-max-results":
-            options.relatedMaxResults = try intValue(try value(arg), flag: arg)
-        case "--related-include-closed": options.relatedIncludeClosed = true
-        case "--orphans-min-score": options.orphansMinScore = try intValue(try value(arg), flag: arg)
-        case "--id-pattern": options.idPatterns.append(try value(arg))
-        // Modifiers spelled like commands, so they are matched before the
-        // `--robot-` prefix below would take them for one.
-        case "--robot-not-ready-labels": options.notReadyLabels = try value(arg)
-        case "--robot-by-label": options.byLabel = try value(arg)
-        case "--robot-by-assignee": options.byAssignee = try value(arg)
-        case "--robot-max-results": options.maxResults = try intValue(try value(arg), flag: arg)
-        case "--robot-min-confidence": options.robotMinConfidence = try doubleValue(try value(arg), flag: arg)
-        case "--pretty": options.pretty = true
-        case "--list-commands": options.listCommands = true
-        case "--help", "-h": options.showHelp = true
+            index += 1
+            continue
+        }
+        switch arg {
+        case "--json": options.values["format"] = .string("json")
+        case "--toon": options.values["format"] = .string("toon")
+        // Modifiers spelled like commands are in the table, so they are
+        // matched before the `--robot-` prefix below would take them for one.
         case "--feedback-accept", "--feedback-ignore":
             try select(arg)
             // bv's spelling: the id is the flag's value, not --id.
@@ -907,7 +711,7 @@ func parseArguments() throws -> Options {
             guard !bead.isEmpty, !bead.hasPrefix("-") else {
                 throw UsageError(message: "\(arg) requires a bead id")
             }
-            options.id = bead
+            options.values["id"] = .string(bead)
         case "--feedback-reset", "--feedback-show":
             try select(arg)
         case "--save-baseline":
@@ -938,7 +742,7 @@ func parseArguments() throws -> Options {
     }
     // Then its enum flags' values, with the same status.
     if let message = EnumRules.violation(value: { flag in
-        flag == "graph-format" && options.given.contains(flag) ? options.graphFormat : nil
+        flag == "graph-format" && options.given.contains(flag) ? options.string("graph-format") : nil
     }) {
         throw UsageError(message: message, status: 1)
     }
@@ -1051,19 +855,13 @@ func usageText() -> String {
         lines.append("  --\(command.flag.padding(toLength: 26, withPad: " ", startingAt: 0))"
             + command.summary)
     }
-    lines.append(contentsOf: [
-        "",
-        "COMMON OPTIONS:",
-        "  --path PATH          Folder, .beads directory, data file or workspace.yaml",
-        "  --workspace FILE     Load this .bv/workspace.yaml, skipping discovery",
-        "  --format json|toon   Output format (default json)",
-        "  --pretty             Indent JSON output",
-        "  --list-commands      Print the command list as JSON",
-        "",
-        "SCOPE:",
-        "  --label L            The label's subgraph; only its beads are picked",
-        "  --recipe NAME|FILE   What a recipe selects — a name, or a .yaml/.yml path",
-    ])
+    // The flags' own lines are the table's, so a flag's help cannot drift from
+    // the flag the parser reads.
+    lines.append(contentsOf: ["", "COMMON OPTIONS:"])
+    lines.append(contentsOf: FlagSpecs.helpLines(
+        ["path", "workspace", "format", "pretty", "list-commands"]))
+    lines.append(contentsOf: ["", "SCOPE:"])
+    lines.append(contentsOf: FlagSpecs.helpLines(["label", "recipe"]))
     // Listed from the table, so the help cannot name a command the table
     // does not scope.
     lines.append(contentsOf: wrapped(
@@ -1082,18 +880,12 @@ func usageText() -> String {
         "refuses it (exit 1).",
         "",
         "REPORTS (bv's --export):",
-        "  --export FILE        Write a report; a --recipe supplies export defaults",
-        "  --export-md FILE     The same, always Markdown",
     ])
+    lines.append(contentsOf: FlagSpecs.helpLines(["export", "export-md"]))
     lines.append(contentsOf: modifiers(.export))
-    lines.append(contentsOf: [
-        "  --no-hooks           Skip .bv/hooks.yaml; by default its pre- and",
-        "                       post-export commands run around the write, as",
-        "                       bv runs them (they are the repository's commands)",
-        "",
-        "SEARCH (--robot-search):",
-        "  --search QUERY       The query; a bead id returns that bead first",
-    ])
+    lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks"]))
+    lines.append(contentsOf: ["", "SEARCH (--robot-search):"])
+    lines.append(contentsOf: FlagSpecs.helpLines(["search"]))
     lines.append(contentsOf: modifiers(.search))
     lines.append(contentsOf: ["", "SUGGEST (--robot-suggest):"])
     lines.append(contentsOf: modifiers(.suggest))
@@ -1111,10 +903,8 @@ func usageText() -> String {
         "  --file PATH / --files A,B",
         "                       The file for --robot-file-beads and",
         "                       --robot-file-relations; the files for --robot-impact",
-        "  --id-pattern REGEX   A bead-id shape commit messages are matched for,",
-        "                       e.g. 'vbx-[a-z0-9]{3,}' for br's ids (repeatable;",
-        "                       capture group 1 is the id, else the whole match)",
     ])
+    lines.append(contentsOf: FlagSpecs.helpLines(["id-pattern"]))
     lines.append(contentsOf: modifiers(.history))
     lines.append(contentsOf: [
         "",

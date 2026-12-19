@@ -29,7 +29,7 @@ struct TitleAccessoriesTests {
             canSort: { _ in true },
             content: { _, _ in AnyView(EmptyView()) },
             editableText: { _, row in row.issue.title },
-            commitText: { _, _, _ in },
+            commitText: { _, _, _ in false },
             valueMenu: { _, _ in nil },
             rowMenu: { _ in nil },
             editRefusal: { _ in nil },
@@ -87,9 +87,13 @@ struct TitleAccessoriesTests {
         let plain = 1 - marked
 
         // The trailing end, where the plain row's short title never reaches.
+        // The 24x12 marker fills half of this 24x24 region. "> 0" is not
+        // enough: at 2x the row separator alone is one pixel row in 48
+        // (0.02), which let a badge parked right after the title pass locally
+        // and fail on CI's 1x capture (vbx-bfk).
         #expect(
-            image.inkCoverage(in: rect(row: marked, trailing: true)) > 0,
-            "the trailing accessory was not drawn")
+            image.inkCoverage(in: rect(row: marked, trailing: true)) > 0.25,
+            "the trailing accessory was not drawn at the cell's trailing end")
         #expect(
             image.inkCoverage(in: rect(row: plain, trailing: true)) == 0,
             "an unbadged row draws something at the trailing end")

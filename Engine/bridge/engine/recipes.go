@@ -28,7 +28,7 @@ import (
 func (s *Session) recipeLoader() (*recipe.Loader, error) {
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 	loader := recipe.NewLoader(recipe.WithProjectDir(dir))
 	if err := loader.Load(); err != nil {
@@ -275,7 +275,7 @@ func (s *Session) saveRecipe(req []byte) ([]byte, error) {
 
 	path := s.recipeFilePath()
 	if path == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 
 	// Read-modify-write: the file holds every project recipe, so overwriting
@@ -317,7 +317,7 @@ func (s *Session) deleteRecipe(req []byte) ([]byte, error) {
 
 	path := s.recipeFilePath()
 	if path == "" {
-		return nil, fmt.Errorf("session has no source")
+		return nil, errNoProjectDir
 	}
 	file, err := readRecipeFile(path)
 	if err != nil {

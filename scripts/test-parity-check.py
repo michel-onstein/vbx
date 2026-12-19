@@ -1163,10 +1163,18 @@ def bv_enum_rules() -> list[tuple[str, list[str]]] | None:
                 r'\{name: "([^"]+)", allowed: \[\]string\{([^}]*)\}\}', table)]
 
 
+def cli_parsed_flags(source: str) -> set[str]:
+    """The flags vbx-cli parses: its option cases and its flag table (vbx-q983)."""
+    table = (ROOT / "Sources" / "VBXCore" / "FlagSpecs.swift").read_text()
+    names = set(re.findall(r'FlagSpec\("([a-z][a-z-]*)"', table))
+    names |= set(re.findall(r'aliases: \[[^\]]*"--([a-z][a-z-]*)"', table))
+    return names | set(re.findall(r'case "--([a-z][a-z-]*)"', source))
+
+
 def test_enum_rules_and_bv_spellings(parity) -> None:
     print("\nvbx-cli takes bv's spellings, and bv's enum rules (vbx-pfy)")
     source = (ROOT / "Sources" / "vbx-cli" / "main.swift").read_text()
-    parsed = set(re.findall(r'case "--([a-z][a-z-]*)"', source))
+    parsed = cli_parsed_flags(source)
     # vbx-cli's own names for bv's flags are gone outright, and the flag it
     # parsed and never read with them.
     for old in ("limit", "depth", "root", "threshold"):
@@ -1223,7 +1231,7 @@ def test_modifier_rules(parity) -> None:
         # A bv modifier vbx-cli parses must have its rule. The flags vbx-cli
         # parses are its option cases.
         source = (ROOT / "Sources" / "vbx-cli" / "main.swift").read_text()
-        parsed = set(re.findall(r'case "--([a-z][a-z-]*)"', source))
+        parsed = cli_parsed_flags(source)
         unruled = sorted(flag for flag in bv_flags
                          if flag in parsed and flag not in dict(rules))
         check("every bv modifier vbx-cli parses has its rule", not unruled, str(unruled))

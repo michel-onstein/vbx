@@ -4,6 +4,54 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The repo badge changed colour on every launch (vbx-d3s)
+
+**Symptom:** a repository's badge colour differed between launches. **Cause:** `RepoBadge.tint` indexed
+the palette with `abs(name.hashValue)`, and `String.hashValue` is seeded per process (`abs(Int.min)`
+would also trap). **Fix:** `RepoBadge.paletteIndex(for:)` is FNV-1a 64 over the UTF-8 bytes, unsigned.
+**Regression test:** `Repositories` / `badgePaletteIndexIsStable` pins names to palette indices.
+
+## 2026-12-18 — The Tree dropped unrooted cycles and listed non-blocking dependents (vbx-tit)
+
+**Symptom:** two beads blocking each other, and anything reachable only through them, were missing
+from the Tree with no hint; under the Open filter an expanded root listed closed beads and `related`
+ones as "waiting on" it. **Cause:** a root needed no visible blocker, which no cycle member with no
+outside entry satisfies, and children were `store.dependents(of:)` — any dependency row, visible or
+not. **Fix:** `TreeOutline` (VBXAppCore) promotes one cycle member to a root, flagged with a cycle
+icon, and takes children from visible beads with a blocking dependency (`blockingDependencies`, the
+one copy of the rule). **Regression tests:** `TreeOutlineTests`.
+
+## 2026-12-18 — A directly opened data file took its grandparent as the project directory (vbx-1ueu)
+
+**Symptom:** opening `/Users/x/exports/issues.jsonl` read and wrote recipes, the baseline, the search
+index and sprints under `/Users/x/.bv` and `/Users/x/.beads` — possibly another workspace's — while
+feedback and history used the file's own directory. **Cause:** `Session.projectDir` was
+`Dir(Dir(source))`, true only for `<project>/.beads/<file>`. **Fix:** a non-workspace source has a
+project directory only when its parent is named `.beads` (a workspace's, `.bv`); otherwise those
+reports and writes fail with `errNoProjectDir`, and feedback and history agree. **Regression test:**
+`project_dir_test.go`.
+
+---
+
+## 2026-12-18 — A refused rename left the typed text in the Title cell (vbx-bfk)
+
+**Symptom:** double-click a title, delete it, press Return: the row showed a blank title while the
+bead and Inspector kept the real one. **Cause:** `controlTextDidEndEditing` ignored `setTitle`'s
+result; a refusal changes no bead, so nothing reloaded. Also `EditableCell.configure` left the field
+editable always, bypassing the gate in `handleDoubleClick`. **Fix:** `commitText` is `async -> Bool`
+and `Coordinator.commitEdit` resets the field from the row on refusal; the field is editable only
+between the double-click and the commit. **Second bug, found by CI:** the first attempt failed
+macOS CI on `TitleAccessoriesTests` while passing locally. A non-editable `NSTextField` has an
+intrinsic width and an editable one does not, so once the field stayed non-editable it hugged its
+text and the gravity-area stack parked the trailing badge right after the title. The test asserted
+only `> 0` ink at the trailing end, and at 2x the row separator alone is 0.02 there, so it passed
+on a Retina Mac and failed on CI's 1x capture. The stack now uses `.fill`, and the test requires
+the marker's own coverage (`> 0.25`). **Regression tests:** `TitleEditingTests` "A refused rename
+puts the row's title back in the field", and `TitleAccessoriesTests` "A badge in the Title column
+is drawn by the real table".
+
+---
+
 ## 2026-12-18 — export_preview leaked servers and consumed SIGTERM (vbx-qfd1)
 
 **Symptom:** each Preview Locally left a listener in 8787-8887 and a live-reload file watcher for

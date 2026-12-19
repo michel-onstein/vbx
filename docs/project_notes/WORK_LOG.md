@@ -5,6 +5,61 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
+
+`Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for
+every value flag and switch. The parser reads it (one `split` for `--flag=value`, one parser per kind
+for numbers, booleans and percents), the request builders read it through `Options.fields(_:)` (which
+sends a flag under its request key), `Options.require(_:for:)` is the single "requires --flag" error,
+and `--help` prints its common, scope, report, search, `--no-hooks` and `--id-pattern` lines from it
+(byte-identical to before). `Options` lost its 55 stored fields for a `values` dictionary. Command
+flags (`--robot-*`, `--feedback-*`, `--save-baseline`) stay in `robotCommands` and the parser's switch.
+A flag's `--help` text outside those sections (the pair lines, priority) is still hand-written.
+Checked by running 50 invocations through the old and new binary: same output and exit codes. Tests:
+`FlagSpecsTests`; `test-parity-check.py` now reads parsed flags from the table.
+
+## 2026-12-18 — Stable repo badge colour (vbx-d3s)
+
+`RepoBadge` now picks its palette slot with FNV-1a over the name's UTF-8 bytes instead of the
+per-process `hashValue`, so a repository keeps its colour across launches. Test pins names to indices.
+
+## 2026-12-18 — Tree shows cyclic beads and only blocking, visible children (vbx-tit)
+
+New `TreeOutline` holds the Tree's root and child rules: one member of each unrooted dependency
+cycle becomes a marked root, and children are visible beads with a blocking dependency on the
+parent. `TreeView` uses it. Tests in `TreeOutlineTests`.
+
+## 2026-12-18 — A bare data file has no project directory (vbx-1ueu)
+
+`projectDirOf` in `Engine/bridge/engine/alerts.go` now returns a directory only for
+`<project>/.beads/<file>` (or `<root>/.bv/workspace.yaml`). Recipes, baseline, drift, search index and
+sprints are unavailable with `errNoProjectDir` for any other opened file; `feedbackDir` and
+`historyPlace` use the same rule. Tests: `project_dir_test.go`. See BUGS.md.
+
+---
+
+## 2026-12-18 — Title cell restored after a refused rename (vbx-bfk)
+
+`BeadTable.commitText` now reports acceptance; a refused commit puts the row's title back, and
+`EditableCell` is editable only around `editColumn`. Its stack uses `.fill`, so the trailing badge
+stays at the cell's end now that the field is non-editable between edits. See BUGS.md.
+
+## 2026-12-18 — Reusing the opened repository: measured, not worth it (vbx-czvu)
+
+`Engine/bridge/objgit/bench_test.go` times one history report's eight command lines (rev-parse, three
+`log`, three `show`, `cat-file`) against this 450-commit repository, opening per line (today) and
+once for all. Opening alone is 0.15 ms; the report is 5.1 ms with a shared handle and 5.7 ms without
+(7.6 vs 5.4 ms in a cold five-iteration run), about 10% and under a millisecond warm. The walk is the cost,
+not the open, so no shared handle and no cross-report invalidation rule were added. Revisit if a
+repository with large packs shows `open` above the walk.
+
+## 2026-12-18 — Parity case: search matches a bead's external_ref (vbx-7phe)
+
+`scripts/parity-check.py` compares `--robot-search gh-4242` and `4242` (text) and `gh-4242` (hybrid)
+on `Fixtures/readiness`, where `rdy-1` is the only bead carrying that `external_ref` and the token is in
+no title, description or label, so the hit comes from the external reference alone (bv 0.26 indexes it).
+No fixture change, so no `ReadinessFixtureTests` count moved. Matches bv v0.26.0.
+
 ## 2026-12-18 — `--as-of` on the nine history commands (vbx-nvs7)
 
 `vbx-cli` accepts `--as-of` on `--robot-history`, `-causality`, `-related`, `-impact-network`,
