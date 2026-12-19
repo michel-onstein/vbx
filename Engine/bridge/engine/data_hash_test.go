@@ -135,24 +135,6 @@ func TestGraphRootOfAnUnknownBeadIsRefused(t *testing.T) {
 	}
 }
 
-// bv v0.27.0 lists the scoping flags a sprint command cannot honour — it
-// reads the sprint files from disk — in scope.unsupported.
-func TestSprintCommandsNameTheScopeTheyCannotHonour(t *testing.T) {
-	s := openSprints(t)
-	got := call[scopeEnvelope](t, s, "sprint_list", map[string]any{"label": "at-risk"})
-	if got.Scope == nil || strings.Join(got.Scope.Unsupported, ",") != "label" {
-		t.Errorf("sprint_list --label: scope = %+v, want unsupported [label]", got.Scope)
-	}
-	got = call[scopeEnvelope](t, s, "sprint_show",
-		map[string]any{"id": "spr-sprint-2", "label": "at-risk", "recipe": "actionable"})
-	if got.Scope == nil || strings.Join(got.Scope.Unsupported, ",") != "label,recipe" {
-		t.Errorf("sprint_show --label --recipe: scope = %+v, want unsupported [label recipe]", got.Scope)
-	}
-	if got := call[scopeEnvelope](t, s, "sprint_list", nil); got.Scope != nil {
-		t.Errorf("an unscoped sprint list names a scope: %+v", got.Scope)
-	}
-}
-
 // bv scans the whole project for orphans and stamps the report with the
 // unscoped data hash — a full SHA-256, not the correlator's short one — under
 // any label or recipe, and for an --as-of revision the revision's own hash.

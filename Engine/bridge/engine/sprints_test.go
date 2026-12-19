@@ -256,3 +256,76 @@ func TestSprintsAreEmptyWithoutASprintFile(t *testing.T) {
 		t.Error("sprints came back null rather than an empty list")
 	}
 }
+
+// sprintListEnvelope is the part of bv v0.30.0's --robot-sprint-list a scope
+// can change.
+type sprintListEnvelope struct {
+	Scope   *struct{ Unsupported []string } `json:"scope"`
+	Sprints []struct {
+		ID          string   `json:"id"`
+		BeadIDs     []string `json:"bead_ids"`
+		Status      string   `json:"status"`
+		TotalIssues int      `json:"total_issues"`
+		AtRisk      *int     `json:"at_risk_count"`
+	} `json:"sprints"`
+}
+
+// bv v0.30.0 scopes sprints by label: each sprint keeps only the beads inside
+// the scope, the list carries the computed standing, and neither is reported
+// as an unsupported scope any more.
+func TestSprintListHonoursALabelScope(t *testing.T) {
+	s := openSprints(t)
+
+	all := call[sprintListEnvelope](t, s, "sprint_list", nil)
+	if len(all.Sprints) != 3 {
+		t.Fatalf("sprint list has %d sprints, want 3", len(all.Sprints))
+	}
+	for _, sp := range all.Sprints {
+		if sp.AtRisk == nil {
+			t.Errorf("%s carries no at_risk_count", sp.ID)
+		}
+		if sp.Status != "completed" && sp.Status != "upcoming" && sp.Status != "active" {
+			t.Errorf("%s status = %q", sp.ID, sp.Status)
+		}
+	}
+
+	scoped := call[sprintListEnvelope](t, s, "sprint_list", map[string]any{"label": "at-risk"})
+	if scoped.Scope != nil && len(scoped.Scope.Unsupported) > 0 {
+		t.Errorf("label scope reported unsupported: %v", scoped.Scope.Unsupported)
+	}
+	for _, sp := range scoped.Sprints {
+		if sp.ID != "spr-sprint-2" {
+			if len(sp.BeadIDs) != 0 {
+				t.Errorf("%s keeps %v outside the label", sp.ID, sp.BeadIDs)
+			}
+			continue
+		}
+		want := map[string]bool{"spr-5": true, "spr-6": true, "spr-8": true, "spr-9": true}
+		if len(sp.BeadIDs) != len(want) || sp.TotalIssues != len(want) {
+			t.Errorf("%s beads = %v, total = %d, want the at-risk four", sp.ID, sp.BeadIDs, sp.TotalIssues)
+		}
+		for _, id := range sp.BeadIDs {
+			if !want[id] {
+				t.Errorf("%s keeps %s outside the label", sp.ID, id)
+			}
+		}
+	}
+}
+
+// bv v0.30.0 narrows the shown sprint's own bead list to the scope, and drops
+// a bead named twice.
+func TestSprintShowNarrowsTheSprintToTheLabel(t *testing.T) {
+	s := openSprints(t)
+	got := call[struct {
+		Sprint struct {
+			BeadIDs []string `json:"bead_ids"`
+		} `json:"sprint"`
+		Scope *struct{ Unsupported []string } `json:"scope"`
+	}](t, s, "sprint_show", map[string]any{"id": "spr-sprint-2", "label": "at-risk"})
+	if got.Scope != nil && len(got.Scope.Unsupported) > 0 {
+		t.Errorf("label scope reported unsupported: %v", got.Scope.Unsupported)
+	}
+	if want := "spr-5,spr-6,spr-8,spr-9"; strings.Join(got.Sprint.BeadIDs, ",") != want {
+		t.Errorf("sprint beads = %v, want %s", got.Sprint.BeadIDs, want)
+	}
+}
