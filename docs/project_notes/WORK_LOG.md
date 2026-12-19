@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Lazy History lists and diff sheet (vbx-uek8)
+
+The diff sheet's lines, the hotspots list and the orphans list are `LazyVStack`s, so a 10k-line diff no longer lays out
+every line before drawing. `ProjectStore.linkedCommits` holds `history.allCommits`, sorted once when the history is
+published instead of on every body read. Tests: a 10k-line diff lays out under 3 s; `linkedCommits` matches
+`allCommits`.
+
 ## 2026-12-18 — Count-only query path for the sidebar (vbx-zaqk)
 
 `IssueQuery.count(in:actionable:)` counts displayed rows without the sort; the sidebar's four filter counts use it

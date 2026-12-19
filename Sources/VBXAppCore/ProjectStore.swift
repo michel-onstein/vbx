@@ -421,7 +421,15 @@ public final class ProjectStore: ObservableObject {
     // History is loaded on demand rather than with the workspace: walking the
     // object store is the most expensive thing the engine does, and most
     // sessions never open the History view at all.
-    @Published public private(set) var history: HistoryReport = .empty { didSet { invalidateDerived() } }
+    @Published public private(set) var history: HistoryReport = .empty {
+        didSet {
+            linkedCommits = history.allCommits
+            invalidateDerived()
+        }
+    }
+    /// `history.allCommits`, sorted once when the history is published rather
+    /// than on every read — a view reads it on every body evaluation.
+    public private(set) var linkedCommits: [(bead: String, commit: CorrelatedCommit)] = []
     @Published public private(set) var orphans: OrphanReport = .empty
     @Published public private(set) var hotspots: FileHotspots = .empty
     @Published public private(set) var feedback: CorrelationFeedbackReport = .empty

@@ -149,7 +149,7 @@ struct HistoryView: View {
 
     /// Every linked commit with its bead, newest first.
     private var links: [(bead: String, commit: CorrelatedCommit)] {
-        store.history.allCommits
+        store.linkedCommits
     }
 
     private var commitsTab: some View {
@@ -442,7 +442,7 @@ struct HistoryView: View {
 
     private var hotspotsList: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
+            LazyVStack(alignment: .leading, spacing: 6) {
                 Text(
                     "\(store.hotspots.stats.totalFiles) files, "
                         + "\(store.hotspots.stats.filesWithMultipleBeads) touched by more than one bead"
@@ -482,7 +482,7 @@ struct HistoryView: View {
 
     private var orphansList: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 Text(
                     "\(store.orphans.stats.orphanCount) of "
                         + "\(store.orphans.stats.totalCommits) commits belong to no bead."
@@ -614,7 +614,7 @@ struct PatchSheet: View {
 
     private func lines(_ patch: CommitPatch) -> some View {
         ScrollView([.horizontal, .vertical]) {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(patch.lines) { line in
                     Text(line.text.isEmpty ? " " : line.text)
                         .font(.caption.monospaced())
