@@ -331,11 +331,14 @@ view snapshots for inspection.
 - **`VBX_DEVELOPER_ID_APP=-` signs ad-hoc**, which makes the whole packaging
   path runnable with no certificates. It produces nothing distributable and
   says so; notarizing it is refused rather than attempted.
-- **`.beads` discovery does not walk upwards; workspace discovery does.**
-  bv's `GetBeadsDir` checks `<path>/.beads` and then the root of the checkout
-  (the main repository's, for a linked one), and nothing else. A plain folder
-  *below* a project root is therefore not openable. A `.bv/workspace.yaml` is
-  found in any parent, but only when no `.beads` is reachable: bv's
+- **`.beads` discovery climbs, but only so far; workspace discovery climbs
+  further.** Since bv v0.27.0, `GetBeadsDir` checks `<path>/.beads`, the root
+  of the checkout (the main repository's, for a linked one), and then the
+  nearest ancestor's `.beads` — stopping at a git checkout, a temp-directory
+  root and `GIT_CEILING_DIRECTORIES`. So a plain folder *below* a project root
+  is openable, and a folder inside a repository with no `.beads` of its own is
+  not. A `.bv/workspace.yaml` is found in any parent, but only when no `.beads`
+  is reachable, and not at all while `BEADS_DB` or `BEADS_DIR` is set: bv's
   precedence, which the engine follows for the app too (ADR-026). This is why
   the Open panel's guard asks `vbx_probe` rather than testing for `.beads`
   itself. The set of openable paths is wider in one direction (a workspace

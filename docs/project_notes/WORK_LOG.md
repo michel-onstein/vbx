@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — Workspace loader, probe and id patterns follow bv v0.27.0 (vbx-987b.1.8)
+
+`workspace_loader.go` is ported to v0.27.0's `AggregateLoader`: `LoadResult` carries `RepoRoot`, `SourceKind` and
+`WatchPaths`; a member reads the freshest of its SQLite store and JSONL export (bv's datasource is internal, so
+`loadStandardRepoIssues` and a `validateSQLite` equivalent are vbx's own, over `LoadSQLite`); a disabled entry's path
+suppresses discovery of the same repository; origins carry their canonical working directory; a config outside
+`.bv/` resolves against its own directory. Probe and Open take bv's canonical-root resolution from a subdirectory
+(`TestProbeAcceptsAFolderBelowOneWithBeads`), and `BEADS_DB`/`BEADS_DIR` rule workspace discovery out. A known br id now
+links with no pattern (`TestBRIDIsLinkedWithoutAPattern`, which replaces `TestBRIDIsNotLinkedWithoutAPattern`).
+Area bead of the v0.27.0 bump on `wip/vbx-987b.1-bv-027`.
+
 ## 2026-12-19 — History, orphans and causality follow bv v0.27.0 (vbx-987b.1.4)
 
 bv v0.27.0 extracts a history artifact per bead id set (the explicit-id strategy recognises the ids it is told of),

@@ -1,11 +1,15 @@
 package engine
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/loader"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
@@ -18,7 +22,7 @@ import (
 // bv's loader spawns trackers as part of reading: `loadSingleRepo` binds each
 // repository's beads to their origin (`loader.AttachIssueOrigins`, which runs
 // `br update --help`), and for a Dolt-backed repository it first refreshes the
-// export with `bd export`. Neither is optional in v0.25.2 or v0.26.0, and the App Sandbox
+// export with `bd export`. Neither is optional in v0.25.2 through v0.27.0, and the App Sandbox
 // forbids both — so the app cannot call it. See ADR-020 and BUGS.md,
 // 2026-10-01.
 //
@@ -71,7 +75,7 @@ func loadAllFromConfig(configPath string, reader workspaceReader) ([]model.Issue
 		return nil, nil, fmt.Errorf("failed to load workspace config: %w", err)
 	}
 	// .bv/workspace.yaml -> workspace root
-	l := &aggregateLoader{config: config, root: filepath.Dir(filepath.Dir(configPath)), reader: reader}
+	l := &aggregateLoader{config: config, root: workspace.ResolveWorkspaceBaseDir(configPath), reader: reader}
 	return l.loadAll()
 }
 
@@ -184,26 +188,38 @@ func (l *aggregateLoader) loadAll() ([]model.Issue, []workspace.LoadResult, erro
 // discovery of the same repository.
 func (l *aggregateLoader) getRepos() ([]workspace.RepoConfig, error) {
 	var repos []workspace.RepoConfig
-	seenPaths := make(map[string]bool)
+	seenEnabledPaths := make(map[string]bool)
+	disabledPaths := make(map[string]bool)
 	seenPrefixes := make(map[string]bool)
 	seenSourceRepos := make(map[string]bool)
 
-	add := func(repo workspace.RepoConfig) error {
+	add := func(repo workspace.RepoConfig, discovered bool) error {
 		repo = l.applyDefaults(repo)
-		abs, err := filepath.Abs(l.resolveRepoPath(repo.Path))
-		if err != nil {
-			return fmt.Errorf("resolve repo path %q: %w", repo.Path, err)
-		}
-		pathKey := filepath.Clean(abs)
-		if seenPaths[pathKey] {
-			return nil
-		}
-		seenPaths[pathKey] = true
 
 		if !repo.IsEnabled() {
+			if strings.TrimSpace(repo.Path) != "" {
+				pathKey, err := l.repoPathKey(repo)
+				if err != nil {
+					return err
+				}
+				if disabledPaths[pathKey] {
+					return nil
+				}
+				disabledPaths[pathKey] = true
+			}
 			repos = append(repos, repo)
 			return nil
 		}
+
+		pathKey, err := l.repoPathKey(repo)
+		if err != nil {
+			return err
+		}
+		if seenEnabledPaths[pathKey] || (discovered && disabledPaths[pathKey]) {
+			return nil
+		}
+		seenEnabledPaths[pathKey] = true
+
 		prefixKey := strings.ToLower(repo.GetPrefix())
 		if seenPrefixes[prefixKey] {
 			return fmt.Errorf("duplicate workspace prefix %q", repo.GetPrefix())
@@ -223,7 +239,7 @@ func (l *aggregateLoader) getRepos() ([]workspace.RepoConfig, error) {
 	}
 
 	for _, repo := range l.config.Repos {
-		if err := add(repo); err != nil {
+		if err := add(repo, false); err != nil {
 			return nil, err
 		}
 	}
@@ -233,12 +249,27 @@ func (l *aggregateLoader) getRepos() ([]workspace.RepoConfig, error) {
 			return nil, err
 		}
 		for _, repo := range discovered {
-			if err := add(repo); err != nil {
+			if err := add(repo, true); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return repos, nil
+}
+
+// repoPathKey is bv's identity for a member: its resolved tracker directory,
+// so two members sharing a repository but not a tracker stay distinct.
+func (l *aggregateLoader) repoPathKey(repo workspace.RepoConfig) (string, error) {
+	path := l.resolveRepoPath(repo.Path)
+	beadsPath := repo.GetBeadsPath()
+	if !filepath.IsAbs(beadsPath) {
+		beadsPath = filepath.Join(path, beadsPath)
+	}
+	abs, err := filepath.Abs(beadsPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve repo path %q: %w", repo.Path, err)
+	}
+	return filepath.Clean(abs), nil
 }
 
 func (l *aggregateLoader) applyDefaults(repo workspace.RepoConfig) workspace.RepoConfig {
@@ -331,11 +362,9 @@ func (l *aggregateLoader) discoverRepos() ([]workspace.RepoConfig, error) {
 				continue
 			}
 			// A Dolt-native tracker is discoverable before its export exists;
-			// any other needs a selectable issue file.
-			if !loader.IsBDWorkspace(beadsDir) {
-				if _, err := loader.FindJSONLPath(beadsDir); err != nil {
-					continue
-				}
+			// any other needs a selectable SQLite or JSONL authority.
+			if !loader.IsBDWorkspace(beadsDir) && !hasWorkspaceSelectableSource(beadsDir) {
+				continue
 			}
 			repos = append(repos, workspace.RepoConfig{Path: rel, BeadsPath: beadsPath})
 			seen[rel] = true
@@ -382,14 +411,35 @@ func discoveryExcluded(rel string, excludes []string) bool {
 // loadSingleRepo is `AggregateLoader.loadSingleRepo`, with the bd refresh and
 // the origin binding taken from the reader.
 func (l *aggregateLoader) loadSingleRepo(repo workspace.RepoConfig, known map[string]bool) workspace.LoadResult {
+	ctx := context.Background()
 	repo = l.applyDefaults(repo)
 	repoPath := l.resolveRepoPath(repo.Path)
+	beadsTarget := repo.GetBeadsPath()
+	if !filepath.IsAbs(beadsTarget) {
+		beadsTarget = filepath.Join(repoPath, beadsTarget)
+	}
 	result := workspace.LoadResult{
-		RepoName: repo.GetName(), Prefix: repo.GetPrefix(), RepoPath: repo.Path,
-		SourcePath: filepath.Join(repoPath, repo.GetBeadsPath()),
+		RepoName: repo.GetName(), Prefix: repo.GetPrefix(), RepoPath: repo.Path, RepoRoot: repoPath,
+		SourcePath: beadsTarget,
 	}
 
-	beadsDir, err := loader.ResolveBeadsDir(filepath.Join(repoPath, repo.GetBeadsPath()))
+	beadsDir, redirects, err := loader.ResolveBeadsDirWithTrace(beadsTarget)
+	result.WatchPaths = append(result.WatchPaths, redirects...)
+	watchDir := beadsDir
+	if watchDir == "" && len(redirects) > 0 {
+		// A missing redirect target can recover while the viewer is running.
+		watchDir = filepath.Dir(redirects[len(redirects)-1])
+	}
+	if watchDir != "" {
+		result.WatchPaths = append(result.WatchPaths,
+			filepath.Join(watchDir, "beads.db"),
+			filepath.Join(watchDir, "beads.db-wal"),
+		)
+		for _, name := range loader.PreferredJSONLNames {
+			result.WatchPaths = append(result.WatchPaths, filepath.Join(watchDir, name))
+		}
+		result.WatchPaths = append(result.WatchPaths, filepath.Join(watchDir, "metadata.json"))
+	}
 	if err != nil {
 		result.Error = fmt.Errorf("failed to resolve tracker for %s: %w", repo.GetName(), err)
 		return result
@@ -405,31 +455,55 @@ func (l *aggregateLoader) loadSingleRepo(repo workspace.RepoConfig, known map[st
 		}
 		l.warn(message)
 	}
-	jsonlPath, err := loader.PrepareBeadsDirForRead(beadsDir, l.reader.refreshBDExport, warnSourceFallback)
-	if err != nil {
-		result.SourcePath = beadsDir
-		result.Error = fmt.Errorf("failed to load issues from %s: %w", repo.GetName(), err)
-		return result
-	}
-	result.SourcePath = jsonlPath
-	options := loader.ParseOptions{Stats: &result.ParseStats}
-	options.WarningHandler = func(message string) {
+	emitParseWarning := func(message string) {
 		result.WarningCount++
 		if len(result.ParseWarnings) < 10 {
 			result.ParseWarnings = append(result.ParseWarnings, message)
 		}
 		l.warn(message)
 	}
-	issues, err := loader.LoadIssuesFromFileWithOptions(jsonlPath, options)
-	if err != nil {
-		result.Error = fmt.Errorf("failed to load issues from %s: %w", repo.GetName(), err)
-		return result
-	}
-	if result.ParseStats.Valid == 0 && result.ParseStats.Errors+result.ParseStats.Skipped > 0 {
-		result.Error = fmt.Errorf(
-			"failed to load issues from %s: no issue records (%d non-issue/error lines, 0 valid issues)",
-			repo.GetName(), result.ParseStats.Errors+result.ParseStats.Skipped)
-		return result
+
+	var (
+		issues             []model.Issue
+		sourcePath         string
+		corruptSQLitePaths []string
+	)
+	if loader.IsBDWorkspace(beadsDir) {
+		jsonlPath, prepErr := loader.PrepareBeadsDirForReadContext(ctx, beadsDir, l.reader.refreshBDExport, warnSourceFallback)
+		if prepErr != nil {
+			result.SourcePath = beadsDir
+			result.Error = fmt.Errorf("failed to load issues from %s: %w", repo.GetName(), prepErr)
+			return result
+		}
+		sourcePath = jsonlPath
+		result.SourcePath = sourcePath
+		result.SourceKind = sourceKindJSONLLocal
+		result.WatchPaths = append(result.WatchPaths, sourcePath)
+		options := loader.ParseOptions{Stats: &result.ParseStats, WarningHandler: emitParseWarning}
+		issues, err = loader.LoadIssuesFromFileWithOptions(sourcePath, options)
+		if err != nil {
+			result.Error = fmt.Errorf("failed to load issues from %s: %w", repo.GetName(), err)
+			return result
+		}
+		if result.ParseStats.Valid == 0 && result.ParseStats.Errors+result.ParseStats.Skipped > 0 {
+			result.Error = fmt.Errorf(
+				"failed to load issues from %s: no issue records (%d non-issue/error lines, 0 valid issues)",
+				repo.GetName(), result.ParseStats.Errors+result.ParseStats.Skipped)
+			return result
+		}
+	} else {
+		issues, sourcePath, err = loadStandardRepoIssues(beadsDir, &result, &corruptSQLitePaths, warnSourceFallback, emitParseWarning)
+		if err != nil {
+			if sourcePath != "" {
+				result.SourcePath = sourcePath
+			} else {
+				result.SourcePath = beadsDir
+			}
+			result.Error = fmt.Errorf("failed to load issues from %s: %w", repo.GetName(), err)
+			return result
+		}
+		result.SourcePath = sourcePath
+		result.WatchPaths = append(result.WatchPaths, sourcePath)
 	}
 
 	// Local references resolve before tombstones are filtered: a deleted local
@@ -451,10 +525,389 @@ func (l *aggregateLoader) loadSingleRepo(repo workspace.RepoConfig, known map[st
 	clear(issues[len(visible):])
 	issues = visible
 
-	l.reader.attach(issues, jsonlPath, result.ParseStats.Errors == 0 && len(result.AuthorityWarnings) == 0)
+	l.reader.attach(issues, sourcePath, result.ParseStats.Errors == 0 && result.ReadErrors == 0 && len(result.AuthorityWarnings) == 0)
+	if repoPath != "" {
+		fallbackWorkDir := canonicalWorkspaceDir(repoPath)
+		preferredWorkDir := fallbackWorkDir
+		cleanTarget := filepath.Clean(beadsTarget)
+		if base := filepath.Base(cleanTarget); base == ".beads" || base == "_beads" {
+			if root := loader.ProjectRootFromBeadsDir(cleanTarget); root != "" {
+				preferredWorkDir = canonicalWorkspaceDir(root)
+			}
+		}
+		for i := range issues {
+			origin := issues[i].Origin
+			if origin == nil {
+				continue
+			}
+			if origin.WorkingDirectory == "" || origin.ReadOnlyReason != "" || len(redirects) > 1 {
+				origin.WorkingDirectory = preferredWorkDir
+			}
+		}
+	}
+	if result.SourceKind != sourceKindSQLite && sourcePath != "" {
+		var probeOrigin *model.IssueOrigin
+		if len(issues) > 0 {
+			probeOrigin = issues[0].Origin
+		} else {
+			probe := []model.Issue{{ID: "_probe"}}
+			l.reader.attach(probe, sourcePath, len(result.AuthorityWarnings) == 0)
+			probeOrigin = probe[0].Origin
+		}
+		if probeOrigin != nil && probeOrigin.Tracker == "br" && probeOrigin.Database != "" {
+			known := false
+			for _, corrupt := range corruptSQLitePaths {
+				if sameResolvedWorkspaceFilePath(probeOrigin.Database, corrupt) {
+					known = true
+					break
+				}
+			}
+			if !known {
+				if sibErr := validateSQLiteSource(probeOrigin.Database); sibErr != nil {
+					corruptSQLitePaths = append(corruptSQLitePaths, probeOrigin.Database)
+					warnSourceFallback(fmt.Sprintf("sibling SQLite source %s failed validation: %v", probeOrigin.Database, sibErr))
+				}
+			}
+		}
+	}
+	if len(corruptSQLitePaths) > 0 || len(result.AuthorityWarnings) > 0 {
+		for i := range issues {
+			origin := issues[i].Origin
+			if origin == nil {
+				continue
+			}
+			for _, corrupt := range corruptSQLitePaths {
+				if origin.Database != "" && sameResolvedWorkspaceFilePath(origin.Database, corrupt) {
+					origin.Database = ""
+					origin.ReadOnlyReason = "sibling SQLite database is corrupt"
+					break
+				}
+			}
+			if origin.ReadOnlyReason == "" && len(result.AuthorityWarnings) > 0 {
+				origin.ReadOnlyReason = "source authority is incomplete or stale"
+			}
+		}
+	}
+
 	result.Issues = namespaceIssues(issues, prefix, localIDs, known)
 	result.TombstoneIDs = tombstoneIDs
 	return result
+}
+
+// bv's source-type names (internal/datasource, which Go forbids importing).
+const (
+	sourceKindSQLite     = "sqlite"
+	sourceKindJSONLLocal = "jsonl_local"
+)
+
+// canonicalWorkspaceDir is bv's canonicalizeDir: absolute, symlinks resolved.
+func canonicalWorkspaceDir(dir string) string {
+	clean := filepath.Clean(dir)
+	if abs, err := filepath.Abs(clean); err == nil {
+		if eval, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
+			return filepath.Clean(eval)
+		}
+		return filepath.Clean(abs)
+	}
+	return clean
+}
+
+func sameResolvedWorkspaceFilePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	norm := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if eval, err := filepath.EvalSymlinks(p); err == nil {
+			p = eval
+		}
+		return filepath.Clean(p)
+	}
+	return norm(a) == norm(b)
+}
+
+// hasWorkspaceSelectableSource is bv's: a JSONL export or a beads.db.
+func hasWorkspaceSelectableSource(beadsDir string) bool {
+	if _, err := loader.FindJSONLPath(beadsDir); err == nil {
+		return true
+	}
+	if info, err := os.Stat(filepath.Join(beadsDir, "beads.db")); err == nil && !info.IsDir() {
+		return true
+	}
+	return false
+}
+
+// workspaceCandidate is one source a member could be read from — bv's
+// datasource.DataSource, reduced to what the choice needs.
+type workspaceCandidate struct {
+	sqlite   bool
+	path     string
+	modTime  time.Time
+	priority int
+}
+
+// workspaceCandidates is bv's DiscoverSources for a tracker directory, with
+// worktree sources skipped as the workspace loader asks: a SQLite store
+// (metadata.json's, then beads.db) and the preferred local JSONL export.
+func workspaceCandidates(beadsDir string) []workspaceCandidate {
+	var out []workspaceCandidate
+	seen := map[string]bool{}
+	addDB := func(p string) {
+		p = filepath.Clean(p)
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		info, err := os.Stat(p)
+		if err != nil || info.IsDir() {
+			return
+		}
+		mod := info.ModTime()
+		if wal, werr := os.Stat(resolveWorkspaceTarget(p) + "-wal"); werr == nil && wal.ModTime().After(mod) {
+			mod = wal.ModTime()
+		}
+		out = append(out, workspaceCandidate{sqlite: true, path: p, modTime: mod, priority: 100})
+	}
+	if raw, err := os.ReadFile(filepath.Join(beadsDir, "metadata.json")); err == nil {
+		var meta struct {
+			Backend  string `json:"backend"`
+			Database string `json:"database"`
+		}
+		if json.Unmarshal(raw, &meta) == nil {
+			backend := strings.ToLower(strings.TrimSpace(meta.Backend))
+			if db := strings.TrimSpace(meta.Database); (backend == "" || backend == "sqlite") && db != "" {
+				if !filepath.IsAbs(db) {
+					db = filepath.Join(beadsDir, db)
+				}
+				addDB(db)
+			}
+		}
+	}
+	addDB(filepath.Join(beadsDir, "beads.db"))
+	if preferred, err := loader.FindJSONLPath(beadsDir); err == nil {
+		if info, serr := os.Stat(preferred); serr == nil && info.Mode().IsRegular() {
+			out = append(out, workspaceCandidate{path: preferred, modTime: info.ModTime(), priority: 50})
+		}
+	}
+	return out
+}
+
+// resolveWorkspaceTarget follows a symlinked database to the file SQLite
+// creates its -wal beside.
+func resolveWorkspaceTarget(p string) string {
+	if eval, err := filepath.EvalSymlinks(p); err == nil {
+		return eval
+	}
+	return p
+}
+
+func sortWorkspaceCandidates(sources []workspaceCandidate) {
+	rank := func(c workspaceCandidate) int {
+		if c.sqlite {
+			return 0
+		}
+		name := filepath.Base(c.path)
+		for i, preferred := range loader.PreferredJSONLNames {
+			if name == preferred {
+				return len(loader.PreferredJSONLNames) - i
+			}
+		}
+		return 0
+	}
+	sort.Slice(sources, func(i, j int) bool {
+		left, right := sources[i], sources[j]
+		if !left.modTime.Equal(right.modTime) {
+			return left.modTime.After(right.modTime)
+		}
+		if left.priority != right.priority {
+			return left.priority > right.priority
+		}
+		if rl, rr := rank(left), rank(right); rl != rr {
+			return rl > rr
+		}
+		return left.path < right.path
+	})
+}
+
+// maxJSONLErrorRate is bv's datasource.DefaultValidationOptions().MaxJSONLErrorRate.
+const maxJSONLErrorRate = 0.10
+
+// loadStandardRepoIssues is bv's `loadStandardRepoIssues`: the freshest of a
+// member's sources, falling back to the next when it is unreadable or mostly
+// errors. SQLite is read through vbx's own reader (sqlite.go), because bv's
+// is in an internal package.
+func loadStandardRepoIssues(
+	beadsDir string,
+	result *workspace.LoadResult,
+	corruptSQLitePaths *[]string,
+	warnSourceFallback func(string),
+	emitParseWarning func(string),
+) ([]model.Issue, string, error) {
+	sources := workspaceCandidates(beadsDir)
+	if len(sources) == 0 {
+		// Delegate to FindJSONLPath to preserve exact missing-source diagnostics.
+		jsonlPath, findErr := loader.FindJSONLPath(beadsDir)
+		if findErr != nil {
+			return nil, beadsDir, findErr
+		}
+		sources = []workspaceCandidate{{path: jsonlPath, priority: 50}}
+	}
+	sortWorkspaceCandidates(sources)
+
+	var lastErr error
+	var lastSourcePath string
+	for idx, candidate := range sources {
+		hasMore := idx < len(sources)-1
+		lastSourcePath = candidate.path
+
+		if candidate.sqlite {
+			if valErr := validateSQLiteSource(candidate.path); valErr != nil {
+				lastErr = valErr
+				*corruptSQLitePaths = append(*corruptSQLitePaths, candidate.path)
+				if hasMore {
+					warnSourceFallback(fmt.Sprintf("SQLite source %s failed validation, falling back: %v", candidate.path, valErr))
+					continue
+				}
+				return nil, candidate.path, valErr
+			}
+			snapshot, stats, dropped, readErr := LoadSQLite(candidate.path)
+			if readErr != nil {
+				lastErr = readErr
+				*corruptSQLitePaths = append(*corruptSQLitePaths, candidate.path)
+				if hasMore {
+					warnSourceFallback(fmt.Sprintf("SQLite source %s failed during read, falling back: %v", candidate.path, readErr))
+					continue
+				}
+				return nil, candidate.path, readErr
+			}
+			errCount := stats.Errors
+			total := stats.Valid + errCount
+			if errCount > 0 && hasMore && (total == 0 || float64(errCount)/float64(total) > maxJSONLErrorRate) {
+				lastErr = fmt.Errorf("SQLite source %s had %d issue/read errors", candidate.path, errCount)
+				*corruptSQLitePaths = append(*corruptSQLitePaths, candidate.path)
+				warnSourceFallback(fmt.Sprintf("SQLite source %s had %d errors, falling back", candidate.path, errCount))
+				continue
+			}
+			result.SourceKind = sourceKindSQLite
+			result.ParseStats = stats
+			for _, w := range dropped {
+				emitParseWarning(w)
+			}
+			return snapshot, candidate.path, nil
+		}
+
+		var stats loader.ParseStats
+		var buffered []string
+		options := loader.ParseOptions{
+			Stats:          &stats,
+			WarningHandler: func(msg string) { buffered = append(buffered, msg) },
+		}
+		issues, loadErr := loader.LoadIssuesFromFileWithOptions(candidate.path, options)
+		if loadErr != nil {
+			lastErr = loadErr
+			if hasMore {
+				warnSourceFallback(fmt.Sprintf("JSONL source %s failed to read, falling back: %v", candidate.path, loadErr))
+				continue
+			}
+			return nil, candidate.path, loadErr
+		}
+		if stats.Valid == 0 && stats.Errors+stats.Skipped > 0 {
+			emptyErr := fmt.Errorf("no issue records (%d non-issue/error lines, 0 valid issues)", stats.Errors+stats.Skipped)
+			lastErr = emptyErr
+			if hasMore {
+				warnSourceFallback(fmt.Sprintf("JSONL source %s contained no valid issues, falling back: %v", candidate.path, emptyErr))
+				continue
+			}
+			result.ParseStats = stats
+			for _, w := range buffered {
+				emitParseWarning(w)
+			}
+			return nil, candidate.path, emptyErr
+		}
+		if hasMore && stats.ErrorRate() > maxJSONLErrorRate {
+			lastErr = fmt.Errorf("JSONL error rate %.1f%% exceeds max %.1f%%", stats.ErrorRate()*100, maxJSONLErrorRate*100)
+			warnSourceFallback(fmt.Sprintf("JSONL source %s exceeded error threshold (%.1f%%), falling back", candidate.path, stats.ErrorRate()*100))
+			continue
+		}
+		result.SourceKind = sourceKindJSONLLocal
+		result.ParseStats = stats
+		for _, w := range buffered {
+			emitParseWarning(w)
+		}
+		return issues, candidate.path, nil
+	}
+
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no valid issue source found in %s", beadsDir)
+	}
+	return nil, lastSourcePath, lastErr
+}
+
+// validateSQLiteSource is bv's `validateSQLite` without the issue count: the
+// file opens read-only, passes `integrity_check`, and has an `issues` table
+// with the id, title and status columns.
+func validateSQLiteSource(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("cannot access file: %w", err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("path is a directory, not a file")
+	}
+	db, err := sql.Open("sqlite", sqliteReadOnlyDSN(path))
+	if err != nil {
+		return fmt.Errorf("cannot open database: %w", err)
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("cannot begin read-only transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var integrity string
+	if err := tx.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil {
+		return fmt.Errorf("integrity check failed: %w", err)
+	}
+	if integrity != "ok" {
+		return fmt.Errorf("database corrupt: %s", integrity)
+	}
+	var table string
+	err = tx.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='issues'").Scan(&table)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("missing issues table")
+	}
+	if err != nil {
+		return fmt.Errorf("cannot query schema: %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(issues)")
+	if err != nil {
+		return fmt.Errorf("cannot query table info: %w", err)
+	}
+	defer rows.Close()
+	columns := map[string]bool{}
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, colType string
+		var dflt interface{}
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return fmt.Errorf("cannot scan column info: %w", err)
+		}
+		columns[strings.ToLower(name)] = true
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("error iterating column info: %w", err)
+	}
+	for _, col := range []string{"id", "title", "status"} {
+		if !columns[col] {
+			return fmt.Errorf("missing required column: %s", col)
+		}
+	}
+	return nil
 }
 
 func workspaceLoadResultIdentity(result workspace.LoadResult) string {
@@ -467,6 +920,9 @@ func workspaceLoadResultIdentity(result workspace.LoadResult) string {
 func knownRepoPrefixes(repos []workspace.RepoConfig) map[string]bool {
 	prefixes := make(map[string]bool, len(repos))
 	for _, repo := range repos {
+		if !repo.IsEnabled() {
+			continue
+		}
 		if prefix := repo.GetPrefix(); prefix != "" {
 			prefixes[prefix] = true
 		}
