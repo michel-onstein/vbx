@@ -33,7 +33,7 @@ struct TimeTravelTests {
         }
 
         await store.travel(to: revision.sha)
-        store.returnToNow()
+        await store.returnToNow()
 
         #expect(!store.isTimeTravelling)
         #expect(store.timeTravel.badges.isEmpty)
@@ -50,6 +50,24 @@ struct TimeTravelTests {
         // where badges refer to a comparison that never happened.
         #expect(!store.isTimeTravelling)
         #expect(store.pastIssues.isEmpty)
+        #expect(store.timeTravelError != nil, "the failure is reported where travel is driven")
+        #expect(store.historyError == nil, "not through the History view's error")
+        await store.close()
+    }
+
+    @Test("Leaving time travel recomputes the uncommitted marks (vbx-dma)")
+    func returnToNowRecomputesMarks() async {
+        let store = await Fixture.loadedStore()
+        await store.loadRevisions()
+        guard let revision = store.revisions.revisions.first else {
+            await store.close()
+            return
+        }
+        await store.travel(to: revision.sha)
+        await store.refreshDirtyState()
+        #expect(!store.dirtyBeads.isKnown, "marks are unknown while travelling")
+        await store.returnToNow()
+        #expect(store.dirtyBeads.isKnown, "marks are recomputed on return")
         await store.close()
     }
 

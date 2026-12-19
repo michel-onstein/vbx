@@ -16,7 +16,7 @@ struct RevisionScrubber: View {
         Menu {
             if store.isTimeTravelling {
                 Button {
-                    store.returnToNow()
+                    Task { await store.returnToNow() }
                 } label: {
                     Label("Return to now", systemImage: "arrow.uturn.forward")
                 }
@@ -63,6 +63,17 @@ struct TimeTravelBanner: View {
     @EnvironmentObject var store: ProjectStore
 
     var body: some View {
+        if let error = store.timeTravelError, !store.isTimeTravelling {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text("Could not compare: \(error)").font(.caption)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.orange.opacity(0.12))
+            .overlay(alignment: .bottom) { Divider() }
+        }
         if store.isTimeTravelling {
             let summary = store.timeTravel.diff.summary
             HStack(spacing: 12) {
@@ -108,7 +119,7 @@ struct TimeTravelBanner: View {
 
                 Spacer()
 
-                Button("Return to now") { store.returnToNow() }
+                Button("Return to now") { Task { await store.returnToNow() } }
                     .buttonStyle(.borderless)
                     .font(.caption)
             }

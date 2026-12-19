@@ -21,18 +21,17 @@
     <key>com.apple.security.app-sandbox</key>                          <true/>
 
     <!--
-        The user grants a workspace folder through the Open panel. Read-only:
-        vbx never writes bead data, and asking for write access it does not use
-        is the kind of thing App Review asks about.
-
-        This is also why `.bv/` — the semantic index, the saved baseline — is
-        written to the container rather than into the workspace in this build.
+        The user grants a workspace folder through the Open panel. Read-write:
+        vbx edits beads, and records correlation verdicts, the drift baseline,
+        recipes and triage feedback into the workspace, where bv and br read
+        them. Read-only made every one of those fail in this build (ADR-031).
     -->
-    <key>com.apple.security.files.user-selected.read-only</key>        <true/>
+    <key>com.apple.security.files.user-selected.read-write</key>       <true/>
 
     <!--
         Security-scoped bookmarks, so reopening a recent workspace does not
-        re-prompt for the same folder every launch.
+        re-prompt for the same folder every launch. `WorkspaceBookmarks`
+        creates one on Open and the store holds the access for the session.
     -->
     <key>com.apple.security.files.bookmarks.app-scope</key>            <true/>
 

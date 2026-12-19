@@ -298,6 +298,15 @@ public final class ProjectStore: ObservableObject {
     /// write into real preferences.
     @Published public var recents = RecentWorkspaces.shared
 
+    /// The grants that let a sandboxed build reach a workspace again after a
+    /// relaunch (ADR-031). Tests substitute their own, like ``recents``.
+    public var bookmarks = WorkspaceBookmarks.shared
+
+    /// Security-scoped access to the open workspace, started for as long as
+    /// the session lasts so every write happens under it. Replaced on every
+    /// open and dropped on ``close()``.
+    public internal(set) var workspaceAccess: WorkspaceAccess?
+
     /// The only thing that writes bead data. See ``BeadWriter`` for why it
     /// goes through `br` rather than touching the JSONL.
     @Published public var writer = BeadWriter()
@@ -508,6 +517,10 @@ public final class ProjectStore: ObservableObject {
     /// The historical bead set, for showing a bead as it was.
     @Published public private(set) var pastIssues: [String: Issue] = [:]
     @Published public private(set) var timeTravelLoading = false
+    /// Why the last attempt to travel failed. This is the scrubber's own error,
+    /// shown beside it: `historyError` belongs to the History view and is not on
+    /// screen where the user asked for the comparison (vbx-dma).
+    @Published public private(set) var timeTravelError: String?
 
     // MARK: Static site export
     public private(set) var siteBundle: SiteBundle { get { scope.siteBundle } set { scope.siteBundle = newValue } }
@@ -922,7 +935,7 @@ public final class ProjectStore: ObservableObject {
             arguments: Array(CommandLine.arguments.dropFirst()),
             environment: ProcessInfo.processInfo.environment,
             currentDirectory: FileManager.default.currentDirectoryPath,
-            probe: Self.canOpen)
+            probe: grantedProbe)
     }
 
     /// - Parameter probe: injected so tests can drive discovery without a
@@ -969,7 +982,14 @@ public final class ProjectStore: ObservableObject {
     /// so a workspace that has since moved leaves the window in the neutral
     /// empty state rather than reporting a failure nobody asked for.
     public func openRestoredWorkspace(path: String) async {
-        await openRestoredWorkspace(path: path, probe: Self.canOpen)
+        await openRestoredWorkspace(path: path, probe: grantedProbe)
+    }
+
+    /// ``canOpen(_:)`` with the path's grant started: in a sandbox, a
+    /// remembered workspace cannot even be probed until its bookmark is
+    /// resolved (ADR-031).
+    var grantedProbe: (String) -> Bool {
+        { [bookmarks] path in bookmarks.withAccess(path) { Self.canOpen(path) } }
     }
 
     func openRestoredWorkspace(path: String, probe: (String) -> Bool) async {
@@ -994,6 +1014,9 @@ public final class ProjectStore: ObservableObject {
         panel.delegate = guardDelegate
         defer { panel.delegate = nil }
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        // The panel's URL is the grant; keep it so a relaunch can reopen the
+        // workspace without asking again (ADR-031).
+        bookmarks.remember(url)
         Task { await open(path: url.path) }
     }
 
@@ -1017,6 +1040,10 @@ public final class ProjectStore: ObservableObject {
         // held for the workspace being left describes this one, and a failed
         // open leaves no workspace for it to describe.
         replaceWorkspaceScope()
+        // Started before the engine reads anything and held for the session,
+        // so its in-process writes and `br`'s run with the grant active
+        // (ADR-031). Assigning releases the previous workspace's.
+        workspaceAccess = bookmarks.access(path)
 
         do {
             // The app links a commit naming any of the workspace's br-minted
@@ -1042,7 +1069,7 @@ public final class ProjectStore: ObservableObject {
                 // a single repository offered that repository's commits
                 // (vbx-bcq). The scrubber reloads per source.
                 revisions = .empty
-                returnToNow()
+                clearTimeTravel()
             }
             try await refreshAll()
             // Positions name beads, and the previous workspace's beads do not
@@ -1084,6 +1111,7 @@ public final class ProjectStore: ObservableObject {
             self.loadError = error.localizedDescription
             self.info = nil
             self.openedPath = nil
+            self.workspaceAccess = nil
             self.issues = []
             self.metrics = .empty
             self.actionable = []
@@ -1477,6 +1505,7 @@ public final class ProjectStore: ObservableObject {
     public func close() async {
         stopWatching()
         await engine.close()
+        workspaceAccess = nil
     }
 
     // MARK: - Search
@@ -2322,6 +2351,7 @@ public final class ProjectStore: ObservableObject {
         guard isLoaded, !timeTravelLoading, timeTravelUnavailableReason == nil else { return }
         timeTravelLoading = true
         defer { timeTravelLoading = false }
+        timeTravelError = nil
 
         do {
             timeTravel = try await engine.diff(since: revision)
@@ -2329,15 +2359,25 @@ public final class ProjectStore: ObservableObject {
             pastIssues = Dictionary(
                 snapshot.issues.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         } catch {
-            historyError = error.localizedDescription
-            returnToNow()
+            await returnToNow()
+            timeTravelError = error.localizedDescription
         }
     }
 
-    /// Leaves time travel.
-    public func returnToNow() {
+    /// Leaves time travel, and recomputes the uncommitted marks.
+    ///
+    /// `refreshDirtyState()` sets the marks to unknown while time travelling, so
+    /// anything that changed meanwhile left the gutter empty; nothing else
+    /// would redraw it until the next reload or commit (vbx-dma).
+    public func returnToNow() async {
+        clearTimeTravel()
+        await refreshDirtyState()
+    }
+
+    private func clearTimeTravel() {
         timeTravel = .empty
         pastIssues = [:]
+        timeTravelError = nil
     }
 
     /// The badge a bead earned between the chosen revision and now.

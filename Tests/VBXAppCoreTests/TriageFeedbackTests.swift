@@ -141,9 +141,11 @@ func resetReturnsToDefaultWeights() async throws {
     await store.close()
 }
 
-/// The App Store build holds the workspace read-only (ADR-025), so the
-/// engine's in-process write is refused there. That must reach the panel as an
-/// error and change nothing — not record a verdict the file never got.
+/// A workspace the process may not write — permissions, a read-only volume,
+/// or in the App Store build a grant that is missing or was revoked
+/// (ADR-025, ADR-031) — refuses the engine's in-process write. That must reach
+/// the panel as an error and change nothing — not record a verdict the file
+/// never got.
 @MainActor
 @Test("A workspace the process cannot write reports the error and changes nothing")
 func deniedWriteReportsAndChangesNothing() async throws {
@@ -165,5 +167,29 @@ func deniedWriteReportsAndChangesNothing() async throws {
     #expect(!FileManager.default.fileExists(atPath: beads.appendingPathComponent("feedback.json").path))
     #expect(store.triageVerdicts.isEmpty)
     #expect(store.triageFeedbackState?.totalEvents == 0)
+    await store.close()
+}
+
+/// The App Store build writes under the workspace's security-scoped grant
+/// (ADR-031), so the store must still hold it when the engine writes. This is
+/// the switch ADR-025 said the denied-write test would show: a granted
+/// workspace records, with access started for the whole session.
+@MainActor
+@Test("A granted workspace records feedback with its access still started")
+func grantedWriteRecordsUnderAccess() async throws {
+    let dir = try scratchWorkspace(withFeedback: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = ProjectStore()
+    store.bookmarks = WorkspaceBookmarks(
+        defaults: UserDefaults(suiteName: "vbx-bookmarks-\(UUID().uuidString)")!)
+    store.bookmarks.remember(dir)
+    await store.open(path: dir.path)
+    let id = try #require(store.triage.recommendations.first?.id)
+
+    await store.recordTriageFeedback(.accept, for: id)
+
+    #expect(store.workspaceAccess?.isActive == true)
+    #expect(store.triageFeedbackError == nil)
+    #expect(try events(in: dir).count == 1)
     await store.close()
 }

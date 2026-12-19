@@ -4,6 +4,14 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — Uncommitted marks stayed empty after "Return to now" (vbx-dma)
+
+**Symptom:** a change during time travel left the gutter without marks after returning to now; a failed travel showed
+nowhere the user was looking. **Cause:** `refreshDirtyState()` sets the marks unknown while travelling and
+`returnToNow()` did not recompute; the failure went to `historyError`. **Fix:** `returnToNow()` recomputes; failure goes
+to `timeTravelError`, shown in the banner. **Regression tests:** `returnToNowRecomputesMarks` and
+`unresolvableRevision` (`Tests/VBXUITests/TimeTravelTests.swift`).
+
 ## 2026-12-18 — `--robot-graph` carried no `generated_at`, and parity-check could not see it (vbx-cofd)
 
 **Symptom:** `vbx-cli --robot-graph` (every format) omitted `generated_at`, which bv leads the payload with.

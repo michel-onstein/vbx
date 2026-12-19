@@ -327,6 +327,7 @@ there.
 runtime, keeping the CLI, shell hooks and unrestricted repository access.
 `--app-store` builds a sandboxed app with `user-selected.read-only`, app-scope
 bookmarks and network-client, and **removes `vbx-cli` from the bundle**.
+*Since ADR-031 the grant is `user-selected.read-write`.*
 
 Both are built from one staged copy of the same `vbx.app`, so the difference is
 signing and contents rather than a separate build.
@@ -1463,6 +1464,12 @@ gains read-write access with security-scoped bookmarks. The write then has to
 happen while that access is started, and the denied-write test is where the
 switch shows up.
 
+**Revisited by ADR-031.** The App Store build now asks for read-write and the
+store holds the bookmark's access for the session, so the write happens with
+it started. The decision here — in-process, through the engine — stands; the
+denied-write test now describes a missing or revoked grant, and
+`grantedWriteRecordsUnderAccess` asserts the granted case.
+
 ## ADR-026 — Workspace discovery is bv's: a reachable `.beads` wins, in the app too
 
 **Date:** 2026-10-02 · **Status:** Accepted, implemented
@@ -1908,3 +1915,57 @@ shown.
   checkpoints off, edits a title and adds a label in the WAL alone, and
   asserts both are loaded. `TestLoadSQLiteReportsAWALItCannotRead` makes the
   `-wal` unreadable and asserts the fallback and its warning.
+
+## ADR-031 — The App Store build asks for read-write, and holds a bookmark's access for the session
+
+**Date:** 2026-12-18 · **Status:** Accepted, implemented (unproven in a signed sandboxed build)
+
+**Context.** ADR-010 gave the App Store build `files.user-selected.read-only`,
+on the grounds that "vbx never writes bead data". That stopped being true when
+editing shipped (ADR-011, ADR-014, ADR-022), and the engine writes into the
+workspace in-process too: correlation verdicts, the drift baseline, recipes,
+triage feedback (ADR-025). In that build every one of them failed. Separately,
+nothing ever made a security-scoped bookmark, so recents, window restoration
+and `vbx://` links reopened by a path string, which in a sandbox grants nothing
+after a relaunch. vbx-vnv.
+
+**Decision.**
+
+- **Ask for `files.user-selected.read-write`.** ADR-011 says there is one vbx
+  with every feature; a read-only grant made the App Store build a viewer by
+  accident rather than by decision. Writing to a folder the user picked is what
+  the entitlement exists for, and the template says why it is needed.
+- **`WorkspaceBookmarks`** (VBXAppCore) makes an app-scope bookmark from the
+  Open panel's URL — the URL that carries the grant — and keeps the newest 20,
+  keyed by standardized path. A grant for a folder covers paths inside it.
+- **`ProjectStore` holds a `WorkspaceAccess` for the session.** `open(path:)`
+  resolves the covering bookmark and starts access before the engine reads
+  anything; the token is replaced on the next open and dropped on a failed open
+  and on `close()`. So `br`'s writes and the engine's in-process ones happen
+  with access started. A stale bookmark is re-made while access is active.
+- **Discovery and restoration probe under the grant** (`grantedProbe`), since
+  in a sandbox a remembered workspace cannot even be probed without it.
+
+**Alternatives.**
+
+- *Stay read-only and make the App Store build a viewer.* Rejected: it
+  contradicts ADR-011, and the write paths would each need a "not in this
+  build" state rather than failing with an error.
+- *Write to the app's container instead.* Rejected for the reason ADR-025
+  gives: bv and `br` read the workspace, not vbx's container.
+- *Start access around each write.* Rejected: the engine's watcher, its reads
+  and `br` all touch the workspace between writes, and a per-call grant on a
+  URL rebuilt from a path does nothing (ADR-025).
+
+**Consequences.**
+
+- The Developer ID build is unchanged in effect: it is not sandboxed, a
+  bookmark is made and resolved there too, and access starting is harmless.
+- **Unverified until a signed App Store build is run.** Headless tests prove
+  the bookmark round-trip, the session lifetime of the access and that a
+  granted write lands with access started; only a sandboxed build shows a
+  path being unreadable without it. Whether `br`, a separate process, may use
+  the app's grant is a sandbox question of its own (ADR-020 already keeps the
+  app from spawning bv), and the Recent Workspaces menu's existence filter
+  still stats paths without a grant.
+- App Review is asked to approve read-write rather than read-only.
