@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.41.2 — 2026-12-19
+
+### Fixes
+
+- fix(cli): a recipe's unblock credit honours its type, assignee and repo filters (vbx-n8pu) ([#206](https://github.com/michel-onstein/vbx/pull/206))
+
 ## 0.41.1 — 2026-12-19
 
 ### Fixes
