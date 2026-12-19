@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — One guarded write path for bead edits (vbx-vx1)
+
+`setPriority` (single and multiple), `setLabel` and `setTitle` are thin calls into
+`ProjectStore.performEdit(on:grouping:_:)`, which carries `canEditBeads`, the immutable-bead refusal, tracker
+resolution, reporting and the reload. `BeadWriter.Edit` now owns its argument vector (`arguments(for:ifUnchangedSince:)`),
+and `apply(_:to:in:ifUnchangedSince:)` is the one single-bead write, so the next editable field is a new `Edit`
+case. Behaviour is unchanged except that single-bead `setPriority` now refuses a closed bead like the others
+(regression test in `MultiRepoWriteTests`), and `setLabel` reports through the same path.
+
 ## 2026-12-18 — One envelope helper, spliced not re-encoded (vbx-gv0u)
 
 `withProvenance`, `withEnvelope`, `mergeTopLevel` and `overlayEnvelope` are one `Session.envelope(payload,
