@@ -137,10 +137,7 @@ struct HealthPanel: View {
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(.title3.monospacedDigit().weight(.medium))
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
+        StatView(value: value, label: label, valueFont: .title3.monospacedDigit().weight(.medium))
     }
 }
 

@@ -892,19 +892,7 @@ struct StatusChip: View {
 
     /// Colour is never the only signal — the SF Symbol carries the same
     /// meaning for colour-blind users and in monochrome.
-    private var tint: Color {
-        switch status {
-        case .open: .blue
-        case .inProgress: .orange
-        case .blocked: .red
-        case .review: .purple
-        case .deferred, .draft: .gray
-        case .pinned, .hooked: .teal
-        case .closed: .green
-        case .tombstone: .secondary
-        case .unknown: .secondary
-        }
-    }
+    private var tint: Color { status.tint }
 }
 
 /// A bead's `defer_until`, as the list draws it.

@@ -18,6 +18,30 @@ for an analyzer a reload replaced. Tests: `EngineConcurrencyTests` (a held call,
 with reads, close and open around it) and `concurrency_test.go` (every long call beside the reads,
 under `go test -race`, plus deterministic reload-overtakes-Phase-2 cases).
 
+## 2026-12-18 — One status tint, one label pill, one stat view (vbx-ek88)
+
+`IssueStatus.tint` (`Sources/VBXUI/SharedViews.swift`) is the only status-to-colour map: the list's
+`StatusChip` and the graph's nodes read it, and the graph legend is generated from
+`IssueStatus.graphLegend`, so it now names review and deferred too and pinned/hooked are teal in the
+graph as in the list. `LabelPills` (over `LabelPill`) draws every label in the inspector, board,
+alerts and flow matrix, keyed by position so a duplicate label no longer collides. `StatView`
+replaces the seven private value-over-caption helpers. Tests: `SharedViewsTests`.
+
+---
+
+## 2026-12-18 — The table's sort descriptors follow the store (vbx-cnv)
+
+`BeadTable.Coordinator.applySortIndicator` now sets `NSTableView.sortDescriptors` from the store's sort
+(and after a refused header sort), so the next header click starts or toggles from the right state.
+
+## 2026-12-18 — every script answers --help from its own header (vbx-vzrc)
+
+`release.sh`, `signing-setup.sh`, `version-bump.sh` and `package-app.sh` printed their header by fixed
+line ranges, two already off by a line (they ended with `set -euo pipefail`). All now use the
+self-ending `sed -n '3,/^[^#]/p'` form, and `build-app.sh`, `build-engine.sh`, `build-icon.sh` and
+`version.sh` gained `-h|--help` instead of exiting 2. `scripts/test-script-help.py` (verify step
+`script-help`) runs every `scripts/*.sh --help`/`-h`, asserting exit 0 and no `set -` line.
+
 ## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
 
 `Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for

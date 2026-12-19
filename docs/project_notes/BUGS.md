@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — The next header click toggled the wrong way after the sort moved elsewhere (vbx-cnv)
+
+**Symptom:** sort by Title from the header, pick Priority with the `s` key or the Sort menu, click Title
+and it toggled to descending. **Cause:** `applySortIndicator` drew the chevron from the store but left
+`NSTableView.sortDescriptors` at the old value (and a refused sort left the refused one), and AppKit
+decides first-click versus toggle from its own descriptors. **Fix:** `syncSortDescriptors` writes the
+store's sort into the table on every sync, behind a flag so the write is not read as a click; a refusal
+also clears the indicator cache. **Regression test:** `BeadTable update churn` /
+`descriptorsFollowStoreSort` and `refusedSortRestoresDescriptors`.
+
 ## 2026-12-18 — The repo badge changed colour on every launch (vbx-d3s)
 
 **Symptom:** a repository's badge colour differed between launches. **Cause:** `RepoBadge.tint` indexed

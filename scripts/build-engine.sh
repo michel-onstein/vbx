@@ -35,6 +35,7 @@ for arg in "$@"; do
   case "$arg" in
     --universal) UNIVERSAL=1 ;;
     --check) CHECK=1 ;;
+    -h|--help) sed -n '3,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done

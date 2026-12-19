@@ -114,12 +114,7 @@ struct BoardCard: View {
 
             if !issue.labels.isEmpty {
                 HStack(spacing: 4) {
-                    ForEach(issue.labels.prefix(3), id: \.self) { label in
-                        Text(label)
-                            .font(.caption2)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
-                    }
+                    LabelPills(labels: Array(issue.labels.prefix(3)))
                     if issue.labels.count > 3 {
                         Text("+\(issue.labels.count - 3)")
                             .font(.caption2).foregroundStyle(.tertiary)

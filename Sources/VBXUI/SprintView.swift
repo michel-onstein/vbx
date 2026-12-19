@@ -129,10 +129,7 @@ struct SprintView: View {
     }
 
     private func stat(_ value: String, _ name: String, tint: Color = .primary) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(value).font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(tint)
-            Text(name).font(.caption2).foregroundStyle(.secondary)
-        }
+        StatView(value: value, label: name, tint: tint, alignment: .trailing)
     }
 
     private var burndownChart: some View {
