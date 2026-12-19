@@ -46,11 +46,8 @@ type deployRequest struct {
 
 // deployGitHub pushes a bundle to GitHub Pages.
 func (s *Session) deployGitHub(req []byte) ([]byte, error) {
-	var r deployRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("export_deploy requires a request")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[deployRequest](req, fmt.Errorf("export_deploy requires a request"))
+	if err != nil {
 		return nil, err
 	}
 	switch {
@@ -313,10 +310,8 @@ func (s *Session) cloudflareInstructions(req []byte) ([]byte, error) {
 		BundlePath string `json:"bundle_path"`
 		Project    string `json:"project"`
 	}
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 	if r.Project == "" && r.BundlePath != "" {
 		r.Project = export.SuggestProjectName(r.BundlePath)

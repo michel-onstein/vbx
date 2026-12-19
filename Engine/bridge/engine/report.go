@@ -75,10 +75,8 @@ type reportPayload struct {
 // exportReport renders a report the way `bv --export` does.
 func (s *Session) exportReport(req []byte) ([]byte, error) {
 	var r reportRequest
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 
 	var active *recipe.Recipe

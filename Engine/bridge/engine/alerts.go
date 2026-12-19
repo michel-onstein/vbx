@@ -161,10 +161,8 @@ type alertsRequest struct {
 // alerts compares the workspace against its saved baseline, if any.
 func (s *Session) alerts(req []byte) ([]byte, error) {
 	var r alertsRequest
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 
 	v, err := s.view(r.scopeRequest)
@@ -434,10 +432,8 @@ type baselineRequest struct {
 // from.
 func (s *Session) saveBaseline(req []byte) ([]byte, error) {
 	var r baselineRequest
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 
 	dir := s.projectDir()

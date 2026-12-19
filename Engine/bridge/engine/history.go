@@ -81,14 +81,7 @@ type historyRequest struct {
 }
 
 func decodeHistoryRequest(req []byte) (historyRequest, error) {
-	var r historyRequest
-	if len(req) == 0 {
-		return r, nil
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
-		return r, err
-	}
-	return r, nil
+	return decode[historyRequest](req)
 }
 
 func intOr(v *int, fallback int) int {
@@ -695,11 +688,8 @@ func (s *Session) correlationFeedback() ([]byte, error) {
 // feedback applied — bv's generateRawCorrelationReport — so a second verdict
 // on the same link does not record the first one's pinned 1.0.
 func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) ([]byte, error) {
-	var r feedbackRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("feedback requires \"sha\" and \"bead_id\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[feedbackRequest](req, fmt.Errorf("feedback requires \"sha\" and \"bead_id\""))
+	if err != nil {
 		return nil, err
 	}
 	if r.SHA == "" || r.BeadID == "" {
@@ -745,14 +735,11 @@ func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) (
 
 // commitPatch renders one commit's diff, optionally narrowed to one file.
 func (s *Session) commitPatch(req []byte) ([]byte, error) {
-	var r struct {
+	r, err := decodeRequired[struct {
 		SHA  string `json:"sha"`
 		Path string `json:"path"`
-	}
-	if len(req) == 0 {
-		return nil, fmt.Errorf("commit_patch requires a \"sha\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	}](req, fmt.Errorf("commit_patch requires a \"sha\""))
+	if err != nil {
 		return nil, err
 	}
 	if r.SHA == "" {
