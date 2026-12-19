@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — One envelope helper, spliced not re-encoded (vbx-gv0u)
+
+`withProvenance`, `withEnvelope`, `mergeTopLevel` and `overlayEnvelope` are one `Session.envelope(payload,
+dataHash, scope, mode)` (provenance.go), with `envelopeProvenance`, `envelopeFull` and `envelopeOverride` for
+the three rules they spelt. It appends the envelope's keys to the payload's encoded bytes instead of decoding
+to a map and encoding again, so a payload's values pass through byte for byte and its keys keep their encoded
+order, the envelope's following sorted. `robotEnvelope` is gone: the hand-built handlers (suggest, priority,
+next, insights, capacity) take the hash from the view they already hold instead of re-reading the session
+under a second lock. Parity against bv v0.26.0 matches and byte stability holds. Tests: envelope splice and
+mode tests in provenance_test.go; `enginePayloadIsGoSpelling` no longer asserts a whole-object key sort.
+
 ## 2026-12-18 — Long engine calls no longer block the others (vbx-7it5)
 
 `BeadsEngine` stopped serialising a session's calls. Every `vbx_call` (and `vbx_open`) runs on

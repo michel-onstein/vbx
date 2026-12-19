@@ -181,7 +181,7 @@ func (s *Session) alerts(req []byte) ([]byte, error) {
 
 	// bv's robot envelope sits at the top level beside the alerts, as it does
 	// in bv's own payload (vbx-6su).
-	return s.withEnvelope(map[string]any{
+	return s.envelope(map[string]any{
 		"alerts":       filtered,
 		"has_baseline": hasBaseline,
 		"baseline":     baselineInfo,
@@ -191,7 +191,7 @@ func (s *Session) alerts(req []byte) ([]byte, error) {
 			"warning":  warning,
 			"info":     info,
 		},
-	}, v.dataHash, v.scope)
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 // computeDrift runs the drift calculator over an analysis set against the saved

@@ -20,17 +20,6 @@ import (
 // same field names, because the parity harness compares them byte for byte
 // against `bv` and a nearly-right payload is just a failing one.
 
-// robotEnvelope is the header most robot payloads carry.
-func (s *Session) robotEnvelope() (string, string) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	hash := ""
-	if s.analyzer != nil {
-		hash = s.analyzer.DataHash()
-	}
-	return robotNow().UTC().Format(time.RFC3339), hash
-}
-
 // suggest reports hygiene problems: duplicates, missing dependencies, labels
 // and cycles.
 //
@@ -77,9 +66,9 @@ func (s *Session) suggest(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, hash := s.robotEnvelope()
-	return s.withProvenance(
-		analysis.GenerateRobotSuggestOutput(v.issues, config, hash), hash, v.scope)
+	hash := v.dataHash
+	return s.envelope(
+		analysis.GenerateRobotSuggestOutput(v.issues, config, hash), hash, v.scope, envelopeProvenance)
 }
 
 // priority ranks beads whose priority looks wrong, with the reasoning.
@@ -172,7 +161,6 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 		}
 	}
 
-	generated, hash := s.robotEnvelope()
 	filters := map[string]any{"max_results": maxResults}
 	if r.MinConfidence > 0 {
 		filters["min_confidence"] = r.MinConfidence
@@ -184,9 +172,7 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 		filters["by_assignee"] = r.ByAssignee
 	}
 
-	return s.withProvenance(map[string]any{
-		"generated_at":       generated,
-		"data_hash":          hash,
+	return s.envelope(map[string]any{
 		"recommendations":    filtered,
 		"field_descriptions": analysis.DefaultFieldDescriptions(),
 		"filters":            filters,
@@ -195,7 +181,7 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 			"recommendations": len(filtered),
 			"high_confidence": highConfidence,
 		},
-	}, hash, v.scope)
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 func containsExact(values []string, needle string) bool {
@@ -308,9 +294,9 @@ func (s *Session) next(req []byte) ([]byte, error) {
 	}
 	triage := analysis.ComputeTriageWithOptionsAndTime(issues, opts, now)
 
-	generated, hash := s.robotEnvelope()
+	hash := v.dataHash
 	output := nextOutput{
-		GeneratedAt: generated,
+		GeneratedAt: robotNow().UTC().Format(time.RFC3339),
 		DataHash:    hash,
 		Phase2Ready: triage.Meta.Phase2Ready,
 		Status:      triage.Status,
@@ -332,7 +318,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 			Message: "Readiness is provisional; inspect source_authority for failed sources, dropped records, or stale fallback.",
 			Repair:  "Restore or refresh the affected sources and rerun the command before claiming work.",
 		}}
-		return s.withProvenance(output, hash, v.scope)
+		return s.envelope(output, hash, v.scope, envelopeProvenance)
 	}
 
 	if len(picks) == 0 {
@@ -343,7 +329,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 			Message:  "No open, unblocked, unassigned non-epic recommendation passed the robot-next claimability filter.",
 			Repair:   "Use br ready --json or scripts/br_retry.sh actionable --json for authoritative claim candidates.",
 		}}
-		return s.withProvenance(output, hash, v.scope)
+		return s.envelope(output, hash, v.scope, envelopeProvenance)
 	}
 
 	byID := make(map[string]model.Issue, len(issues))
@@ -373,7 +359,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 			Message:  strings.Join(unsafeReasons, "; "),
 			Repair:   "Use the authoritative Beads actionable queue plus claim gate before claiming work.",
 		}}
-		return s.withProvenance(output, hash, v.scope)
+		return s.envelope(output, hash, v.scope, envelopeProvenance)
 	}
 
 	if reasons := triage.Status.ClaimUnsafeReasons(); len(reasons) > 0 {
@@ -385,7 +371,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 			Message:  strings.Join(reasons, "; "),
 			Repair:   "Retry bv --robot-next after graph metrics are available, or use the authoritative Beads actionable queue plus claim gate.",
 		}}
-		return s.withProvenance(output, hash, v.scope)
+		return s.envelope(output, hash, v.scope, envelopeProvenance)
 	}
 
 	actions := byID[top.ID].Actions(true)
@@ -400,7 +386,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 			Code: "live_action_route_unavailable", Severity: "info",
 			Message: actions.UnavailableReason,
 		}}
-		return s.withProvenance(output, hash, v.scope)
+		return s.envelope(output, hash, v.scope, envelopeProvenance)
 	}
 
 	output.Actionable = true
@@ -410,7 +396,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 	output.Reasons = top.Reasons
 	output.Unblocks = top.Unblocks
 	output.ClaimCmd = actions.Claim.Shell
-	return s.withProvenance(output, hash, v.scope)
+	return s.envelope(output, hash, v.scope, envelopeProvenance)
 }
 
 // claimabilityReasons lists why a bead cannot be claimed, in bv's order — an
@@ -476,12 +462,9 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 	}
 	stats.WaitForPhase2()
 
-	generated, hash := s.robotEnvelope()
-	return s.withProvenance(map[string]any{
-		"generated_at": generated,
-		"data_hash":    hash,
-		"insights":     stats.GenerateInsights(50),
-		"status":       stats.Status(),
+	return s.envelope(map[string]any{
+		"insights": stats.GenerateInsights(50),
+		"status":   stats.Status(),
 		"full_stats": map[string]any{
 			// The key names differ from the accessor names, which is bv's
 			// choice and therefore ours.
@@ -495,7 +478,7 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 			"slack":               limitFloatMap(stats.Slack(), limit),
 			"articulation_points": limitSlice(stats.ArticulationPoints(), limit),
 		},
-	}, hash, v.scope)
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 // limitFloatMap keeps the highest-valued entries.
@@ -623,5 +606,5 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 	// bv writes data_hash from its envelope, so it is there even when the
 	// exporter returns an empty graph — an unknown label — and leaves it unset.
 	result.DataHash = dataHash
-	return s.withProvenance(result, dataHash, v.scope)
+	return s.envelope(result, dataHash, v.scope, envelopeProvenance)
 }

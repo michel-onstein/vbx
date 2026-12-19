@@ -194,7 +194,7 @@ func (s *Session) searchIssues(req []byte) ([]byte, error) {
 
 	if mode == "text" {
 		payload["results"] = textResults(results, limit, titles)
-		return s.withEnvelope(payload, v.dataHash, v.scope)
+		return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 	}
 
 	weights, preset, err := resolveWeights(r)
@@ -217,7 +217,7 @@ func (s *Session) searchIssues(req []byte) ([]byte, error) {
 	payload["ranking_time"] = rankingTime
 	payload["preset"] = preset
 	payload["weights"] = weights
-	return s.withEnvelope(payload, v.dataHash, v.scope)
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 }
 
 // vectorIndex loads or builds the workspace's vector index.

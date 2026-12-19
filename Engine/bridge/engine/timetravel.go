@@ -221,7 +221,7 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 	diff := analysis.CompareSnapshots(from, to)
 	diff.ToTimestamp = robotNow()
 
-	return s.withEnvelope(map[string]any{
+	return s.envelope(map[string]any{
 		"requested_revision": r.Revision,
 		"resolved_revision":  hash.String(),
 		"short_revision":     shortHash(hash.String()),
@@ -229,7 +229,7 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 		"to_data_hash":       v.dataHash,
 		"diff":               diff,
 		"badges":             diffBadges(diff),
-	}, v.dataHash, v.scope)
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 // withoutTombstones is the visible part of a record set, as bv's loaders

@@ -53,10 +53,10 @@ func (s *Session) sprintList(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.withEnvelope(map[string]any{
+	return s.envelope(map[string]any{
 		"sprints":      sprints,
 		"sprint_count": len(sprints),
-	}, analysis.ComputeDataHash(v.issues), v.scope)
+	}, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
 }
 
 type sprintRequest struct {
@@ -136,12 +136,12 @@ func (s *Session) sprintShow(req []byte) ([]byte, error) {
 		}
 	}
 
-	return s.withEnvelope(map[string]any{
+	return s.envelope(map[string]any{
 		"sprint":  found,
 		"issues":  members,
 		"missing": missing,
 		"active":  found.IsActive(),
-	}, analysis.ComputeDataHash(v.issues), v.scope)
+	}, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
 }
 
 // burndown computes one sprint's burndown, ideal line, projection, scope
@@ -184,7 +184,7 @@ func (s *Session) burndown(req []byte) ([]byte, error) {
 	// bv inlines the burndown under its robot envelope, so vbx does too. Its
 	// data_hash is taken over the issues the burndown read — the scoped set
 	// under a scope, and the same as the session's otherwise.
-	return s.withEnvelope(payload, analysis.ComputeDataHash(issues), v.scope)
+	return s.envelope(payload, analysis.ComputeDataHash(issues), v.scope, envelopeFull)
 }
 
 // burndownPayload is bv's calculateBurndownAt: everything except the scope

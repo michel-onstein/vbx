@@ -825,7 +825,7 @@ func (s *Session) metrics(req []byte) ([]byte, error) {
 		p.PageRankRank = st.PageRankRank()
 		p.BetweennessRank = st.BetweennessRank()
 	}
-	return s.withEnvelope(p, v.dataHash, v.scope)
+	return s.envelope(p, v.dataHash, v.scope, envelopeFull)
 }
 
 // reload re-reads the source and re-analyses only when the data actually
@@ -1051,10 +1051,10 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	// bv reports the feedback beside the triage, not inside it; vbx's triage
 	// payload is the result itself, so the block sits at its top level, and
 	// so does bv's robot envelope, which bv puts beside `triage` (vbx-6su).
-	return s.withEnvelope(struct {
+	return s.envelope(struct {
 		analysis.TriageResult
 		Feedback *analysis.FeedbackJSON `json:"feedback,omitempty"`
-	}{result, s.feedbackBlock()}, v.dataHash, v.scope)
+	}{result, s.feedbackBlock()}, v.dataHash, v.scope, envelopeFull)
 }
 
 // hasOpenIssues reports whether there is anything left to triage.
@@ -1168,7 +1168,7 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
 	defer s.pinClock(an)()
-	return s.withEnvelope(an.GetExecutionPlan(), v.dataHash, v.scope)
+	return s.envelope(an.GetExecutionPlan(), v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) impact() ([]byte, error) {
@@ -1266,7 +1266,7 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 	// bv hashes the issues the chain was traced through, so the hash follows
 	// the scope, and nests the chain under `result`. vbx keeps the chain at
 	// the top level beside the envelope.
-	return s.withEnvelope(chain, analysis.ComputeDataHash(v.issues), v.scope)
+	return s.envelope(chain, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
 }
 
 func (s *Session) unblocks(req []byte) ([]byte, error) {
@@ -1299,8 +1299,8 @@ func (s *Session) labelHealth(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.withEnvelope(
-		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope)
+	return s.envelope(
+		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) labelFlow(req []byte) ([]byte, error) {
@@ -1309,7 +1309,7 @@ func (s *Session) labelFlow(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.withEnvelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope)
+	return s.envelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope, envelopeFull)
 }
 
 // labelAttention ranks labels by how much attention they need.
@@ -1324,8 +1324,8 @@ func (s *Session) labelAttention(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.withEnvelope(
-		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope)
+	return s.envelope(
+		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) eta(req []byte) ([]byte, error) {
