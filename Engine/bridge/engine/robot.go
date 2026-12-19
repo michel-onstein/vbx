@@ -599,5 +599,5 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 	// bv writes data_hash from its envelope, so it is there even when the
 	// exporter returns an empty graph — an unknown label — and leaves it unset.
 	result.DataHash = dataHash
-	return s.envelope(result, dataHash, v.scope, envelopeProvenance)
+	return s.envelope(result, dataHash, v.scope, envelopeFull)
 }
