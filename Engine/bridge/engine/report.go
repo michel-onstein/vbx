@@ -281,7 +281,8 @@ func (s *Session) analyseReport(
 		reportColumnsNeedStats(options.View.Columns)
 	// bv v0.29.0 analyses an HTML report as it does a Markdown one: both
 	// carry the decision intel, which needs the analyzer and the stats.
-	markdown := options.Format == "markdown" || options.Format == "html"
+	// bv v0.30.0 adds the JSON report to them, with the same intel.
+	markdown := options.Format == "markdown" || options.Format == "html" || options.Format == "json"
 	if !needsStats && !markdown {
 		return nil
 	}
@@ -351,7 +352,7 @@ func (s *Session) analyseReport(
 		options.GraphStats = etaStats
 	}
 	options.ETAContext = analysis.NewETAContext(velocity, etaStats, options.GeneratedAt.UTC())
-	return nil
+	return s.attachReportIntel(options, scope, selected, graphIssues, velocity, etaStats, candidates, label, recipeName)
 }
 
 // onlyCandidates keeps the issues a candidate set names, in their order.
