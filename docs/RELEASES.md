@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.37.1 — 2026-12-19
+
+### Fixes
+
+- docs(parity): record that --brief is not carried to the script and export surfaces (vbx-tk8c) ([#198](https://github.com/michel-onstein/vbx/pull/198))
+
 ## 0.37.0 — 2026-12-19
 
 ### Features
