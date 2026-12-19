@@ -732,8 +732,8 @@ private func topLevelKeys(of data: Data) -> [String] {
 // bv v0.26.0 writes the envelope's fields first, in RobotEnvelope's struct
 // order, then the payload's; the keys below are what its --robot-triage and
 // --robot-graph print on Fixtures/demo, minus the ones vbx does not port
-// (version, source_authority, authority_hash — ADR-023) and, for the graph,
-// generated_at, which vbx's graph does not carry. vbx-wlri.
+// (version, source_authority, authority_hash — ADR-023). The graph leads
+// with generated_at like every other command (vbx-cofd). vbx-wlri.
 @Test("The envelope's keys lead the payload in bv's order", arguments: ["triage", "graph_export"])
 func envelopeKeysLeadInBVsOrder(method: String) async throws {
     let engine = BeadsEngine()
@@ -741,8 +741,7 @@ func envelopeKeysLeadInBVsOrder(method: String) async throws {
     defer { Task { await engine.close() } }
 
     let keys = topLevelKeys(of: try await engine.rawJSON(method))
-    var bv = ["generated_at", "data_hash", "output_format", "source_path", "source_kind", "scope_hash"]
-    if method == "graph_export" { bv.removeFirst() }
+    let bv = ["generated_at", "data_hash", "output_format", "source_path", "source_kind", "scope_hash"]
     #expect(Array(keys.prefix(bv.count)) == bv)
     #expect(keys.count == Set(keys).count, "no key is written twice")
 }
