@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.40.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli marks readiness on burndown at-risk beads and sprint show, as bv 0.30 does (vbx-qnrz) ([#203](https://github.com/michel-onstein/vbx/pull/203))
+
 ## 0.39.1 — 2026-12-19
 
 ### Fixes
