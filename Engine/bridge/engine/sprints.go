@@ -293,6 +293,13 @@ func (s *Session) burndown(req []byte) ([]byte, error) {
 		payload["ideal_line"] = idealLineScoped(sprint, total, changes)
 	}
 
+	// bv v0.30.0 adds Graham's capacity bounds over the sprint's open beads.
+	if capacity, err := s.sprintCapacity(sprint, r.scopeRequest, now); err != nil {
+		return nil, err
+	} else if capacity != nil {
+		payload["capacity"] = capacity
+	}
+
 	// bv inlines the burndown under its robot envelope, so vbx does too. Its
 	// data_hash is the unscoped one, as in every robot envelope since bv
 	// v0.27.0.
@@ -526,4 +533,36 @@ func idealLineScoped(sprint *model.Sprint, total int, events []scopeChange) []mo
 		})
 	}
 	return points
+}
+
+// sprintCapacity is the `capacity` block bv v0.30.0 puts on --robot-burndown:
+// Graham's bounds over the sprint's open beads, analysed over the graph the
+// scope selected from with the scope's candidates as the only sprint members,
+// as the plan's is. Nil — the field absent — when no member is open work.
+func (s *Session) sprintCapacity(sprint *model.Sprint, sc scopeRequest, now time.Time) (*analysis.PlanCapacity, error) {
+	g, err := s.graphScopeFor(sc)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]model.Issue, len(g.issues))
+	for _, issue := range g.issues {
+		byID[issue.ID] = issue
+	}
+	open := make([]model.Issue, 0, len(sprint.BeadIDs))
+	seen := make(map[string]bool, len(sprint.BeadIDs))
+	for _, id := range sprint.BeadIDs {
+		if seen[id] || (g.candidates != nil && !g.candidates[id]) {
+			continue
+		}
+		seen[id] = true
+		if issue, ok := byID[id]; ok && isPlannable(issue) {
+			open = append(open, issue)
+		}
+	}
+	if len(open) == 0 {
+		return nil, nil
+	}
+	an := g.analyzer(s.readinessIndex())
+	defer s.pinClock(an)()
+	return planCapacity(open, g.velocityOrIssues(), planStats(an, g.issues), g.candidates, now), nil
 }

@@ -1050,6 +1050,8 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	if !s.claimsProven() {
 		suppressUnprovenTriageClaims(&result)
 	}
+	// bv v0.30.0 merges the full drift alerts into the triage's own.
+	s.attachDriftAlerts(&result, r, plan)
 	// bv reports the feedback beside the triage, not inside it; vbx's triage
 	// payload is the result itself, so the block sits at its top level, and
 	// so does bv's robot envelope, which bv puts beside `triage` (vbx-6su).
@@ -1281,6 +1283,12 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 	plan := an.GetExecutionPlanWithOptions(notReadyLabels(r.NotReadyLabels))
 	annotatePlanActions(&plan, g.issues, s.claimsProven())
 	capPlanTracks(&plan, r.MaxResults)
+	// bv v0.30.0 then analyses the plan's graph afresh and enriches it. Its
+	// "now" is the revision's commit time under --as-of, as the envelope's.
+	enriched := g.analyzer(s.readinessIndex())
+	enriched.SetNow(an.Now())
+	enrichExecutionPlan(&plan, enriched, planStats(enriched, g.issues),
+		g.issues, g.velocityOrIssues(), g.candidates, an.Now())
 	return s.envelope(plan, v.dataHash, v.scope, envelopeFull)
 }
 
@@ -1579,4 +1587,34 @@ func (s *Session) graph() ([]byte, error) {
 		return edges[i].To < edges[j].To
 	})
 	return json.Marshal(map[string]any{"edges": edges})
+}
+
+// attachDriftAlerts is bv v0.30.0's attachDriftAlertsToTriage call in
+// handleRobotTriage: the drift alerts, measured over the scope the triage ran
+// in, join triage.alerts. A --graph-root narrows the candidates to the root's
+// subtree first, as bv narrows its context's. Drift that cannot be measured
+// (no project directory) leaves the alerts as triage built them, as bv does.
+func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageRequest, plan triageRun) {
+	narrow := func(g graphScope) graphScope {
+		if plan.root == "" {
+			return g
+		}
+		subgraph, ok := descendantSubgraph(g.rootSource, plan.root)
+		if !ok {
+			return g
+		}
+		subset := make(map[string]bool, len(subgraph))
+		for _, issue := range subgraph {
+			if g.candidates == nil || g.candidates[issue.ID] {
+				subset[issue.ID] = true
+			}
+		}
+		g.candidates = subset
+		return g
+	}
+	run, err := s.computeDriftNarrowed(r.scopeRequest, false, narrow)
+	if err != nil || run == nil || run.result == nil {
+		return
+	}
+	mergeDriftAlerts(result, run.result.Alerts)
 }
