@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — One status tint, one label pill, one stat view (vbx-ek88)
+
+`IssueStatus.tint` (`Sources/VBXUI/SharedViews.swift`) is the only status-to-colour map: the list's
+`StatusChip` and the graph's nodes read it, and the graph legend is generated from
+`IssueStatus.graphLegend`, so it now names review and deferred too and pinned/hooked are teal in the
+graph as in the list. `LabelPills` (over `LabelPill`) draws every label in the inspector, board,
+alerts and flow matrix, keyed by position so a duplicate label no longer collides. `StatView`
+replaces the seven private value-over-caption helpers. Tests: `SharedViewsTests`.
+
+---
+
 ## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
 
 `Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for

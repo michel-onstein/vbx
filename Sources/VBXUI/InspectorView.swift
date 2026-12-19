@@ -86,14 +86,7 @@ struct InspectorView: View {
             .foregroundStyle(.secondary)
 
             if !issue.labels.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(issue.labels, id: \.self) { label in
-                        Text(label)
-                            .font(.caption2)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
-                    }
-                }
+                LabelPills(labels: issue.labels)
             }
 
             if store.actionable.contains(issue.id) {

@@ -142,10 +142,7 @@ struct HistoryView: View {
     }
 
     private func stat(_ name: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(value).font(.callout.monospacedDigit().weight(.medium))
-            Text(name).font(.caption).foregroundStyle(.secondary)
-        }
+        StatView(value: value, label: name, layout: .inline, labelFont: .caption)
     }
 
     // MARK: - Commits

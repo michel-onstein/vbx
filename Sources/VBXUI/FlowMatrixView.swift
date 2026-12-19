@@ -56,12 +56,7 @@ struct FlowMatrixView: View {
                 HStack(spacing: 5) {
                     Text("Bottlenecks").font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    ForEach(flow.bottleneckLabels, id: \.self) { label in
-                        Text(label)
-                            .font(.caption2)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.orange.opacity(0.2), in: Capsule())
-                    }
+                    LabelPills(labels: flow.bottleneckLabels)
                 }
             }
         }

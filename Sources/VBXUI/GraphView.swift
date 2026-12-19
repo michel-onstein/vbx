@@ -116,15 +116,7 @@ struct GraphCanvas: View {
 
     private func fill(for issue: Issue?) -> Color {
         guard let issue else { return .gray }
-        switch issue.status {
-        case .open: return .blue
-        case .inProgress: return .orange
-        case .blocked: return .red
-        case .review: return .purple
-        case .closed: return .green.opacity(0.55)
-        case .deferred, .draft: return .gray
-        default: return .secondary
-        }
+        return issue.status.graphFill
     }
 
     /// Nearest node within its own radius, in canvas coordinates.
@@ -366,10 +358,9 @@ struct GraphLegend: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Legend").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            legendRow(.blue, "Open")
-            legendRow(.orange, "In progress")
-            legendRow(.red, "Blocked")
-            legendRow(.green.opacity(0.55), "Closed")
+            ForEach(IssueStatus.graphLegend, id: \.self) { status in
+                legendRow(status.graphFill, status.displayName)
+            }
             HStack(spacing: 5) {
                 Circle().strokeBorder(.yellow, lineWidth: 2).frame(width: 9, height: 9)
                 Text("Actionable").font(.caption2)
