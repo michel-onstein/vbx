@@ -88,12 +88,6 @@ public enum ModifierRules {
             usage: "--search-min-score S",
             help: "Minimum text similarity before hybrid ranking (-1..1); exact ids also obey it"),
         ModifierRule(
-            "search-mode", requires: ["search"], section: .search,
-            usage: "--search-mode text|hybrid", help: "How results are ranked"),
-        ModifierRule(
-            "search-preset", requires: ["search"], section: .search,
-            usage: "--search-preset NAME", help: "The hybrid ranking's weight preset"),
-        ModifierRule(
             "suggest-type", requires: ["robot-suggest"], section: .suggest,
             usage: "--suggest-type T", help: "Only duplicate, dependency, label or cycle"),
         ModifierRule(
@@ -115,28 +109,59 @@ public enum ModifierRules {
             "graph-depth", requires: ["robot-graph"], section: .graph,
             usage: "--graph-depth N", help: "How deep below --graph-root (default 0, unlimited)"),
         ModifierRule(
-            "severity", requires: ["robot-alerts"], section: .alerts,
+            "severity", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--severity S", help: "Only info, warning or critical alerts"),
         ModifierRule(
-            "alert-type", requires: ["robot-alerts"], section: .alerts,
+            "alert-type", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--alert-type T", help: "Only alerts of the type, e.g. stale_issue"),
         ModifierRule(
-            "alert-label", requires: ["robot-alerts"], section: .alerts,
+            "alert-label", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--alert-label L", help: "Only alerts matching the label (not the --label scope)"),
         ModifierRule(
-            "history-since", requires: ["robot-history", "bead-history", "robot-causality"],
+            "history-since",
+            requires: ["robot-history", "bead-history", "robot-causality", "robot-commit"],
             section: .history, usage: "--history-since S", help: "Commits after S"),
         ModifierRule(
-            "history-limit", requires: ["robot-history", "bead-history", "robot-causality"],
+            "history-limit",
+            requires: [
+                "robot-history", "bead-history", "robot-causality", "robot-commit",
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "robot-orphans", "robot-file-beads", "robot-file-hotspots", "robot-impact",
+                "robot-file-relations", "robot-related", "robot-impact-network",
+                "export-pages", "pages", "export-graph", "emit-script", "priority-brief",
+                "agent-brief",
+            ],
             section: .history, usage: "--history-limit N",
             help: "Commits walked (default 500, 0 for all)"),
         ModifierRule(
+            "robot-max-results",
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "robot-priority", "robot-insights", "robot-plan",
+                "robot-alerts", "robot-drift", "check-drift", "robot-suggest", "robot-orphans",
+                "robot-commit", "robot-sprint-list", "robot-label-health", "robot-label-flow",
+                "robot-label-attention", "robot-recipes",
+                "robot-file-beads", "robot-file-hotspots", "robot-file-relations", "robot-related",
+                "robot-impact", "robot-impact-network", "robot-history", "bead-history",
+                "robot-cass", "robot-forecast", "robot-capacity", "search", "robot-search",
+                "emit-script", "priority-brief", "agent-brief",
+            ],
+            section: nil),
+        ModifierRule(
+            "robot-min-confidence",
+            requires: ["robot-priority", "robot-suggest", "robot-history", "bead-history", "robot-commit"],
+            section: nil),
+        ModifierRule(
             "robot-not-ready-labels",
-            requires: ["robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next"],
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "emit-script", "priority-brief", "agent-brief", "export", "export-md",
+                "export-pages", "pages", "export-graph",
+            ],
             section: .triage, usage: "--robot-not-ready-labels A,B",
             help: "Labels whose beads are never a claimable top pick (env: BV_ROBOT_NOT_READY_LABELS)"),
         ModifierRule(
-            "min-confidence", requires: ["robot-history", "bead-history"], section: .history,
+            "min-confidence", requires: ["robot-history", "bead-history", "robot-commit"], section: .history,
             usage: "--min-confidence C", help: "Links at or above C (0.0-1.0)"),
         ModifierRule(
             "orphans-min-score", requires: ["robot-orphans"], section: .history,
@@ -186,6 +211,12 @@ public enum ModifierRules {
         ModifierRule(
             "robot-by-assignee", requires: ["robot-priority"], section: .priority,
             usage: "--robot-by-assignee A", help: "Only recommendations for the assignee's beads"),
+        ModifierRule(
+            "search-mode", requires: ["search"], section: .search,
+            usage: "--search-mode text|hybrid", help: "How results are ranked"),
+        ModifierRule(
+            "search-preset", requires: ["search"], section: .search,
+            usage: "--search-preset NAME", help: "The hybrid ranking's weight preset"),
     ]
 
     /// The rule for a modifier, by name without `--`.

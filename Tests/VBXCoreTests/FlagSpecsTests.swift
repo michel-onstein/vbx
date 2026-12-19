@@ -37,13 +37,26 @@ func numberRefused() throws {
         #expect(failure.status == 1)
         #expect(failure.bare)
         #expect(failure.message
-            == "invalid argument \"x\" for \"--history-limit\" flag: strconv.ParseInt: parsing \"x\": invalid syntax")
+            == "invalid argument \"x\" for \"--history-limit\" flag: must be an integer")
     }
     let overflow = try #require(FlagSpecs.spec(named: "search-limit"))
-    #expect(throws: FlagFailure.self) { try overflow.parse("99999999999999999999") }
+    // pflag 1.1 says the same for an overflow as for text.
+    do {
+        _ = try overflow.parse("99999999999999999999")
+        Issue.record("accepted an overflow")
+    } catch let failure as FlagFailure {
+        #expect(failure.message
+            == "invalid argument \"99999999999999999999\" for \"--search-limit\" flag: must be an integer")
+    }
     let double = try #require(FlagSpecs.spec(named: "min-confidence"))
     #expect(try double.parse("0.5") == .double(0.5))
-    #expect(throws: FlagFailure.self) { try double.parse("half") }
+    do {
+        _ = try double.parse("half")
+        Issue.record("accepted text")
+    } catch let failure as FlagFailure {
+        #expect(failure.message
+            == "invalid argument \"half\" for \"--min-confidence\" flag: must be a number")
+    }
 }
 
 @Test("Every numeric flag in the table refuses text, through the one parser")

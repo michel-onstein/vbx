@@ -309,7 +309,7 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped, bvErrorText: true,
         request: { options in
             var request = options.fields([
-                "related-min-relevance", "related-max-results", "related-include-closed",
+                "related-min-relevance", "related-max-results", "related-include-closed", "history-limit",
             ])
             request["id"] = try options.require("id", for: "robot-related")
             return request
@@ -318,40 +318,40 @@ let robotCommands: [RobotCommand] = [
         "robot-impact-network", method: "impact_network", summary: "Bead impact network",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            options.fields(["id", "network-depth"])
+            options.fields(["id", "network-depth", "history-limit"])
         }),
     RobotCommand(
         "robot-orphans", method: "orphans", summary: "Commits no bead accounts for",
         scope: .scoped,
         request: { options in
-            options.fields(["orphans-min-score"])
+            options.fields(["orphans-min-score", "history-limit"])
         }),
     RobotCommand(
         "robot-file-beads", method: "file_beads", summary: "Beads that touched a file",
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-beads", allowEmpty: true)
-            return options.fields(["file", "file-beads-limit"])
+            return options.fields(["file", "file-beads-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-file-hotspots", method: "file_hotspots", summary: "Most-touched files",
         scope: .scoped,
         request: { options in
-            options.fields(["hotspots-limit"])
+            options.fields(["hotspots-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-file-relations", method: "file_relations", summary: "Co-change partners",
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-relations", allowEmpty: true)
-            return options.fields(["file", "relations-threshold", "relations-limit"])
+            return options.fields(["file", "relations-threshold", "relations-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-impact", method: "file_impact", summary: "Risk of changing files",
         scope: .scoped,
         request: { options in
             _ = try options.require("files", for: "robot-impact")
-            return options.fields(["files"])
+            return options.fields(["files", "history-limit"])
         }),
     // bv loads and scopes issues first, then reports the feedback file alone.
     RobotCommand(

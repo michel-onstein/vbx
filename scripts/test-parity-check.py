@@ -1233,7 +1233,7 @@ def test_modifier_rules(parity) -> None:
     print("\nvbx-cli's modifier rules are bv's, and each is compared refused (vbx-uao)")
     rules = cli_modifier_rules()
     check("the CLI's rule table was read", len(rules) > 30
-          and ("history-limit", ["robot-history", "bead-history", "robot-causality"]) in rules,
+          and ("history-since", ["robot-history", "bead-history", "robot-causality", "robot-commit"]) in rules,
           str(rules))
 
     bv = bv_modifier_rules()
@@ -1271,7 +1271,7 @@ def test_modifier_rules(parity) -> None:
           all(f"{command} {' '.join(bv_args)}".strip() in names
               for command, _, bv_args in parity.MODIFIER_REJECTS))
     check("the refusal the bead reported is one of them",
-          "robot-orphans --history-limit 3" in names)
+          "robot-plan --history-limit 3" in names)
     accepted = {entry.get("name") or "" for entry in parity.COMPARISONS
                 if not entry.get("rejects")}
     wanted = {"robot-causality hist-3 --history-limit 5", "robot-history --history-limit 5",

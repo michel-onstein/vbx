@@ -16,6 +16,18 @@ suppresses discovery of the same repository; origins carry their canonical worki
 links with no pattern (`TestBRIDIsLinkedWithoutAPattern`, which replaces `TestBRIDIsNotLinkedWithoutAPattern`).
 Area bead of the v0.27.0 bump on `wip/vbx-987b.1-bv-027`.
 
+## 2026-12-19 — CLI flags and modifier rules follow bv v0.27.0 (vbx-987b.1.9)
+
+`ModifierRules` takes bv v0.27.0's `cliModifierFlagRules`: `--history-limit` now modifies every command that walks
+history (orphans, file-beads, hotspots, relations, impact, related, impact-network, triage), and the alert,
+`--history-since`, `--min-confidence` and `--robot-not-ready-labels` rules gain the commands v0.27.0 names.
+`--robot-max-results` and `--robot-min-confidence`, which vbx-cli parsed with no rule, have theirs, and
+`--search-mode`/`--search-preset` sit last, where bv appends them. The history commands now pass `--history-limit` to
+the engine. pflag 1.1 no longer passes `strconv`'s error through, so a bad number is `must be an integer`, `must be a
+number` or `must be true or false`. The parity harness moves the refusals bv no longer makes to accepted runs. Not
+parsed, so not ruled: `--robot-include-inactive`, `--robot-history-timeout-ms`, `--brief`. Area bead of the v0.27.0
+bump on `wip/vbx-987b.1-bv-027`.
+
 ## 2026-12-19 — History, orphans and causality follow bv v0.27.0 (vbx-987b.1.4)
 
 bv v0.27.0 extracts a history artifact per bead id set (the explicit-id strategy recognises the ids it is told of),
