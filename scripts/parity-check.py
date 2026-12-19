@@ -362,7 +362,12 @@ PLAN_PATHS = {"bv_path": "plan", "bv_lift": ENVELOPE_KEYS}
 # skipped checks and usage hints. The alerts, their counts and the envelope
 # are what the two share.
 ALERTS_PATHS = {"keys": ("alerts", "summary", *ENVELOPE_KEYS)}
-LABEL_HEALTH_PATHS = {"bv_path": "results", "bv_lift": ENVELOPE_KEYS}
+# bv v0.29.0 put the co-occurrence matrix and, under --label, the label's
+# subgraph PageRank and critical path beside `results`; vbx carries them at
+# the payload's top level with the rest.
+LABEL_HEALTH_PATHS = {"bv_path": "results",
+                      "bv_lift": ("cooccurrence", "subgraph_pagerank", "subgraph_critical_path",
+                                  *ENVELOPE_KEYS)}
 LABEL_FLOW_PATHS = {"bv_path": "flow", "bv_lift": ENVELOPE_KEYS}
 # bv projects a ranked subset of the attention scores, cut at
 # --attention-limit; vbx returns them all. The count and the envelope are
@@ -658,6 +663,10 @@ MODIFIER_RUNS = (
     ("robot-suggest", ["--suggest-bead", "no-such-bead"], {}),
     # bv v0.29.0 caps a plan's items across its tracks.
     ("robot-plan", ["--robot-max-results", "2"], PLAN_PATHS),
+    # bv v0.29.0's label health cuts its labels and the co-occurrence rows at
+    # --robot-max-results, and under --label adds the subgraph's keystones.
+    ("robot-label-health", ["--robot-max-results", "1"], LABEL_HEALTH_PATHS),
+    ("robot-label-health", ["--label", "engine", "--robot-max-results", "1"], LABEL_HEALTH_PATHS),
     ("robot-graph", ["--graph-root", "vbx-3"], {}),
     ("robot-graph", ["--graph-root", "vbx-3", "--graph-depth", "1"], {}),
     ("robot-graph", ["--graph-root", "vbx-3", "--graph-format", "mermaid"], {}),
@@ -806,6 +815,60 @@ COMPARISONS = [
         (["--recipe", "hub-first.yml", "--label", "ui"], {"only": {"recipes"}}),
         (["--recipe", "hub-first.yml"], {"only": {"recipes"}, "rejects": True}),
         (["--recipe", "actionable"], {"only": {"recipes"}, "rejects": True}),
+    )
+] + [
+    # bv v0.29.0's what-if (vbx-6e7q): one bead's result under `result`, a
+    # batch's under `batch_result`, both of which vbx returns beside the
+    # envelope. bv takes the ids as the flag's value, vbx-cli through --id.
+    {"vbx": "robot-whatif", "bv": "robot-whatif", "name": f"robot-whatif {ids} {' '.join(args)}",
+     "vbx_args": ["--id", ids, *args], "bv_args": [ids, *args],
+     "bv_path": "batch_result" if "," in ids else "result", "bv_lift": ENVELOPE_KEYS, **how}
+    for ids, args, how in (
+        ("vbx-3", [], {"only": {"demo"}}),
+        ("vbx-3,vbx-4", [], {"only": {"demo"}}),
+        ("vbx-3,vbx-4,vbx-3", [], {"only": {"demo"}}),
+        ("vbx-3,vbx-10", ["--label", "engine"], {"only": {"demo"}}),
+        ("vbx-3,vbx-4", ["--label", "engine"], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3,vbx-4", ["--robot-not-ready-labels", "engine"], {"only": {"demo"}}),
+        ("vbx-3", ["--graph-root", "vbx-3"], {"only": {"demo"}}),
+        ("vbx-3", ["--label", "no-such-label"], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3,vbx-12,vbx-14", ["--recipe", "actionable"], {"only": {"recipes"}}),
+        ("vbx-3,vbx-10", ["--recipe", "ui-open"], {"only": {"recipes"}, "rejects": True}),
+        ("vbx-6,vbx-7", ["--recipe", "hub-first.yml"], {"only": {"recipes"}, "rejects": True}),
+        ("vbx-3", ["--recipe", "actionable", "--label", "engine"], {"only": {"recipes"}}),
+        ("no-such-bead", [], {"only": {"demo"}, "rejects": True}),
+        ("", [], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3,no-such-bead", [], {"only": {"demo"}, "rejects": True}),
+        # bv v0.30.0's readiness: a waits-for and a parent-child gate, and the
+        # claim fields over a tracker br can write.
+        ("rdy-15", [], {"only": {"readiness"}}),
+        ("rdy-1,rdy-15,rdy-12", [], {"only": {"readiness"}}),
+    )
+] + [
+    # bv v0.29.0's dependency check (vbx-6e7q), edge by edge with the safe
+    # edges before each applied: a cycle, a safe edge, a compound cycle, an
+    # existing edge, a self-edge, an unknown id, removals, and the scope's
+    # rule that one end is a candidate.
+    {"vbx": "robot-check-dep", "bv": "robot-check-dep", "name": f"robot-check-dep {edges} {' '.join(args)}",
+     "vbx_args": ["--id", edges, *args], "bv_args": [edges, *args], **how}
+    for edges, args, how in (
+        ("vbx-3:vbx-4", [], {"only": {"demo"}}),
+        ("vbx-1:vbx-18,vbx-18:vbx-12,vbx-12:vbx-1", [], {"only": {"demo"}}),
+        ("vbx-4:vbx-3,vbx-3:vbx-3,vbx-3:no-such-bead", [], {"only": {"demo"}}),
+        ("remove:vbx-4:vbx-3,REMOVE:vbx-3:vbx-4", [], {"only": {"demo"}}),
+        ("vbx-12:vbx-3", ["--label", "engine"], {"only": {"demo"}}),
+        ("vbx-12:vbx-18", ["--label", "engine"], {"only": {"demo"}}),
+        ("vbx-3:vbx-4", ["--graph-root", "vbx-3"], {"only": {"demo"}}),
+        ("vbx-3:vbx-4", ["--label", "no-such-label"], {"only": {"demo"}}),
+        ("vbx-12:vbx-3,vbx-6:vbx-7", ["--recipe", "ui-open"], {"only": {"recipes"}}),
+        ("remove:vbx-4:vbx-3", ["--recipe", "hub-first.yml"], {"only": {"recipes"}}),
+        ("vbx-1:vbx-18", ["--recipe", "actionable", "--label", "engine"], {"only": {"recipes"}}),
+        # Readiness through a tombstoned blocker and a parent's ready child,
+        # and the br command a writable tracker is offered.
+        ("rdy-5:rdy-6,rdy-6:rdy-11,rdy-12:rdy-5,rdy-15:rdy-14", [], {"only": {"readiness"}}),
+        ("remove:rdy-14:rdy-15,remove:rdy-11:rdy-10,remove:rdy-5:rdy-6", [], {"only": {"readiness"}}),
+        ("", [], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3", [], {"only": {"demo"}, "rejects": True}),
     )
 ] + [
     # The sprint commands under each scope (vbx-shz), over the sprints

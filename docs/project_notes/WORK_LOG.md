@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — vbx-cli answers bv 0.29's `--robot-whatif`, `--robot-check-dep` and label health's co-occurrence (vbx-6e7q)
+
+`--robot-whatif --id a[,b…]` returns bv's single result for one bead and its batch result (joint delta, synergy) for
+several, each with the readiness fields and actions; `--robot-check-dep --id from:to[,remove:from:to…]` checks blocking
+edges over the whole graph, edge by edge with the safe edges before it applied, and offers `br dep add|remove` only where
+bv does. Both are new engine methods (`what_if`, `check_dep`) over bv's own analysis. `--robot-label-health` carries
+`cooccurrence`, and under `--label` the subgraph PageRank and critical path, and now honours `--robot-max-results`.
+Parity cases over the demo and readiness fixtures; 0 diffs over all 17 workspaces against bv v0.30.0. Not ported, filed:
+`--diff-since` beside an export (vbx-axvt).
+
 ## 2026-12-19 — vbx-cli parses bv 0.27's `--brief`, `--robot-include-inactive` and `--robot-history-timeout-ms` (vbx-tk8c)
 
 `--brief` returns the compact triage (bv's `encodeBriefTriage` shape, before drift alerts and feedback);

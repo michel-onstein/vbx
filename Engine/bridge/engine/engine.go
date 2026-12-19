@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -508,6 +509,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.blockerChain(req)
 	case "unblocks":
 		return s.unblocks(req)
+	case "what_if":
+		return s.whatIf(req)
+	case "check_dep":
+		return s.checkDep(req)
 	case "label_health":
 		return s.labelHealth(req)
 	case "label_flow":
@@ -1513,19 +1518,145 @@ func (s *Session) unblocks(req []byte) ([]byte, error) {
 // (ctx.Envelope() in bv). Each payload is the analysis result itself, which
 // the app decodes, with the envelope keys beside its own fields.
 
+// labelHealthRequest is label_health's request: the scope, and bv's
+// --robot-max-results, which cuts the labels, their summaries, the attention
+// list, the co-occurrence rows and the subgraph's top issues.
+type labelHealthRequest struct {
+	MaxResults int `json:"max_results"`
+}
+
+// labelHealthPayload is bv v0.30.0's label health output: the analysis
+// result vbx has always returned, with bv v0.29.0's additions beside it —
+// the scope's label co-occurrence matrix and, under --label, that label's
+// subgraph PageRank and critical path. bv nests the result under `results`;
+// vbx keeps it at the top level, which the app decodes.
+type labelHealthPayload struct {
+	analysis.LabelAnalysisResult
+	Cooccurrence         map[string]map[string]int         `json:"cooccurrence,omitempty"`
+	SubgraphPageRank     *analysis.LabelPageRankResult     `json:"subgraph_pagerank,omitempty"`
+	SubgraphCriticalPath *analysis.LabelCriticalPathResult `json:"subgraph_critical_path,omitempty"`
+}
+
 func (s *Session) labelHealth(req []byte) ([]byte, error) {
 	v, err := s.scopedView(req)
 	if err != nil {
 		return nil, err
 	}
+	var r labelHealthRequest
+	if len(req) > 0 {
+		if err := json.Unmarshal(req, &r); err != nil {
+			return nil, err
+		}
+	}
 	cfg := analysis.DefaultLabelHealthConfig()
 	// bv v0.27.0 hands the label health no graph stats, the source's full
 	// readiness and the scope's candidates — nil when nothing scopes the view.
 	// Scoped, it describes the labels of the whole set, not of the subgraph.
-	return s.envelope(
-		analysis.ComputeAllLabelHealthWithScope(
-			s.labelAnalysisIssues(v), cfg, robotNow(), nil, s.readinessIndex(), v.scopeCandidates()),
-		v.dataHash, v.scope, envelopeFull)
+	baseIssues := s.labelAnalysisIssues(v)
+	candidates := v.scopeCandidates()
+	results := analysis.ComputeAllLabelHealthWithScope(
+		baseIssues, cfg, robotNow(), nil, s.readinessIndex(), candidates)
+	maxN := r.MaxResults
+	if maxN > 0 {
+		if len(results.Labels) > maxN {
+			results.Labels = results.Labels[:maxN]
+		}
+		if len(results.Summaries) > maxN {
+			results.Summaries = results.Summaries[:maxN]
+		}
+		if len(results.AttentionNeeded) > maxN {
+			results.AttentionNeeded = results.AttentionNeeded[:maxN]
+		}
+	}
+	payload := labelHealthPayload{LabelAnalysisResult: results}
+	payload.Cooccurrence, payload.SubgraphPageRank, payload.SubgraphCriticalPath =
+		labelHealthExtras(baseIssues, candidates, strings.TrimSpace(v.scope.label), results, maxN)
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
+}
+
+// labelHealthExtras is the second half of bv v0.30.0's handleRobotLabelHealth
+// (cmd/bv/robot_registry.go): the co-occurrence matrix over the scope's
+// candidates — a label's own diagonal and empty rows dropped, narrowed to the
+// --label's row when one is given and otherwise to the labels
+// --robot-max-results kept — and, under --label, the PageRank and critical
+// path of that label's subgraph. The subgraph keeps the candidates and every
+// other bead that does not carry the label, so a recipe's exclusions hold
+// while the one-hop context across labels survives.
+func labelHealthExtras(
+	baseIssues []model.Issue, candidates map[string]bool, targetLabel string,
+	results analysis.LabelAnalysisResult, maxN int,
+) (map[string]map[string]int, *analysis.LabelPageRankResult, *analysis.LabelCriticalPathResult) {
+	scopedIssues := baseIssues
+	if candidates != nil {
+		scopedIssues = make([]model.Issue, 0, len(candidates))
+		for _, issue := range baseIssues {
+			if candidates[issue.ID] {
+				scopedIssues = append(scopedIssues, issue)
+			}
+		}
+	}
+	cleanPeers := func(label string, peers map[string]int) map[string]int {
+		out := make(map[string]int, len(peers))
+		for peer, count := range peers {
+			if peer != label && count > 0 {
+				out[peer] = count
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+	var cooc map[string]map[string]int
+	if raw := analysis.GetLabelCooccurrence(scopedIssues); len(raw) > 0 {
+		if targetLabel != "" {
+			if cleaned := cleanPeers(targetLabel, raw[targetLabel]); len(cleaned) > 0 {
+				cooc = map[string]map[string]int{targetLabel: cleaned}
+			}
+		} else {
+			var retained map[string]bool
+			if maxN > 0 {
+				retained = make(map[string]bool, len(results.Labels))
+				for _, health := range results.Labels {
+					retained[health.Label] = true
+				}
+			}
+			filtered := make(map[string]map[string]int, len(raw))
+			for label, peers := range raw {
+				if retained != nil && !retained[label] {
+					continue
+				}
+				if cleaned := cleanPeers(label, peers); len(cleaned) > 0 {
+					filtered[label] = cleaned
+				}
+			}
+			if len(filtered) > 0 {
+				cooc = filtered
+			}
+		}
+	}
+	if targetLabel == "" || len(scopedIssues) == 0 {
+		return cooc, nil, nil
+	}
+	input := baseIssues
+	if candidates != nil {
+		input = make([]model.Issue, 0, len(baseIssues))
+		for _, issue := range baseIssues {
+			if candidates[issue.ID] || !slices.Contains(issue.Labels, targetLabel) {
+				input = append(input, issue)
+			}
+		}
+	}
+	sg := analysis.ComputeLabelSubgraph(input, targetLabel)
+	if sg.IsEmpty() {
+		return cooc, nil, nil
+	}
+	pr := analysis.ComputeLabelPageRank(sg)
+	if maxN > 0 && len(pr.TopIssues) > maxN {
+		pr.TopIssues = pr.TopIssues[:maxN]
+	}
+	cp := analysis.ComputeLabelCriticalPath(sg)
+	return cooc, &pr, &cp
 }
 
 // labelAnalysisIssues is bv v0.27.0's labelAnalysisIssuesForContext: the
