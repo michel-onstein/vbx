@@ -180,10 +180,10 @@ let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
         "robot-triage", method: "triage", summary: "Ranked recommendations",
-        waitsForPhase2: true, scope: .scoped, request: triageRequest),
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-next", method: "next", summary: "The single claim-safe next bead",
-        waitsForPhase2: true, scope: .scoped, request: triageRequest),
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-plan", method: "plan", summary: "Parallel execution tracks",
         scope: .scoped),

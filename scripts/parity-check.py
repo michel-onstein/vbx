@@ -538,6 +538,12 @@ HISTORY_REJECTS = tuple(
     for command in ("robot-causality", "robot-related", "robot-impact-network")
     for bead, scope in (("no-such-bead", []), ("hist-1", ["--recipe", "actionable"]))
 )
+# --graph-root naming no bead: bv v0.27.0 refuses it with "Root issue not
+# found: <id>" on stderr and exit 1, for triage and next alike.
+GRAPH_ROOT_REJECTS = tuple(
+    (command, ["--graph-root", "no-such-bead"], ["--graph-root", "no-such-bead"])
+    for command in ("robot-triage", "robot-next")
+)
 # bv's modifier rules (vbx-uao): each modifier vbx-cli accepts, beside a
 # command it does not modify, is refused by both before anything is loaded —
 # bv's "--x requires ..." line and exit 1. One per rule in vbx-cli's
@@ -646,7 +652,6 @@ MODIFIER_RUNS = (
     ("robot-graph", ["--graph-format", "DOT"], {}),
     ("robot-graph", ["--graph-depth", "1"], {}),
     ("robot-triage", ["--graph-root", "vbx-3"], TRIAGE_PATHS),
-    ("robot-triage", ["--graph-root", "no-such-bead"], TRIAGE_PATHS),
     ("robot-next", ["--graph-root", "vbx-3"], {}),
     # pflag's `--flag=value` spelling for every flag (vbx-k5ng): a string, a
     # numeric and a boolean one.
@@ -1092,6 +1097,10 @@ COMPARISONS = [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"history"}}
     for command, vbx_args, bv_args in HISTORY_REJECTS
+] + [
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
+     "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"demo"}}
+    for command, vbx_args, bv_args in GRAPH_ROOT_REJECTS
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history"},
