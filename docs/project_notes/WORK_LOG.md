@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The engine runs on bv v0.30.0 (vbx-987b.4)
+
+`go.mod` pins beads_viewer v0.30.0 and `pkg/correlation` is re-vendored. Parity against a v0.30.0 bv found 223 differing
+commands over 17 workspaces, each now matched: readiness fields on search, capacity and forecast; triage alerts, plan
+items and capacity, burndown capacity; tracker actions on diff, alerts, priority and orphans; `--graph-root` scoping
+every robot command; `--robot-not-ready-labels` on every readiness surface; scoped orphan detection; sprint list
+at-risk counts and label/recipe scope; and decision intel in export reports. Not ported, filed: `--robot-commit`
+(vbx-x857), the recipe + `--graph-root` fallback (vbx-ibc9), readiness on burndown `at_risk` and sprint-show
+(vbx-qnrz). Parity is at 0 diffs over all 17 workspaces. This closes vbx-987b and the stepwise bump.
+
 ## 2026-12-19 — The engine runs on bv v0.29.1 (vbx-987b.3)
 
 `go.mod` pins beads_viewer v0.29.1 and `pkg/correlation` is re-vendored (only its version headers moved). What parity
