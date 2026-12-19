@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Workspaces reopen through security-scoped bookmarks; the App Store build asks for read-write (vbx-vnv)
+
+`WorkspaceBookmarks` (VBXAppCore) makes an app-scope bookmark from the Open panel's URL and resolves it by path;
+`ProjectStore` holds the started `WorkspaceAccess` for the session (replaced on open, dropped on a failed open and on
+`close()`), and launch discovery and window restoration probe under the grant. The App Store entitlement is now
+`files.user-selected.read-write`. ADR-031; ADR-010 and ADR-025 revisited, VBX_DESIGN §8.3 updated. Tests:
+`WorkspaceBookmarksTests` (round-trip, coverage of subpaths, bound, session lifetime, discovery) and
+`grantedWriteRecordsUnderAccess`. A signed sandboxed build has not been run.
+
 ## 2026-12-18 — Search keys are built once per load (vbx-2ago)
 
 `fuzzyScore` no longer lowercases a bead's fields per evaluation. `SearchKeys` (VBXCore) holds each bead's lowercased

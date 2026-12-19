@@ -907,12 +907,14 @@ refresh was built for are the marks recomputed and the history re-walked (vbx-s5
 <h3 id="83-sandboxing"><a class="toclink" href="#83-sandboxing">8.3 Sandboxing</a></h3>
 <p><code>vbx</code> ships <strong>sandboxed</strong> with:</p>
 <ul>
-<li><code>com.apple.security.files.user-selected.read-only</code> — the user grants a workspace folder.</li>
-<li><strong>Security-scoped bookmarks</strong> persisted per document, so reopening a workspace does not
-  re-prompt. <em>Planned, not built.</em> The app keeps a path and never starts security-scoped
-  access, and the read-only grant means workspace writes (bead edits, correlation verdicts,
-  triage feedback) fail in the App Store build. See
-  <a href="../project_notes/DECISIONS.md">ADR-025</a>.</li>
+<li><code>com.apple.security.files.user-selected.read-write</code> — the user grants a workspace folder,
+  and the app writes into it: bead edits, correlation verdicts, the drift baseline, recipes,
+  triage feedback.</li>
+<li><strong>Security-scoped bookmarks</strong> persisted per workspace, so reopening one does not re-prompt.
+  <strong>Built:</strong> <code>WorkspaceBookmarks</code> makes an app-scope bookmark from the Open panel's URL,
+  launch discovery and window restoration probe under it, and <code>ProjectStore</code> holds the
+  started access for the session's lifetime, so every write runs with it active. Not yet
+  proven in a signed sandboxed build. See <a href="../project_notes/DECISIONS.md">ADR-031</a>.</li>
 <li>Git history requires reading <code>.git</code>, which is inside the granted folder, so no extra
   entitlement is needed — <em>provided</em> correlation reads the object database directly rather
   than spawning <code>git</code>. <code>bv</code> shells out (<code>pkg/correlation/gitcmd.go</code>). <strong>Built:</strong> the engine

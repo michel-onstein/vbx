@@ -214,7 +214,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Background snapshot worker | Always-on: the engine runs off the main actor by construction | Engine + Native | 1 |
 | Automatic `.bv/` gitignore handling | Same behaviour, plus a Settings opt-out | Engine | 2 |
 | Instance lock (`pkg/instance`) | Not needed — replaced by document-based single-window-per-workspace | Native | 2 |
-| — | Security-scoped bookmarks so a workspace reopens without re-prompting | **New** | 2 |
+| — | Security-scoped bookmarks so a workspace reopens without re-prompting (built, ADR-031) | **New** | 2 |
 | — | Recent Documents, drag-and-drop onto the Dock icon, Handoff | **New** | 2 |
 
 ---
