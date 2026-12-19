@@ -62,7 +62,7 @@ while [[ $# -gt 0 ]]; do
     --csr) CSR_ONLY=1; shift ;;
     --reveal) REVEAL=1; shift ;;
     --import) IMPORT_PATH="${2-}"; shift 2 ;;
-    -h|--help) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
