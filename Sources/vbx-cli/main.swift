@@ -273,7 +273,11 @@ let robotCommands: [RobotCommand] = [
     // Labels
     RobotCommand(
         "robot-label-health", method: "label_health", summary: "Per-label health",
-        scope: .scoped),
+        scope: .scoped,
+        request: { options in
+            let request = options.fields(["robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand(
         "robot-label-flow", method: "label_flow", summary: "Cross-label flow", scope: .scoped),
     RobotCommand(
@@ -295,6 +299,24 @@ let robotCommands: [RobotCommand] = [
             var request = options.fields(["robot-not-ready-labels"])
             request["id"] = try options.require("id", for: "robot-blocker-chain")
             return request
+        }),
+    // bv takes the ids and the edges as the flag's value; vbx-cli takes
+    // them through --id, as for the blocker chain.
+    RobotCommand(
+        "robot-whatif", method: "what_if",
+        summary: "What completing one bead, or several jointly (--id a,b), unblocks",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["ids"] = try options.require("id", for: "robot-whatif", allowEmpty: true)
+            return request
+        }),
+    RobotCommand(
+        "robot-check-dep", method: "check_dep",
+        summary: "Check blocking edges (--id from:to,remove:from:to) for cycles and readiness",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            ["edges": try options.require("id", for: "robot-check-dep", allowEmpty: true)]
         }),
     RobotCommand(
         "robot-unblocks", method: "unblocks", summary: "What closing a bead unblocks",

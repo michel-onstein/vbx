@@ -1373,8 +1373,20 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
-<td><code>--robot-check-dep</code>, batch <code>--robot-whatif</code>, <code>--diff-since</code> beside an export, label health's <code>cooccurrence</code> and <code>subgraph_*</code> (bv 0.29)</td>
-<td><strong>Not built:</strong> <code>vbx-cli</code> does not parse <code>--robot-check-dep</code> or <code>--robot-whatif</code>, refuses <code>--diff-since</code> beside an export, and returns label health's <code>results</code> alone. Filed as vbx-6e7q</td>
+<td><code>--robot-whatif</code> (one bead, or a batch with <code>synergy_issue_ids</code>), <code>--robot-check-dep</code> (<code>from:to</code> and <code>remove:from:to</code>, each edge checked with the safe ones before it applied) (bv 0.29)</td>
+<td>✓ <code>vbx-cli</code>, bv's ids or edges through <code>--id</code>; label, recipe and <code>--graph-root</code> scope, <code>--robot-not-ready-labels</code> on what-if, and the <code>br dep</code> command only where bv offers it — the live tracker, which the app never resolves (ADR-020). Matched in <code>parity-check.py</code> (vbx-6e7q)</td>
+<td><code>vbx-cli</code></td>
+<td>6</td>
+</tr>
+<tr>
+<td>Label health's <code>cooccurrence</code>, and under <code>--label</code> its <code>subgraph_pagerank</code> and <code>subgraph_critical_path</code> (bv 0.29)</td>
+<td>✓ beside the result at the payload's top level, with <code>--robot-max-results</code> cutting labels, rows and top issues as bv's does (vbx-6e7q)</td>
+<td><code>vbx-cli</code></td>
+<td>6</td>
+</tr>
+<tr>
+<td><code>--diff-since</code> beside <code>--export</code> / <code>--export-md</code> (bv 0.29's "Changes since" summary; bv 0.30 also on <code>--export-graph</code> and the briefs)</td>
+<td><strong>Not built:</strong> <code>vbx-cli</code> refuses <code>--diff-since</code> beside an export. Filed as vbx-axvt</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>
