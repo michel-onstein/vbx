@@ -7,6 +7,17 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.18 — 2026-12-19
+
+### Fixes
+
+- test(engine): the graph envelope leads with generated_at, as bv v0.26.0's does (vbx-cofd)
+- perf(search): build fuzzyScore's lowercase keys once per load, in the workspace scope (vbx-2ago)
+- refactor(engine): name the git dir for single repositories and delete the Swift gitdir walk (vbx-hydv)
+- fix(workspace): hold per-workspace state in one value and refuse late answers (vbx-2k3f)
+- fix(list): route label jumps and bead links through one path (vbx-ujyl)
+- fix(engine): emit generated_at in --robot-graph and make parity-check catch a missing one (vbx-cofd)
+
 ## 0.32.17 — 2026-12-19
 
 ### Fixes
