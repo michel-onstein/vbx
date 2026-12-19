@@ -14,8 +14,11 @@ import (
 // Regression (vbx-7d5): vbx ignored --recipe outside --robot-recipe-apply, so
 // --robot-triage --recipe actionable ranked all 10 open beads where bv ranks
 // 3, with no scope in the envelope; and a recipe given by path was refused.
-// The expected values are bv 0.25.2's over Fixtures/demo at
-// SOURCE_DATE_EPOCH=1788000000.
+// The expected values are bv 0.27.0's over Fixtures/demo at
+// SOURCE_DATE_EPOCH=1788000000. bv 0.27 narrows who may be recommended, not
+// what is analysed, and ranks only what can be worked now: a recipe that
+// selects four beads, two of them blocked, recommends the other two while
+// meta.issue_count still counts the four it selected.
 
 const hubFirstRecipe = "name: hub-first\nfilters:\n  status: [open, in_progress, blocked]\n" +
 	"sort:\n  field: pagerank\n  direction: desc\nview:\n  max_items: 4\n"
@@ -68,10 +71,12 @@ func TestRecipeScopedTriageRanksTheRecipesSelection(t *testing.T) {
 		{map[string]any{"recipe": "actionable"}, "vbx-12,vbx-14,vbx-3", 3},
 		{map[string]any{"recipe": "actionable", "label": "engine"}, "vbx-3", 1},
 		// A path, loaded as bv's recipe.LoadFile does; its max_items cut
-		// applies, and its PageRank sort reads the whole source's metrics.
-		{map[string]any{"recipe": hub}, "vbx-3,vbx-12,vbx-4,vbx-7", 4},
-		// With a label the recipe selects among the labelled beads only.
-		{map[string]any{"recipe": hub, "label": "ui"}, "vbx-6,vbx-5,vbx-4,vbx-7", 4},
+		// applies, and its PageRank sort reads the whole source's metrics. The
+		// two blocked beads it selected are not recommended.
+		{map[string]any{"recipe": hub}, "vbx-12,vbx-3", 4},
+		// With a label the recipe selects among the labelled beads only, and
+		// every one of them is blocked.
+		{map[string]any{"recipe": hub, "label": "ui"}, "", 4},
 	} {
 		got := call[scopedTriageShape](t, s, "triage", c.req)
 		if got.ids() != c.ids || got.Meta.IssueCount != c.count {

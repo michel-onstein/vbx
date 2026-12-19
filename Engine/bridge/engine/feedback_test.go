@@ -17,8 +17,10 @@ import (
 // accept/ignore verdicts whose adjustments boost PriorityBoost and damp the
 // graph factors; the second has two, below analysis.MinFeedbackSamples.
 //
-// Every expectation marked "bv 0.25.2" was read from bv 0.25.2 itself over the
-// fixture at readinessClock (parity-check.py's PINNED_CLOCK) — vbx-5ba.
+// Every expectation marked "bv 0.27.0" was read from bv 0.27.0 itself over the
+// fixture at readinessClock (parity-check.py's PINNED_CLOCK) — vbx-5ba. bv 0.27
+// ranks only what can be worked now, so the blocked fb-2 and fb-3 are not in
+// the list, and a boosted PriorityBoost no longer puts fb-5 above the hub.
 
 func feedbackFixturePath(t *testing.T, name string) string {
 	t.Helper()
@@ -83,20 +85,20 @@ func (t feedbackTriageShape) picks() []string {
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-4 }
 
-// TestFeedbackWeightsApplyFromThreeSamples: four verdicts move the scores and
-// put fb-5 above the hub, exactly as bv ranks them, and triage reports the
-// block beside the result.
+// TestFeedbackWeightsApplyFromThreeSamples: four verdicts move the scores —
+// fb-1 falls from 0.5127 to 0.4537 and fb-5 rises from 0.3161 to 0.4377,
+// exactly as bv ranks them — and triage reports the block beside the result.
 func TestFeedbackWeightsApplyFromThreeSamples(t *testing.T) {
 	s := openFeedback(t, feedbackFixturePath(t, "feedback"))
 	got := call[feedbackTriageShape](t, s, "triage", nil)
 
-	// bv 0.25.2.
-	want := []string{"fb-5", "fb-1", "fb-6", "fb-7", "fb-4", "fb-2", "fb-3"}
+	// bv 0.27.0.
+	want := []string{"fb-1", "fb-5", "fb-6", "fb-7", "fb-4"}
 	if !slices.Equal(got.order(), want) {
 		t.Fatalf("order = %v, want bv's %v", got.order(), want)
 	}
-	if !near(got.Recommendations[0].Score, 0.4421) || !near(got.Recommendations[1].Score, 0.4344) {
-		t.Errorf("scores = %v, %v; want bv's 0.4421, 0.4344",
+	if !near(got.Recommendations[0].Score, 0.4537) || !near(got.Recommendations[1].Score, 0.4377) {
+		t.Errorf("scores = %v, %v; want bv's 0.4537, 0.4377",
 			got.Recommendations[0].Score, got.Recommendations[1].Score)
 	}
 
@@ -120,13 +122,13 @@ func TestFeedbackBelowThreeSamplesIsReportedNotApplied(t *testing.T) {
 	s := openFeedback(t, feedbackFixturePath(t, "feedback-few"))
 	got := call[feedbackTriageShape](t, s, "triage", nil)
 
-	// bv 0.25.2: the default-weight ranking.
-	want := []string{"fb-1", "fb-5", "fb-6", "fb-7", "fb-4", "fb-2", "fb-3"}
+	// bv 0.27.0: the default-weight ranking.
+	want := []string{"fb-1", "fb-5", "fb-6", "fb-7", "fb-4"}
 	if !slices.Equal(got.order(), want) {
 		t.Fatalf("order = %v, want bv's %v", got.order(), want)
 	}
-	if !near(got.Recommendations[0].Score, 0.4964) {
-		t.Errorf("fb-1 score = %v, want bv's default-weight 0.4964", got.Recommendations[0].Score)
+	if !near(got.Recommendations[0].Score, 0.5127) {
+		t.Errorf("fb-1 score = %v, want bv's default-weight 0.5127", got.Recommendations[0].Score)
 	}
 	if got.Feedback == nil {
 		t.Fatal("two verdicts are still reported")
@@ -167,9 +169,9 @@ func TestNextAndPriorityUseFeedbackWeights(t *testing.T) {
 			Score float64 `json:"score"`
 		} `json:"diagnostic_top_pick"`
 	}](t, s, "next", nil)
-	// bv 0.25.2.
-	if next.Diagnostic == nil || next.Diagnostic.ID != "fb-5" || !near(next.Diagnostic.Score, 0.4421) {
-		t.Errorf("next's pick = %+v, want bv's fb-5 at 0.4421", next.Diagnostic)
+	// bv 0.27.0: the hub is still the pick, at its feedback-weighted score.
+	if next.Diagnostic == nil || next.Diagnostic.ID != "fb-1" || !near(next.Diagnostic.Score, 0.4537) {
+		t.Errorf("next's pick = %+v, want bv's fb-1 at 0.4537", next.Diagnostic)
 	}
 
 	type priorityShape struct {
@@ -179,7 +181,7 @@ func TestNextAndPriorityUseFeedbackWeights(t *testing.T) {
 		} `json:"recommendations"`
 	}
 	priority := call[priorityShape](t, s, "priority", nil)
-	// bv 0.25.2: fb-5 0.5286, fb-1 0.4574, fb-6 0.4074.
+	// bv 0.27.0: fb-5 0.5286, fb-1 0.4574, fb-6 0.4074.
 	if len(priority.Recommendations) != 3 || priority.Recommendations[0].IssueID != "fb-5" ||
 		!near(priority.Recommendations[0].ImpactScore, 0.5286) {
 		t.Errorf("priority = %+v, want bv's fb-5 first at 0.5286", priority.Recommendations)
@@ -205,12 +207,12 @@ func TestNotReadyLabelsLeaveTheTopPicks(t *testing.T) {
 	gated := call[feedbackTriageShape](t, s, "triage",
 		map[string]any{"not_ready_labels": " Needs-Design , ,"})
 
-	// bv 0.25.2, with and without --robot-not-ready-labels needs-design.
+	// bv 0.27.0, with and without --robot-not-ready-labels needs-design.
 	// Matching is case-insensitive, and the list is trimmed.
-	if want := []string{"fb-5", "fb-1", "fb-6"}; !slices.Equal(plain.picks(), want) {
+	if want := []string{"fb-1", "fb-5", "fb-6"}; !slices.Equal(plain.picks(), want) {
 		t.Errorf("picks = %v, want %v", plain.picks(), want)
 	}
-	if want := []string{"fb-5", "fb-1", "fb-7"}; !slices.Equal(gated.picks(), want) {
+	if want := []string{"fb-1", "fb-5", "fb-7"}; !slices.Equal(gated.picks(), want) {
 		t.Errorf("gated picks = %v, want %v", gated.picks(), want)
 	}
 	if !slices.Equal(plain.order(), gated.order()) {
@@ -230,8 +232,10 @@ func TestGraphRootScopesTriageAndNext(t *testing.T) {
 	s := openFeedback(t, feedbackFixturePath(t, "feedback"))
 
 	rooted := call[feedbackTriageShape](t, s, "triage", map[string]any{"graph_root": "fb-1"})
-	// bv 0.25.2: --robot-triage --graph-root fb-1.
-	if want := []string{"fb-1", "fb-2", "fb-3"}; !slices.Equal(rooted.order(), want) {
+	// bv 0.27.0: --robot-triage --graph-root fb-1. The subgraph is the root
+	// and the two beads it blocks, which bv 0.27 does not recommend: only
+	// the root can be worked now.
+	if want := []string{"fb-1"}; !slices.Equal(rooted.order(), want) {
 		t.Errorf("rooted ranking = %v, want %v", rooted.order(), want)
 	}
 	if want := []string{"fb-1"}; !slices.Equal(rooted.picks(), want) {
@@ -244,7 +248,7 @@ func TestGraphRootScopesTriageAndNext(t *testing.T) {
 			Unblocks int    `json:"unblocks"`
 		} `json:"diagnostic_top_pick"`
 	}](t, s, "next", map[string]any{"graph_root": "fb-1"})
-	// bv 0.25.2: --robot-next --graph-root fb-1, where the unrooted pick is fb-5.
+	// bv 0.27.0: --robot-next --graph-root fb-1, where the unrooted pick is fb-1 too.
 	if next.Diagnostic == nil || next.Diagnostic.ID != "fb-1" || next.Diagnostic.Unblocks != 2 {
 		t.Errorf("rooted next = %+v, want bv's fb-1 unblocking 2", next.Diagnostic)
 	}
@@ -314,8 +318,13 @@ func TestFeedbackEditAloneReloads(t *testing.T) {
 	if !reload() {
 		t.Fatal("adding feedback.json did not reload")
 	}
-	if top, block := first(); top != "fb-5" || !block {
-		t.Errorf("with feedback: top %s, block %v; want fb-5 and a block", top, block)
+	// The weights apply: the hub's score falls from its default-weight 0.5127
+	// to bv 0.27.0's 0.4537, and the block is reported.
+	if top, block := first(); top != "fb-1" || !block {
+		t.Errorf("with feedback: top %s, block %v; want fb-1 and a block", top, block)
+	}
+	if got := call[feedbackTriageShape](t, s, "triage", nil); !near(got.Recommendations[0].Score, 0.4537) {
+		t.Errorf("with feedback the hub scores %v, want bv's 0.4537", got.Recommendations[0].Score)
 	}
 	if reload() {
 		t.Error("an untouched feedback.json reported a change")

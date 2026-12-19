@@ -343,8 +343,11 @@ func TestTriageReportsItsHistoryStatus(t *testing.T) {
 		} `json:"recommendations"`
 	}](t, s, "triage", nil)
 
-	if out.Meta.HistoryStatus != "error" {
-		t.Errorf("history status is %q, want error outside a repository",
+	// bv 0.27 gives up on a project outside any repository without a word:
+	// no status at all, rather than 0.26's "error". Staleness is then from
+	// updated_at.
+	if out.Meta.HistoryStatus != "" {
+		t.Errorf("history status is %q, want none outside a repository",
 			out.Meta.HistoryStatus)
 	}
 	if len(out.Recommendations) == 0 {
@@ -374,9 +377,10 @@ func TestTriageSkipsHistoryWhenNothingIsOpen(t *testing.T) {
 		} `json:"meta"`
 	}](t, s, "triage", nil)
 
-	// Paying for a commit walk to rank an empty queue is pure cost.
-	if out.Meta.HistoryStatus != "skipped" {
-		t.Errorf("history status is %q, want skipped", out.Meta.HistoryStatus)
+	// Paying for a commit walk to rank an empty queue is pure cost, and bv
+	// 0.27 reports no status for a walk it never started.
+	if out.Meta.HistoryStatus != "" {
+		t.Errorf("history status is %q, want none", out.Meta.HistoryStatus)
 	}
 }
 

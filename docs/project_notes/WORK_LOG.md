@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — Triage, next, priority and feedback match bv v0.27.0 (vbx-987b.1.2)
+
+Triage and next rank only what can be worked now (bv's `ActionableOnly`; `include_inactive` adds the planning
+diagnostics), over the graph a recipe selected from with its candidates, unblock set and velocity set
+(`graphScope`), and `--graph-root` is validated against that scope. Priority scores the same graph, filters
+`--robot-by-label` case-insensitively and counts `total_issues` from the status partition. Staleness falls back to
+`updated_at` without usable history, and `history_status` is absent outside a repository or with nothing open. A
+workspace's `feedback.json` lives in `.bv` beside its configuration for the app and vbx-cli alike, a verdict is
+scored with the feedback weights at the pinned clock, and the feedback flags run after workspace discovery.
+`FeedbackFromPath` is now ignored (its Swift counterpart goes in a follow-up). Tests: `feedback_*_test.go`,
+`recipe_scope_test.go`, `triage_staleness_test.go`.
+
 ## 2026-12-19 — Workspace loader, probe and id patterns follow bv v0.27.0 (vbx-987b.1.8)
 
 `workspace_loader.go` is ported to v0.27.0's `AggregateLoader`: `LoadResult` carries `RepoRoot`, `SourceKind` and

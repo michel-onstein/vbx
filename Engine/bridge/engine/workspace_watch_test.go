@@ -44,10 +44,11 @@ func containsPath(list []string, want string) bool {
 // The app watched only `.bv/` for a workspace, because that is the directory
 // of the session's source — so an edit to any member's beads, or to the root
 // feedback.json, never reloaded anything (vbx-zot). The engine now names every
-// directory the session reads from.
+// directory the session reads from. Since bv 0.27 the workspace's feedback.json
+// sits in `.bv` beside the configuration, so that one directory covers both,
+// and the root's own `.beads` is nobody's to watch.
 func TestWorkspaceWatchPathsCoverEveryMember(t *testing.T) {
 	root := multiRepoWorkspace(t)
-	// The root's own .beads holds feedback.json, which triage reads.
 	if err := os.MkdirAll(filepath.Join(root, ".beads"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,6 @@ func TestWorkspaceWatchPathsCoverEveryMember(t *testing.T) {
 	r := realPath(t, root)
 	for _, want := range []string{
 		filepath.Join(r, ".bv"),
-		filepath.Join(r, ".beads"),
 		filepath.Join(r, "api", ".beads"),
 		filepath.Join(r, "web", ".beads"),
 	} {
@@ -73,8 +73,8 @@ func TestWorkspaceWatchPathsCoverEveryMember(t *testing.T) {
 			t.Errorf("watch paths %v do not include %s", got, want)
 		}
 	}
-	if len(got) != 4 {
-		t.Errorf("watch paths are %v, want exactly the four directories read", got)
+	if len(got) != 3 {
+		t.Errorf("watch paths are %v, want exactly the three directories read", got)
 	}
 }
 

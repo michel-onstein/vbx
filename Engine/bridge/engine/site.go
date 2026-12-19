@@ -82,7 +82,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	release := s.pinClock(analyzer)
 	release()
 	var history *bvcorrelation.HistoryReport
-	if r.InteractiveGraph && s.triageHistoryGate() == "" {
+	if _, refused := s.triageHistoryGate(); r.InteractiveGraph && !refused {
 		history, _ = s.boundedHistory(issues, defaultHistoryLimit)
 	}
 	triage := analysis.ComputeTriageWithOptionsAndTime(

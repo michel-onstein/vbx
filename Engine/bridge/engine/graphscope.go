@@ -32,6 +32,18 @@ type graphScope struct {
 	// unblock is the recipe's wider downstream-unblock eligibility. Nil means
 	// the candidates.
 	unblock map[string]bool
+	// velocity is bv's RobotContext.VelocityIssues: the beads closure velocity
+	// and the historical baselines are measured over. Nil means the graph's
+	// own candidates. A recipe that filtered closed beads out must not erase
+	// the history they made, so it keeps its domain filters and drops its
+	// status ones; a label keeps its core.
+	velocity []model.Issue
+	// rootSource is bv's GraphRootSourceIssues: the topology a --graph-root is
+	// validated and extracted against. Under a recipe that is the topology it
+	// selected from, even when every pick is blocked.
+	rootSource []model.Issue
+	// recipe is the recipe the scope applied, nil without one.
+	recipe bool
 }
 
 // graphScopeOf is bv's scopeLoadedIssues followed by RobotContext.GraphIssues,
@@ -42,7 +54,7 @@ func (s *Session) graphScopeOf(
 	sc scopeRequest,
 ) (graphScope, error) {
 	if sc.Label == "" && sc.Recipe == "" {
-		return graphScope{issues: source}, nil
+		return graphScope{issues: source, rootSource: source}, nil
 	}
 
 	// Label first: the subgraph and its core, with no recipe applied.
@@ -51,7 +63,10 @@ func (s *Session) graphScopeOf(
 		return graphScope{}, err
 	}
 	if sc.Recipe == "" {
-		return graphScope{issues: pre, candidates: labelCandidates}, nil
+		return graphScope{
+			issues: pre, candidates: labelCandidates, rootSource: pre,
+			velocity: onlyCandidates(pre, labelCandidates),
+		}, nil
 	}
 
 	applied, _, err := s.scopeSelection(source, readiness, stats, sc)
@@ -107,7 +122,62 @@ func (s *Session) graphScopeOf(
 	for id := range candidates {
 		unblock[id] = true
 	}
-	return graphScope{issues: graph, candidates: candidates, unblock: unblock}, nil
+
+	// The velocity set keeps the recipe's domain filters and drops the ones
+	// about state, so the closed beads a status filter hid still count.
+	velocityFilters := active.Filters
+	velocityFilters.Status = nil
+	velocityFilters.Actionable = nil
+	velocityFilters.HasBlockers = nil
+	velocityFilters.UpdatedAfter = ""
+	velocityFilters.UpdatedBefore = ""
+	velocityRecipe := recipe.Recipe{Name: active.Name, Filters: velocityFilters}
+	velocity, err := recipe.Apply(recipeIssues, recipe.Metrics{}, &velocityRecipe, robotNow())
+	if err != nil {
+		velocity = recipeIssues
+	}
+	if velocity == nil {
+		velocity = []model.Issue{}
+	}
+
+	rootSource := graph
+	if len(pre) > 0 {
+		rootSource = pre
+	}
+	return graphScope{
+		issues: graph, candidates: candidates, unblock: unblock,
+		velocity: velocity, rootSource: rootSource, recipe: true,
+	}, nil
+}
+
+// velocityIssues is bv's RobotContext.VelocityIssues for the triage options:
+// nil leaves the choice to the analysis, which then measures the candidates.
+func (g graphScope) velocityIssues() []model.Issue {
+	if g.candidates != nil && len(g.candidates) == 0 {
+		return []model.Issue{}
+	}
+	return g.velocity
+}
+
+// graphScopeFor is graphScopeOf over the session's own beads.
+func (s *Session) graphScopeFor(sc scopeRequest) (graphScope, error) {
+	issues, _, stats := s.snapshot()
+	return s.graphScopeOf(issues, s.readinessIndex(), stats, sc)
+}
+
+// rootInScope is bv's isGraphRootInActiveScope: under a recipe the root may be
+// anything the recipe credits unblocks to, otherwise one of the candidates.
+func (g graphScope) rootInScope(root string) bool {
+	if root == "" {
+		return true
+	}
+	if g.recipe && g.unblock != nil {
+		return g.unblock[root]
+	}
+	if g.candidates != nil {
+		return g.candidates[root]
+	}
+	return true
 }
 
 // statusListAllowsNonClosed is bv's recipeStatusListAllowsNonClosed: an empty
