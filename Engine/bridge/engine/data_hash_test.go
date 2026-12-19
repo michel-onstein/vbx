@@ -156,7 +156,7 @@ func TestSprintCommandsNameTheScopeTheyCannotHonour(t *testing.T) {
 // bv scans the whole project for orphans and stamps the report with the
 // unscoped data hash — a full SHA-256, not the correlator's short one — under
 // any label or recipe, and for an --as-of revision the revision's own hash.
-func TestOrphansCarryTheUnscopedDataHash(t *testing.T) {
+func TestOrphansUnderARecipeOrAsOfCarryTheUnscopedDataHash(t *testing.T) {
 	s := openHistorySession(t)
 	type hashed struct {
 		DataHash string `json:"data_hash"`
