@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The recipe's unblock scope filters on type, assignee and repo (vbx-n8pu)
+
+The set a recipe pick may be credited with unblocking is built, as bv v0.30.0's `RecipeUnblockIDs` builds it, from the
+recipe's type, assignee and repo filters as well as its tags, exclude-tags and id prefix. A `mine.yml` recipe in the
+parity `recipes` fixture exercises all three; it differed from bv on plan and triage before the port and matches after.
+
 ## 2026-12-19 — `--export` honours `--graph-root` (vbx-8051)
 
 An export under bv v0.30.0's global `--graph-root` covers the root's descendant subgraph, within the label and recipe

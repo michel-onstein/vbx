@@ -96,12 +96,15 @@ func (s *Session) graphScopeOf(
 	if labelCandidates != nil {
 		recipeIssues = onlyCandidates(pre, labelCandidates)
 	}
-	// What a pick may be credited with unblocking: whatever the recipe's tag
-	// and id-prefix filters admit, unless its status filter keeps only closed
+	// What a pick may be credited with unblocking: whatever the recipe's type,
+	// assignee, repo, tag and id-prefix filters admit, unless its status filter keeps only closed
 	// beads, plus the picks themselves.
 	unblockRecipe := recipe.Recipe{
 		Name: active.Name,
 		Filters: recipe.FilterConfig{
+			Type:        active.Filters.Type,
+			Assignee:    active.Filters.Assignee,
+			Repo:        active.Filters.Repo,
 			Tags:        active.Filters.Tags,
 			ExcludeTags: active.Filters.ExcludeTags,
 			IDPrefix:    active.Filters.IDPrefix,

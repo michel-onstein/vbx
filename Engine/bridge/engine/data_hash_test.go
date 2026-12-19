@@ -186,3 +186,31 @@ func TestGraphRootUnderARecipeThatSelectedNothingFallsBackToTheRootsOwnMatch(t *
 		}
 	}
 }
+
+// The beads a recipe pick is credited with unblocking are filtered by the
+// recipe's type, assignee and repo as well as its tags and id prefix (bv
+// v0.30.0's RecipeUnblockIDs). Only vbx-3 is michel's and unfinished, so under
+// this recipe it unblocks nothing michel's; before the fix the unfiltered
+// credit gave it all six (vbx-n8pu).
+func TestRecipeUnblockCreditHonoursTypeAssigneeAndRepoFilters(t *testing.T) {
+	s := openDemoFull(t)
+	path := filepath.Join(t.TempDir(), "mine.yml")
+	if err := os.WriteFile(path, []byte(
+		"name: mine\nfilters:\n  status: [open, in_progress]\n  type: [feature, task]\n  assignee: [michel]\n  repo: [vbx]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	type priorityShape struct {
+		Recommendations []struct {
+			IssueID string `json:"issue_id"`
+			WhatIf  struct {
+				DirectUnblocks int `json:"direct_unblocks"`
+			} `json:"what_if"`
+		} `json:"recommendations"`
+	}
+	got := call[priorityShape](t, s, "priority", map[string]any{"recipe": path})
+	for _, r := range got.Recommendations {
+		if r.WhatIf.DirectUnblocks > 1 {
+			t.Errorf("%s unblocks %d under a recipe filtering to michel's beads, want credit only within the filter", r.IssueID, r.WhatIf.DirectUnblocks)
+		}
+	}
+}

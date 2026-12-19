@@ -4,6 +4,14 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-19 — A recipe's unblock credit ignored its type, assignee and repo filters (vbx-n8pu)
+
+**Symptom:** under a recipe filtering on type, assignee or repo, a pick was credited with unblocking beads the recipe
+excludes, so `--robot-plan`, `--robot-priority` and `--robot-triage` differed from bv v0.30.0. **Cause:** the engine's
+unblock recipe copied only tags, exclude-tags and id prefix. **Fix:** it copies type, assignee and repo too.
+**Regression tests:** `TestRecipeUnblockCreditHonoursTypeAssigneeAndRepoFilters` (`Engine/bridge/engine/data_hash_test.go`)
+and the `mine.yml` recipe scope in `scripts/parity-check.py`.
+
 ## 2026-12-19 — `vbx-cli` exports ignored `--graph-root` (vbx-8051)
 
 **Symptom:** `vbx-cli --export r.md --graph-root ID` exported every bead with exit 0, where bv v0.30.0 exports the
