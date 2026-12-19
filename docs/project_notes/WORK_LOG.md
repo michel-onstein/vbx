@@ -15,6 +15,22 @@ spliced, never re-encoded. `enginePayloadIsGoSpelling` asserts the real order ag
 `envelopeKeysLeadInBVsOrder` checks `triage` and `graph_export` against the order bv v0.26.0 prints on
 `Fixtures/demo`. Known gap: the graph payload has no `generated_at` of its own, which bv does.
 
+## 2026-12-18 — Count-only query path for the sidebar (vbx-zaqk)
+
+`IssueQuery.count(in:actionable:)` counts displayed rows without the sort; the sidebar's four filter counts use it
+(a test holds it equal to `apply(...).count`). Sorts extract each element's key once instead of twice per comparison,
+and the label filter no longer builds a `Set` per bead. Not done: a per-load lowercased search key for
+`fuzzyScore` (needs a cache owned by the store); left for a follow-up.
+
+## 2026-12-18 — One guarded write path for bead edits (vbx-vx1)
+
+`setPriority` (single and multiple), `setLabel` and `setTitle` are thin calls into
+`ProjectStore.performEdit(on:grouping:_:)`, which carries `canEditBeads`, the immutable-bead refusal, tracker
+resolution, reporting and the reload. `BeadWriter.Edit` now owns its argument vector (`arguments(for:ifUnchangedSince:)`),
+and `apply(_:to:in:ifUnchangedSince:)` is the one single-bead write, so the next editable field is a new `Edit`
+case. Behaviour is unchanged except that single-bead `setPriority` now refuses a closed bead like the others
+(regression test in `MultiRepoWriteTests`), and `setLabel` reports through the same path.
+
 ## 2026-12-18 — Every engine request decodes through one helper (vbx-o9e4)
 
 `decodeInto`, `decode[T]` and `decodeRequired[T]` (decode.go) replace the ~28 inline "empty means zero

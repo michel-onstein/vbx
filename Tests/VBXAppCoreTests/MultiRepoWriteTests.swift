@@ -129,3 +129,23 @@ func repoInfoDecodesPath() throws {
         RepoInfo.self, from: Data(#"{"name":"api","prefix":"api-"}"#.utf8))
     #expect(without.path.isEmpty)
 }
+
+@MainActor
+@Test("A single-bead priority edit refuses a closed bead, as the other edits do (vbx-vx1)")
+func singleBeadPriorityRefusesClosedBead() async throws {
+    let root = try twoMemberWorkspace()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let api = root.appendingPathComponent("api/.beads/issues.jsonl")
+    let closed = bead("1", "API endpoint").replacingOccurrences(
+        of: #""status":"open""#, with: #""status":"closed","closed_at":"2026-01-02T00:00:00Z""#)
+    try (closed + "\n").write(to: api, atomically: true, encoding: .utf8)
+    let calls = Calls()
+    let store = await openStore(root, calls: calls)
+
+    #expect(await store.setPriority(0, for: "api-1") == false)
+    #expect(await store.setTitle("Renamed", for: "api-1") == false)
+    #expect(calls.workspaces.isEmpty, "a write was sent to \(calls.workspaces)")
+    #expect(store.operationError?.contains("closed") == true, "\(store.operationError ?? "nil")")
+
+    await store.close()
+}
