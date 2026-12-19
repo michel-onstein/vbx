@@ -1401,6 +1401,9 @@ func (s *Session) actionable() ([]byte, error) {
 type idRequest struct {
 	ID     string `json:"id"`
 	Agents int    `json:"agents"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which blocker_chain honours.
+	NotReadyLabels string `json:"not_ready_labels"`
 }
 
 func decodeID(req []byte) (idRequest, error) {
@@ -1447,7 +1450,7 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 		graphIssues = s.wholeView().issues
 	}
 	an := analysis.NewAnalyzer(graphIssues)
-	an.SetReadinessScope(s.readinessIndex(), candidates)
+	an.SetReadinessScope(s.readinessWithLabels(r.NotReadyLabels), candidates)
 	an.SetNow(robotNow())
 	chain := an.GetBlockerChain(r.ID)
 	if chain == nil {

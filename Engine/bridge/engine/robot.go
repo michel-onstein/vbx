@@ -759,6 +759,9 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 		Format string `json:"format"`
 		Root   string `json:"root"`
 		Depth  int    `json:"depth"`
+		// NotReadyLabels is bv's opt-in not-ready label-class
+		// (--robot-not-ready-labels): a labelled bead is no longer claimable.
+		NotReadyLabels string `json:"not_ready_labels"`
 		scopeRequest
 	}
 	if err := decodeInto(req, &r); err != nil {
@@ -815,7 +818,7 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 		// bv v0.28.0 marks each node actionable from the full source's
 		// readiness at the pinned clock, and leaves the mark out while the
 		// source's claims are unproven.
-		Readiness:          s.readinessIndex(),
+		Readiness:          s.readinessWithLabels(r.NotReadyLabels),
 		ReferenceNow:       robotNow(),
 		SuppressActionable: !s.claimsProven(),
 	})

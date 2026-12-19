@@ -76,6 +76,10 @@ type historyRequest struct {
 	RelatedMinRelevance  *int `json:"related_min_relevance"`
 	RelatedMaxResults    *int `json:"related_max_results"`
 	RelatedIncludeClosed bool `json:"related_include_closed"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which marks the beads a history report
+	// names as not ready and withholds their claim (bv v0.30.0).
+	NotReadyLabels string `json:"not_ready_labels"`
 	// OrphansMinScore is --orphans-min-score (default 30).
 	OrphansMinScore *int `json:"orphans_min_score"`
 	// MaxResults is --robot-max-results, which orphans honours (0: all).
@@ -631,6 +635,11 @@ func (s *Session) causality(req []byte) ([]byte, error) {
 	if result == nil {
 		return nil, fmt.Errorf("Bead not found: %s", r.ID)
 	}
+	if result.Chain != nil {
+		if claimable, notReady, actions, ok := s.readinessAnnotator(v, r.NotReadyLabels)(result.Chain.BeadID); ok {
+			result.Chain.Claimable, result.Chain.NotReady, result.Chain.Actions = claimable, notReady, actions
+		}
+	}
 	return s.envelope(result, report.DataHash, v.scope, envelopeOverride)
 }
 
@@ -659,6 +668,18 @@ func (s *Session) relatedWork(req []byte) ([]byte, error) {
 	if result == nil {
 		return nil, fmt.Errorf("Bead not found in history: %s", r.ID)
 	}
+	if result.TotalRelated > 0 {
+		annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+		for _, items := range [][]correlation.RelatedWorkBead{
+			result.FileOverlap, result.CommitOverlap, result.DependencyCluster, result.Concurrent,
+		} {
+			for i := range items {
+				if claimable, notReady, actions, ok := annotate(items[i].BeadID); ok {
+					items[i].Claimable, items[i].NotReady, items[i].Actions = claimable, notReady, actions
+				}
+			}
+		}
+	}
 	return s.envelope(result, report.DataHash, v.scope, envelopeOverride)
 }
 
@@ -675,6 +696,15 @@ func (s *Session) impactNetwork(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	network := correlation.NewNetworkBuilderWithIssues(report, v.issues).BuildAt(robotNow())
+	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+	for id, node := range network.Nodes {
+		if node == nil {
+			continue
+		}
+		if claimable, notReady, actions, ok := annotate(id); ok {
+			node.Claimable, node.NotReady, node.Actions = claimable, notReady, actions
+		}
+	}
 	beadID := r.ID
 	if beadID == "all" {
 		beadID = ""
@@ -898,6 +928,14 @@ func (s *Session) fileBeads(req []byte) ([]byte, error) {
 	if len(result.ClosedBeads) > closedLimit {
 		result.ClosedBeads = result.ClosedBeads[:closedLimit]
 	}
+	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+	for _, refs := range [][]correlation.BeadReference{result.OpenBeads, result.ClosedBeads} {
+		for i := range refs {
+			if claimable, notReady, actions, ok := annotate(refs[i].BeadID); ok {
+				refs[i].Claimable, refs[i].NotReady, refs[i].Actions = claimable, notReady, actions
+			}
+		}
+	}
 	return s.envelope(struct {
 		FilePath    string                      `json:"file_path"`
 		TotalBeads  int                         `json:"total_beads"`
@@ -966,6 +1004,13 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	impact := correlation.NewFileLookup(report).ImpactAnalysisAt(files, robotNow())
+	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+	for i := range impact.AffectedBeads {
+		bead := &impact.AffectedBeads[i]
+		if claimable, notReady, actions, ok := annotate(bead.BeadID); ok {
+			bead.Claimable, bead.NotReady, bead.Actions = claimable, notReady, actions
+		}
+	}
 	return s.envelope(struct {
 		Files         []string                   `json:"files"`
 		RiskLevel     string                     `json:"risk_level"`

@@ -59,6 +59,15 @@ func historyModifierRefused(modifier: String, command: String) {
         ("robot-max-results", "robot-alerts"), ("robot-max-results", "robot-priority"),
         ("robot-min-confidence", "robot-priority"), ("robot-min-confidence", "robot-suggest"),
         ("min-confidence", "robot-commit"),
+        // bv v0.30.0's wider --robot-not-ready-labels rule (vbx-987b.4.4).
+        ("robot-not-ready-labels", "robot-insights"), ("robot-not-ready-labels", "robot-label-flow"),
+        ("robot-not-ready-labels", "robot-burndown"), ("robot-not-ready-labels", "robot-graph"),
+        ("robot-not-ready-labels", "robot-diff"), ("robot-not-ready-labels", "robot-alerts"),
+        ("robot-not-ready-labels", "robot-drift"), ("robot-not-ready-labels", "robot-blocker-chain"),
+        ("robot-not-ready-labels", "robot-whatif"), ("robot-not-ready-labels", "robot-sprint-show"),
+        ("robot-not-ready-labels", "robot-capacity"), ("robot-not-ready-labels", "robot-impact"),
+        ("robot-not-ready-labels", "robot-related"), ("robot-not-ready-labels", "robot-causality"),
+        ("robot-not-ready-labels", "robot-search"), ("robot-not-ready-labels", "export-pages"),
     ])
 func modifierAccepted(modifier: String, command: String) {
     #expect(ModifierRules.violation(given: [modifier], isActive: active(command: command)) == nil)

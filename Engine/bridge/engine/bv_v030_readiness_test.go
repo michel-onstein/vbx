@@ -244,3 +244,53 @@ func TestSearchNotReadyLabelAndAuthority(t *testing.T) {
 		}
 	}
 }
+
+// bv v0.30.0 lets --robot-not-ready-labels modify the graph export and the
+// blocker chain too (vbx-987b.4.4): the labelled bead stops being claimable.
+type graphClaimable struct {
+	Adjacency struct {
+		Nodes []struct {
+			ID        string `json:"id"`
+			Claimable bool   `json:"claimable"`
+		} `json:"nodes"`
+	} `json:"adjacency"`
+}
+
+func TestGraphNotReadyLabelWithholdsClaim(t *testing.T) {
+	s := openReadiness(t, readinessFixturePath(t))
+	claimable := func(labels string) bool {
+		got := call[graphClaimable](t, s, "graph_export", map[string]any{"not_ready_labels": labels})
+		for _, n := range got.Adjacency.Nodes {
+			if n.ID == "rdy-1" {
+				return n.Claimable
+			}
+		}
+		t.Fatal("rdy-1 is not in the graph")
+		return false
+	}
+	if !claimable("") {
+		t.Fatal("rdy-1 is not claimable without a label: the test proves nothing")
+	}
+	if claimable("control") {
+		t.Error("rdy-1 is still claimable under label control")
+	}
+}
+
+func TestBlockerChainNotReadyLabelWithholdsClaim(t *testing.T) {
+	s := openReadiness(t, readinessFixturePath(t))
+	type chain struct {
+		RootBlockers []struct {
+			ID        string `json:"id"`
+			Claimable bool   `json:"claimable"`
+			NotReady  bool   `json:"not_ready"`
+		} `json:"root_blockers"`
+	}
+	plain := call[chain](t, s, "blocker_chain", map[string]any{"id": "rdy-7"})
+	if len(plain.RootBlockers) != 1 || !plain.RootBlockers[0].Claimable || plain.RootBlockers[0].NotReady {
+		t.Fatalf("rdy-1 without a label: %+v, want claimable and ready", plain.RootBlockers)
+	}
+	got := call[chain](t, s, "blocker_chain", map[string]any{"id": "rdy-7", "not_ready_labels": "control"})
+	if len(got.RootBlockers) != 1 || got.RootBlockers[0].Claimable || !got.RootBlockers[0].NotReady {
+		t.Errorf("rdy-1 under label control: %+v, want not claimable and not ready", got.RootBlockers)
+	}
+}
