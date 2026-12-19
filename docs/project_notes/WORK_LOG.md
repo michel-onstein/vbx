@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The recipe + `--graph-root` fallback (vbx-ibc9)
+
+Under a `--graph-root`, a `--recipe` that selects nothing now ends as bv v0.30.0's does: the root is kept when the recipe
+may credit unblocks to it or when it matches the recipe's own status and domain filters (an empty answer), and is
+otherwise "Root issue not found" with exit 1. A parity recipe (`closed-p3.yml`) over the `recipes` fixture covers both
+sides for plan, priority and alerts, and an engine test locks it in. 0 diffs against bv v0.30.0.
+
 ## 2026-12-19 — vbx-cli answers bv 0.30's `--robot-commit` (vbx-x857)
 
 `--robot-commit --id SHA|REV` returns the beads a commit is linked to, each with readiness, actions and bv's
