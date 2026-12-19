@@ -1025,6 +1025,16 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	issues := v.issues
+	if r.GraphRoot != "" {
+		if !v.graphRootInScope(r.GraphRoot) {
+			return nil, errRootNotFound(r.GraphRoot)
+		}
+		subgraph, found := descendantSubgraph(issues, r.GraphRoot)
+		if !found {
+			return nil, errRootNotFound(r.GraphRoot)
+		}
+		v = v.withGraphRoot(r.GraphRoot, subgraph)
+	}
 
 	opts := analysis.TriageOptions{
 		WaitForPhase2:  true,
@@ -1265,10 +1275,9 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 		// bv's words; it exits 1 rather than printing a null chain.
 		return nil, fmt.Errorf("Issue not found: %s", r.ID)
 	}
-	// bv hashes the issues the chain was traced through, so the hash follows
-	// the scope, and nests the chain under `result`. vbx keeps the chain at
-	// the top level beside the envelope.
-	return s.envelope(chain, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	// bv nests the chain under `result`; vbx keeps it at the top level beside
+	// the envelope, whose data_hash is the unscoped one (bv v0.27.0).
+	return s.envelope(chain, v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) unblocks(req []byte) ([]byte, error) {

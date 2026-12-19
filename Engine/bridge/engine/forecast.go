@@ -151,7 +151,7 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 	if len(filters) > 0 {
 		output["filters"] = filters
 	}
-	return s.envelope(output, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	return s.envelope(output, v.dataHash, v.scope, envelopeFull)
 }
 
 // summariseForecasts is bv's summary: totals and the ETA span, only when

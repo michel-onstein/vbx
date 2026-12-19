@@ -267,6 +267,16 @@ func (s *Session) next(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.GraphRoot != "" {
+		if !v.graphRootInScope(r.GraphRoot) {
+			return nil, errRootNotFound(r.GraphRoot)
+		}
+		subgraph, found := descendantSubgraph(v.issues, r.GraphRoot)
+		if !found {
+			return nil, errRootNotFound(r.GraphRoot)
+		}
+		v = v.withGraphRoot(r.GraphRoot, subgraph)
+	}
 	issues, stats := v.issues, v.stats
 	if stats != nil {
 		stats.WaitForPhase2()
@@ -580,8 +590,21 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 		format = "json"
 	}
 
+	issues, stats := v.issues, v.stats
+	if r.Root != "" {
+		// bv exports the root's neighbourhood and analyses that, so every
+		// node's metrics are the subgraph's own, and hashes it.
+		if !v.graphRootInScope(r.Root) || !hasIssue(issues, r.Root) {
+			return nil, errRootNotFound(r.Root)
+		}
+		issues = neighbourhoodSubgraph(issues, r.Root, r.Depth)
+		v = v.withGraphRoot(r.Root, issues)
+		_, stats = s.analyse(issues, s.readinessIndex(), v.candidates)
+		stats.WaitForPhase2()
+	}
+
 	dataHash := v.dataHash
-	result, err := export.ExportGraph(v.issues, v.stats, export.GraphExportConfig{
+	result, err := export.ExportGraph(issues, stats, export.GraphExportConfig{
 		Format:   format,
 		Root:     r.Root,
 		Depth:    r.Depth,

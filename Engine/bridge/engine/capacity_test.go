@@ -8,6 +8,7 @@ import (
 
 type capacityShape struct {
 	DataHash           string   `json:"data_hash"`
+	ScopeHash          string   `json:"scope_hash"`
 	Agents             int      `json:"agents"`
 	Label              string   `json:"label"`
 	OpenIssueCount     int      `json:"open_issue_count"`
@@ -109,7 +110,8 @@ func TestCapacityLabelFiltersWithoutForgettingBlockers(t *testing.T) {
 }
 
 // Regression (vbx-ko1): `label` is bv's global scope — the label's core beads
-// are simulated, and the envelope hashes the subgraph the analysis ran over.
+// are simulated, and the envelope carries the unscoped data hash (bv v0.27.0)
+// beside a scope_hash that tells the scope apart.
 func TestCapacityLabelIsTheGlobalScope(t *testing.T) {
 	s := openFixture(t)
 	all := call[capacityShape](t, s, "capacity", nil)
@@ -122,9 +124,13 @@ func TestCapacityLabelIsTheGlobalScope(t *testing.T) {
 	if infra.Label != "" {
 		t.Errorf("the scope leaked into the capacity label: %q", infra.Label)
 	}
-	if infra.DataHash == "" || infra.DataHash == all.DataHash {
-		t.Errorf("scoped data_hash %q should hash the subgraph, not the project %q",
+	if infra.DataHash == "" || infra.DataHash != all.DataHash {
+		t.Errorf("scoped data_hash %q should be the unscoped project's %q",
 			infra.DataHash, all.DataHash)
+	}
+	if infra.ScopeHash == "" || infra.ScopeHash == all.ScopeHash {
+		t.Errorf("scoped scope_hash %q must differ from the project's %q",
+			infra.ScopeHash, all.ScopeHash)
 	}
 	// Both together: the filter applies over the scope's candidates.
 	both := call[capacityShape](t, s, "capacity", map[string]any{"label": "infra", "capacity_label": "core"})

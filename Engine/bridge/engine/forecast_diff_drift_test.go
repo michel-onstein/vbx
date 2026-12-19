@@ -50,17 +50,17 @@ func TestForecastAnswersOverTheScope(t *testing.T) {
 		t.Errorf("forecast all = %s (%d), summary %+v", forecastIDs(all), all.ForecastCount, all.Summary)
 	}
 	if all.Scope != nil || !strings.HasPrefix(all.DataHash, "0e588914e7e6") ||
-		all.ScopeHash != "ae83d9fe042335945c1da01cec2e6ad03d1344e2727c0e25514fd0e2d75b8d1f" {
+		all.ScopeHash != "b842f61fdc87b64f9c2229511945c02e363ef6351ee6cc0fc7e9561421fa90ce" {
 		t.Errorf("forecast all envelope = %+v", all.scopeEnvelope)
 	}
 
-	// Under a label, only its beads are forecast, and the envelope hashes
-	// the scoped issues rather than carrying the unscoped hash.
+	// Under a label, only its beads are forecast; the envelope carries the
+	// unscoped data hash (bv v0.27.0) and a scope_hash naming the label.
 	engine := call[forecastShape](t, s, "forecast", map[string]any{"target": "all", "label": "engine"})
 	if forecastIDs(engine) != "vbx-10,vbx-16,vbx-3" || engine.Scope == nil ||
 		engine.Scope.Label != "engine" ||
-		engine.DataHash != "73c09d5e42bc2a3a13ba3279636a38dcac31602cf2a4c7601cf918d002e6158a" ||
-		engine.ScopeHash != "f08082450fccf5e8692b6226adb8fa477d65b100c5d0983b022353e2901a3db7" {
+		engine.DataHash != "0e588914e7e68afcd509715ec5986f236be5660fb00a548b78093a178f97808f" ||
+		engine.ScopeHash != "399101b8978514beb6c6736a28a4bbeb7483d3c1ae136afbdda02078caaa89f1" {
 		t.Errorf("forecast all --label engine = %s, envelope %+v", forecastIDs(engine), engine.scopeEnvelope)
 	}
 
@@ -212,11 +212,11 @@ func TestDiffScopesBothSidesAlike(t *testing.T) {
 			diffIDs(parser.Diff.NewIssues), diffIDs(parser.Diff.RemovedIssues),
 			diffIDs(parser.Diff.ClosedIssues))
 	}
-	// from_data_hash hashes the scoped revision; to_data_hash and the
-	// envelope's hash stay the unscoped current one; the scope is named and
-	// hashed.
-	if parser.FromDataHash == whole.FromDataHash {
-		t.Errorf("diff --label parser hashed the whole revision: %s", parser.FromDataHash)
+	// from_data_hash, to_data_hash and the envelope's hash are all the
+	// unscoped ones since bv v0.27.0; only the scope is named and hashed.
+	if parser.FromDataHash != whole.FromDataHash {
+		t.Errorf("diff --label parser from_data_hash = %s, want the unscoped revision's %s",
+			parser.FromDataHash, whole.FromDataHash)
 	}
 	if parser.Scope == nil || parser.Scope.Label != "parser" || parser.ToDataHash != whole.ToDataHash ||
 		parser.DataHash != whole.DataHash || parser.ScopeHash == whole.ScopeHash {
@@ -286,8 +286,8 @@ func TestDriftIsBvsCheckDrift(t *testing.T) {
 	if same.HasDrift || same.ExitCode != 0 || len(same.Alerts) != 0 {
 		t.Errorf("drift against itself = %+v", same)
 	}
-	if same.DataHash != nil || same.ScopeHash != nil {
-		t.Error("drift carries a robot envelope; bv's has none")
+	if same.DataHash == nil || same.ScopeHash == nil {
+		t.Error("drift carries no robot envelope; bv v0.27.0's has one")
 	}
 	if _, ok := same.Baseline["created_at"]; !ok {
 		t.Errorf("drift baseline = %v, want its created_at", same.Baseline)

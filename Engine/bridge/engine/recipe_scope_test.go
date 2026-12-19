@@ -94,8 +94,8 @@ func TestRecipeScopeReachesEveryEnvelope(t *testing.T) {
 	for _, c := range []struct {
 		label, recipe, hash string
 	}{
-		{"", "actionable", "79d68f58967a0eb368575694734763e77e5009c8b134cd6f28ab492e7f692fbe"},
-		{"engine", "actionable", "046b1ce2055437e4619bb09e59db059bdcee3c18f91a2385c7dbb2c6fa022c40"},
+		{"", "actionable", "76d7c394a2f7915e8ac7c4b9833d85543ff9248d3419d5b9d29a5368864e987c"},
+		{"engine", "actionable", "bece08ec19b917d9802a83cc69d0288edf44774584c3388e022b07e87cae5abf"},
 		{"", hub, scopeHash("", hub, "", unscoped.DataHash, hubIDs)},
 	} {
 		req := map[string]any{"recipe": c.recipe}

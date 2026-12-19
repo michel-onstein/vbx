@@ -179,9 +179,10 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		bottlenecks = bottlenecks[:5]
 	}
 
-	// bv hashes the issues it analysed — the label's subgraph when scoped —
-	// not the session's, so this envelope's data_hash follows the scope.
-	hash := analysis.ComputeDataHash(v.issues)
+	// Since bv v0.27.0 every robot envelope carries the unscoped data hash,
+	// the label's subgraph and a recipe's selection included; scope_hash is
+	// what tells the scopes apart.
+	hash := v.dataHash
 	payload := capacityPayload{
 		Agents:            agents,
 		Label:             filter,

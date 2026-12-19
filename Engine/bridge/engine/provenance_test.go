@@ -83,7 +83,7 @@ func TestEveryEnvelopeCarriesTheSameProvenance(t *testing.T) {
 				c.method, got.SourceKind)
 		}
 		// bv 0.25.2 over Fixtures/sprints, unscoped.
-		if got.ScopeHash != "01815a9fb9e28403da59b3fdc672bc08253ae3dc6725f5bcb35d1bdbe441279f" {
+		if got.ScopeHash != "b05636dd343cade1070f43969d885427abf0e0a91a68f36ec83f167a425e9ab7" {
 			t.Errorf("%s: scope_hash = %q, want bv 0.25.2's", c.method, got.ScopeHash)
 		}
 		if got.DataHash != "78f236d14ab4590196d3b83afce83ed94117b076c4f2f72bb855315790626519" {
@@ -106,7 +106,7 @@ func TestLabelScopeHashMatchesBV(t *testing.T) {
 
 	got := call[provenanceShape](t, s, "graph_export", map[string]any{"label": "engine"})
 	// bv 0.25.2: --robot-graph --label engine over Fixtures/demo.
-	if got.ScopeHash != "88f4076acefdc8f314976afc1e6976ff486f93ad8b1cf0ab4f6cc171ab9935d3" {
+	if got.ScopeHash != "399101b8978514beb6c6736a28a4bbeb7483d3c1ae136afbdda02078caaa89f1" {
 		t.Errorf("scope_hash = %q, want bv 0.25.2's", got.ScopeHash)
 	}
 	if got.Scope == nil || got.Scope.Label != "engine" {
@@ -114,7 +114,7 @@ func TestLabelScopeHashMatchesBV(t *testing.T) {
 	}
 
 	unscoped := call[provenanceShape](t, s, "next", nil)
-	if unscoped.ScopeHash != "ae83d9fe042335945c1da01cec2e6ad03d1344e2727c0e25514fd0e2d75b8d1f" {
+	if unscoped.ScopeHash != "b842f61fdc87b64f9c2229511945c02e363ef6351ee6cc0fc7e9561421fa90ce" {
 		t.Errorf("unscoped scope_hash = %q, want bv 0.25.2's", unscoped.ScopeHash)
 	}
 }
@@ -132,7 +132,7 @@ func TestTriagePlanAndAlertsCarryTheScopedEnvelope(t *testing.T) {
 	}
 	for _, method := range []string{"triage", "plan", "alerts"} {
 		got := call[shape](t, s, method, map[string]any{"label": "engine"})
-		if got.ScopeHash != "88f4076acefdc8f314976afc1e6976ff486f93ad8b1cf0ab4f6cc171ab9935d3" {
+		if got.ScopeHash != "399101b8978514beb6c6736a28a4bbeb7483d3c1ae136afbdda02078caaa89f1" {
 			t.Errorf("%s: scope_hash = %q, want bv 0.25.2's", method, got.ScopeHash)
 		}
 		if got.DataHash != "0e588914e7e68afcd509715ec5986f236be5660fb00a548b78093a178f97808f" {

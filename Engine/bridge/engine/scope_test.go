@@ -25,10 +25,10 @@ func openDemoFull(t *testing.T) *Session {
 	return s
 }
 
-// bv 0.25.2's scope_hash over Fixtures/demo for each label scope.
+// bv v0.27.0 scope_hash over Fixtures/demo for each label scope.
 var demoScopeHashes = map[string]string{
-	"engine":        "88f4076acefdc8f314976afc1e6976ff486f93ad8b1cf0ab4f6cc171ab9935d3",
-	"no-such-label": "85fc057df18aa3d60658b2d334a95bd6199b9ff848a59cdaed2b7ea92c8d589f",
+	"engine":        "399101b8978514beb6c6736a28a4bbeb7483d3c1ae136afbdda02078caaa89f1",
+	"no-such-label": "440c0b9120006b3ada08945bb841b869e9bc79d8e50763b7de207d0f304e221c",
 }
 
 func TestLabelScopedTriageRanksTheLabelSubgraph(t *testing.T) {

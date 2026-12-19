@@ -154,9 +154,10 @@ func (s *Session) snapshotAt(req []byte) ([]byte, error) {
 //     read as removed.
 //   - The from-snapshot carries no timestamp (bv passes the zero time) and
 //     the to-snapshot is stamped with the pinned clock.
-//   - from_data_hash hashes the scoped historical side. to_data_hash and the
-//     envelope's data_hash are the unscoped current hash, and the envelope
-//     names the scope and hashes it.
+//   - from_data_hash, to_data_hash and the envelope's data_hash are all
+//     unscoped since bv v0.27.0: the revision's beads and the current ones,
+//     before any label or recipe cut. The envelope names the scope and hashes
+//     it.
 //
 // requested_revision, short_revision and badges are vbx's own additions for
 // the time-travel view; bv has no counterpart.
@@ -218,7 +219,7 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 		"requested_revision": r.Revision,
 		"resolved_revision":  hash.String(),
 		"short_revision":     shortHash(hash.String()),
-		"from_data_hash":     analysis.ComputeDataHash(fromIssues),
+		"from_data_hash":     analysis.ComputeDataHash(historical),
 		"to_data_hash":       v.dataHash,
 		"diff":               diff,
 		"badges":             diffBadges(diff),

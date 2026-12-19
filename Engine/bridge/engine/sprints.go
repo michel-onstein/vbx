@@ -39,10 +39,23 @@ func (s *Session) loadSprints() ([]model.Sprint, error) {
 	return sprints, nil
 }
 
+// sprintUnsupported is bv's unsupportedScopeFor for the sprint commands: a
+// label or recipe is accepted but narrows nothing, and the envelope says so
+// rather than answering silently from the wrong scope.
+func sprintUnsupported(scope provenanceScope) []string {
+	var out []string
+	if scope.label != "" {
+		out = append(out, "label")
+	}
+	if scope.recipe != "" {
+		out = append(out, "recipe")
+	}
+	return out
+}
+
 // sprintList lists every sprint. The sprints come from their own file, so
 // a --label or --recipe scope changes none of them; it changes the envelope,
-// whose data_hash bv takes over the scoped issues, as for every sprint
-// command.
+// which names the scope and lists it as unsupported (sprintUnsupported).
 func (s *Session) sprintList(req []byte) ([]byte, error) {
 	v, err := s.scopedView(req)
 	if err != nil {
@@ -52,10 +65,11 @@ func (s *Session) sprintList(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	v.scope.unsupported = sprintUnsupported(v.scope)
 	return s.envelope(map[string]any{
 		"sprints":      sprints,
 		"sprint_count": len(sprints),
-	}, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 type sprintRequest struct {
@@ -130,12 +144,13 @@ func (s *Session) sprintShow(req []byte) ([]byte, error) {
 		}
 	}
 
+	v.scope.unsupported = sprintUnsupported(v.scope)
 	return s.envelope(map[string]any{
 		"sprint":  found,
 		"issues":  members,
 		"missing": missing,
 		"active":  found.IsActive(),
-	}, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 // burndown computes one sprint's burndown, ideal line, projection, scope
@@ -176,9 +191,9 @@ func (s *Session) burndown(req []byte) ([]byte, error) {
 	}
 
 	// bv inlines the burndown under its robot envelope, so vbx does too. Its
-	// data_hash is taken over the issues the burndown read — the scoped set
-	// under a scope, and the same as the session's otherwise.
-	return s.envelope(payload, analysis.ComputeDataHash(issues), v.scope, envelopeFull)
+	// data_hash is the unscoped one, as in every robot envelope since bv
+	// v0.27.0.
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 }
 
 // burndownPayload is bv's calculateBurndownAt: everything except the scope

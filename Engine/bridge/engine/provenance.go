@@ -44,6 +44,11 @@ type provenanceScope struct {
 	// graphRoot is --graph-root, which bv v0.27.0 hashes into scope_hash and
 	// names in the envelope's scope.
 	graphRoot string
+	// unsupported names the scoping flags the command cannot honour, as bv's
+	// RobotScope.Unsupported does: the sprint commands read sprint files from
+	// disk, so a label or recipe does not narrow them. --as-of's own entry
+	// lives on asOf.
+	unsupported []string
 	// asOf is the revision the payload was answered at, when it was: the
 	// envelope then names it and the beads are that revision's.
 	asOf *asOfInfo
@@ -122,13 +127,19 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 		envelope["load_stats"] = stats
 	}
 	// bv's RobotScope: each flag only when it was given.
-	if scope.label != "" || scope.recipe != "" {
+	if scope.label != "" || scope.recipe != "" || scope.graphRoot != "" || len(scope.unsupported) > 0 {
 		named := map[string]any{}
 		if scope.label != "" {
 			named["label"] = scope.label
 		}
 		if scope.recipe != "" {
 			named["recipe"] = scope.recipe
+		}
+		if scope.graphRoot != "" {
+			named["graph_root"] = scope.graphRoot
+		}
+		if len(scope.unsupported) > 0 {
+			named["unsupported"] = scope.unsupported
 		}
 		envelope["scope"] = named
 	}

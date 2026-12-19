@@ -410,7 +410,8 @@ func (s *Session) driftPayload(req []byte) ([]byte, error) {
 	if saved.CommitSHA != "" {
 		baselineInfo["commit_sha"] = saved.CommitSHA
 	}
-	return json.Marshal(map[string]any{
+	// bv v0.27.0 wraps the drift check in its robot envelope.
+	return s.envelope(map[string]any{
 		"generated_at": now.Format(time.RFC3339),
 		"has_drift":    result.HasDrift,
 		"exit_code":    result.ExitCode(),
@@ -421,7 +422,7 @@ func (s *Session) driftPayload(req []byte) ([]byte, error) {
 		},
 		"alerts":   result.Alerts,
 		"baseline": baselineInfo,
-	})
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 type baselineRequest struct {
