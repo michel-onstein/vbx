@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,7 +23,7 @@ import (
 // bv's loader spawns trackers as part of reading: `loadSingleRepo` binds each
 // repository's beads to their origin (`loader.AttachIssueOrigins`, which runs
 // `br update --help`), and for a Dolt-backed repository it first refreshes the
-// export with `bd export`. Neither is optional in v0.25.2 through v0.27.0, and the App Sandbox
+// export with `bd export`. Neither is optional in v0.25.2 through v0.28.0, and the App Sandbox
 // forbids both — so the app cannot call it. See ADR-020 and BUGS.md,
 // 2026-10-01.
 //
@@ -504,6 +505,17 @@ func (l *aggregateLoader) loadSingleRepo(repo workspace.RepoConfig, known map[st
 		}
 		result.SourcePath = sourcePath
 		result.WatchPaths = append(result.WatchPaths, sourcePath)
+		// bv v0.28.0 also watches the chosen database's -wal, and, when the
+		// database is a symlink, the target and the -wal SQLite writes beside it.
+		if result.SourceKind == sourceKindSQLite && sourcePath != "" {
+			result.WatchPaths = append(result.WatchPaths, sourcePath+"-wal")
+			if resolvedWAL := resolveWorkspaceTarget(sourcePath) + "-wal"; resolvedWAL != sourcePath+"-wal" {
+				if resolvedDB := strings.TrimSuffix(resolvedWAL, "-wal"); resolvedDB != "" && resolvedDB != sourcePath {
+					result.WatchPaths = append(result.WatchPaths, resolvedDB)
+				}
+				result.WatchPaths = append(result.WatchPaths, resolvedWAL)
+			}
+		}
 	}
 
 	// Local references resolve before tombstones are filtered: a deleted local
@@ -628,15 +640,19 @@ func sameResolvedWorkspaceFilePath(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
-// hasWorkspaceSelectableSource is bv's: a JSONL export or a beads.db.
+// hasWorkspaceSelectableSource is bv's: a JSONL export, or any source bv's
+// DiscoverSources finds in the tracker directory with worktree sources skipped
+// — since v0.28.0 that includes a database metadata.json names.
 func hasWorkspaceSelectableSource(beadsDir string) bool {
 	if _, err := loader.FindJSONLPath(beadsDir); err == nil {
 		return true
 	}
-	if info, err := os.Stat(filepath.Join(beadsDir, "beads.db")); err == nil && !info.IsDir() {
-		return true
+	if resolved, err := loader.ResolveBeadsDir(beadsDir); err != nil {
+		return false
+	} else if resolved != "" {
+		beadsDir = resolved
 	}
-	return false
+	return len(workspaceCandidates(beadsDir)) > 0
 }
 
 // workspaceCandidate is one source a member could be read from — bv's
@@ -650,42 +666,14 @@ type workspaceCandidate struct {
 
 // workspaceCandidates is bv's DiscoverSources for a tracker directory, with
 // worktree sources skipped as the workspace loader asks: a SQLite store
-// (metadata.json's, then beads.db) and the preferred local JSONL export.
+// (metadata.json's, confined to the tracker directory, then beads.db) and the
+// preferred local JSONL export. A metadata.json naming another backend means
+// no SQLite candidate at all, beads.db included.
 func workspaceCandidates(beadsDir string) []workspaceCandidate {
 	var out []workspaceCandidate
-	seen := map[string]bool{}
-	addDB := func(p string) {
-		p = filepath.Clean(p)
-		if seen[p] {
-			return
-		}
-		seen[p] = true
-		info, err := os.Stat(p)
-		if err != nil || info.IsDir() {
-			return
-		}
-		mod := info.ModTime()
-		if wal, werr := os.Stat(resolveWorkspaceTarget(p) + "-wal"); werr == nil && wal.ModTime().After(mod) {
-			mod = wal.ModTime()
-		}
-		out = append(out, workspaceCandidate{sqlite: true, path: p, modTime: mod, priority: 100})
+	if !loader.IsBDWorkspace(beadsDir) {
+		out = append(out, workspaceSQLiteCandidates(beadsDir)...)
 	}
-	if raw, err := os.ReadFile(filepath.Join(beadsDir, "metadata.json")); err == nil {
-		var meta struct {
-			Backend  string `json:"backend"`
-			Database string `json:"database"`
-		}
-		if json.Unmarshal(raw, &meta) == nil {
-			backend := strings.ToLower(strings.TrimSpace(meta.Backend))
-			if db := strings.TrimSpace(meta.Database); (backend == "" || backend == "sqlite") && db != "" {
-				if !filepath.IsAbs(db) {
-					db = filepath.Join(beadsDir, db)
-				}
-				addDB(db)
-			}
-		}
-	}
-	addDB(filepath.Join(beadsDir, "beads.db"))
 	if preferred, err := loader.FindJSONLPath(beadsDir); err == nil {
 		if info, serr := os.Stat(preferred); serr == nil && info.Mode().IsRegular() {
 			out = append(out, workspaceCandidate{path: preferred, modTime: info.ModTime(), priority: 50})
@@ -694,13 +682,157 @@ func workspaceCandidates(beadsDir string) []workspaceCandidate {
 	return out
 }
 
-// resolveWorkspaceTarget follows a symlinked database to the file SQLite
-// creates its -wal beside.
-func resolveWorkspaceTarget(p string) string {
-	if eval, err := filepath.EvalSymlinks(p); err == nil {
-		return eval
+// workspaceSQLiteCandidates is bv's discoverSQLiteSources.
+func workspaceSQLiteCandidates(beadsDir string) []workspaceCandidate {
+	var candidates []string
+	seen := map[string]bool{}
+	addCandidate := func(p string) {
+		clean := filepath.Clean(p)
+		key := clean
+		if abs, err := filepath.Abs(clean); err == nil && abs != "" {
+			key = filepath.Clean(abs)
+		}
+		if resolved, err := filepath.EvalSymlinks(key); err == nil && resolved != "" {
+			key = filepath.Clean(resolved)
+		}
+		if !seen[clean] && !seen[key] {
+			seen[clean] = true
+			seen[key] = true
+			candidates = append(candidates, clean)
+		}
 	}
-	return p
+	var meta struct {
+		Backend  string `json:"backend"`
+		Database string `json:"database"`
+	}
+	if readWorkspaceMetadata(beadsDir, &meta) {
+		backend := strings.ToLower(strings.TrimSpace(meta.Backend))
+		if backend != "" && backend != "sqlite" {
+			return nil
+		}
+		if metaPath, ok := metadataPathWithinDir(beadsDir, meta.Database); ok {
+			addCandidate(metaPath)
+		}
+	}
+	addCandidate(filepath.Join(beadsDir, "beads.db"))
+
+	var out []workspaceCandidate
+	for _, p := range candidates {
+		info, err := os.Stat(p)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		mod := info.ModTime()
+		if wal, werr := os.Stat(resolveWorkspaceTarget(p) + "-wal"); werr == nil && wal.ModTime().After(mod) {
+			mod = wal.ModTime()
+		}
+		out = append(out, workspaceCandidate{sqlite: true, path: p, modTime: mod, priority: 100})
+	}
+	return out
+}
+
+// maxWorkspaceMetadataBytes is bv's ceiling on metadata.json.
+const maxWorkspaceMetadataBytes = 1 << 20
+
+// readWorkspaceMetadata is bv's datasource.ReadMetadataJSON: metadata.json is
+// read only when it is a regular file — not a symlink, FIFO or device — that
+// stays the same file between the check and the read, and is at most 1 MiB.
+func readWorkspaceMetadata(beadsDir string, dst any) bool {
+	metaPath := filepath.Join(beadsDir, "metadata.json")
+	linfo, err := os.Lstat(metaPath)
+	if err != nil || !linfo.Mode().IsRegular() || linfo.Size() > maxWorkspaceMetadataBytes {
+		return false
+	}
+	f, err := os.Open(metaPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	finfo, err := f.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) || finfo.Size() > maxWorkspaceMetadataBytes {
+		return false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxWorkspaceMetadataBytes+1))
+	if err != nil || len(raw) > maxWorkspaceMetadataBytes {
+		return false
+	}
+	return json.Unmarshal(raw, dst) == nil
+}
+
+// metadataPathWithinDir is bv's datasource.ResolveMetadataPathWithinDir: the
+// database metadata.json names counts only when it is a regular file inside
+// the tracker directory, both as written and with symlinks resolved.
+func metadataPathWithinDir(beadsDir, target string) (string, bool) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return "", false
+	}
+	baseAbs, err := filepath.Abs(beadsDir)
+	if err != nil {
+		return "", false
+	}
+	baseCanon, err := filepath.EvalSymlinks(baseAbs)
+	if err != nil || baseCanon == "" {
+		return "", false
+	}
+	candidate := target
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(baseAbs, candidate)
+	}
+	candAbs, err := filepath.Abs(candidate)
+	if err != nil {
+		return "", false
+	}
+	isWithin := func(base, p string) bool {
+		rel, relErr := filepath.Rel(base, p)
+		return relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if !isWithin(baseAbs, candAbs) && (!filepath.IsAbs(target) || !isWithin(baseCanon, candAbs)) {
+		return "", false
+	}
+	candCanon, err := filepath.EvalSymlinks(candAbs)
+	if err != nil || candCanon == "" || !isWithin(baseCanon, candCanon) {
+		return "", false
+	}
+	info, err := os.Stat(candCanon)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return candAbs, true
+}
+
+// resolveWorkspaceTarget is bv's resolveSourceTargetPath: it follows a
+// symlinked database to the file SQLite creates its -wal beside, through a
+// dangling link as far as the links go.
+func resolveWorkspaceTarget(p string) string {
+	if strings.TrimSpace(p) == "" {
+		return p
+	}
+	absPath, err := filepath.Abs(p)
+	if err != nil {
+		absPath = filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(absPath); err == nil && resolved != "" {
+		return resolved
+	}
+	cur := absPath
+	for depth := 0; depth < 8; depth++ {
+		linkTarget, err := os.Readlink(cur)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(linkTarget) {
+			linkTarget = filepath.Join(filepath.Dir(cur), linkTarget)
+		}
+		cur = filepath.Clean(linkTarget)
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil && resolved != "" {
+			return resolved
+		}
+	}
+	if evalDir, err := filepath.EvalSymlinks(filepath.Dir(cur)); err == nil && evalDir != "" {
+		return filepath.Join(evalDir, filepath.Base(cur))
+	}
+	return cur
 }
 
 func sortWorkspaceCandidates(sources []workspaceCandidate) {

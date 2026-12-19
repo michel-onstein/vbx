@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The engine runs on bv v0.28.0 (vbx-987b.2)
+
+`go.mod` pins beads_viewer v0.28.0 (modernc.org/sqlite v1.63.0 with it) and `pkg/correlation` is re-vendored; the
+substitutions applied unchanged. What parity found against a v0.28.0 bv, each now matched: a Markdown report gives every
+bead with work left an "ETA Forecast" row and its root blockers, analysed over the scope's graph (`analyseReport`);
+`--robot-graph` marks each node `actionable` from the full source's readiness at the pinned clock, and omits the mark
+while claims are unproven; insights' `critical_path_score` and `slack` are the active subgraph's. The workspace loader
+follows bv's discovery: a SQLite member also watches its `-wal` (and a symlinked database's target), `metadata.json` is
+read safely, its database must lie inside the tracker directory, a non-SQLite backend means no SQLite source, and a
+member whose only source is `metadata.json`'s database is discovered. Version lines name v0.28.0 and
+`ACKNOWLEDGEMENTS.md` is rebuilt. Parity is at 0 diffs over all 17 workspaces.
+
 ## 2026-12-19 — The engine runs on bv v0.27.0 (vbx-987b.1, vbx-987b.1.10)
 
 The WIP branch of the ten area beads (data and scope hashes, readiness-by-default triage, active-subgraph metrics,

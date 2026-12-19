@@ -169,26 +169,8 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	options.SourcePath = source
 	options.SourceKind = sourceKindForEnvelope(kind)
 
-	// bv v0.27.0 analyses the report's context whenever the report shows a
-	// graph or metrics, so each exported node carries its PageRank. The
-	// candidates are the beads the label or recipe selected.
-	if options.IncludeGraph || len(options.Metrics) > 0 || options.View.ShowMetrics ||
-		reportColumnsNeedStats(options.View.Columns) {
-		if len(issues) > 0 {
-			var candidates map[string]bool
-			if r.Label != "" || active != nil {
-				candidates = make(map[string]bool, len(selected))
-				for _, issue := range selected {
-					candidates[issue.ID] = true
-				}
-			}
-			reportAnalyzer := analysis.NewAnalyzer(issues)
-			reportAnalyzer.SetNow(options.GeneratedAt)
-			reportAnalyzer.SetReadinessScope(options.Readiness, candidates)
-			reportStats := reportAnalyzer.AnalyzeAsync(context.Background())
-			reportStats.WaitForPhase2()
-			options.GraphStats = reportStats
-		}
+	if err := s.analyseReport(&options, issues, stats, selected, r.Label, r.Recipe, active != nil); err != nil {
+		return nil, err
 	}
 
 	// The whole visible set is the context — bv's issuesForSearch — so a
@@ -280,6 +262,85 @@ func (s *Session) reportSelection(
 		selected = applied
 	}
 	return selected, labelMatches, nil
+}
+
+// analyseReport is the analysis bv's export branch runs before rendering.
+//
+// bv v0.27.0 analyses the report whenever it shows a graph or metrics, so each
+// exported node carries its PageRank. Since v0.28.0 the analysis runs over
+// GraphIssues — the label's subgraph, or the topology a recipe selected from —
+// with the recipe's unblock scope, and a markdown report always gets one: the
+// renderer is handed the analyzer, the ids it shows and an ETA context, and
+// adds a root-blocker and an "ETA Forecast" row to each bead. The candidates
+// are the beads the label or recipe selected.
+func (s *Session) analyseReport(
+	options *export.ReportOptions, issues []model.Issue, stats *analysis.GraphStats,
+	selected []model.Issue, label, recipeName string, scoped bool,
+) error {
+	needsStats := options.IncludeGraph || len(options.Metrics) > 0 || options.View.ShowMetrics ||
+		reportColumnsNeedStats(options.View.Columns)
+	markdown := options.Format == "markdown"
+	if !needsStats && !markdown {
+		return nil
+	}
+	scope, err := s.graphScopeOf(issues, options.Readiness, stats, scopeRequest{Label: label, Recipe: recipeName})
+	if err != nil {
+		return err
+	}
+	graphIssues := scope.issues
+	if len(graphIssues) == 0 {
+		graphIssues = issues
+	}
+	if len(graphIssues) == 0 {
+		return nil
+	}
+	var candidates map[string]bool
+	if scoped || label != "" {
+		candidates = make(map[string]bool, len(selected))
+		for _, issue := range selected {
+			candidates[issue.ID] = true
+		}
+	}
+	reportAnalyzer := analysis.NewAnalyzer(graphIssues)
+	reportAnalyzer.SetNow(options.GeneratedAt)
+	reportAnalyzer.SetReadinessScope(options.Readiness, candidates)
+	if scope.unblock != nil {
+		reportAnalyzer.SetUnblockScope(scope.unblock)
+	}
+	if needsStats {
+		reportStats := reportAnalyzer.AnalyzeAsync(context.Background())
+		reportStats.WaitForPhase2()
+		options.GraphStats = reportStats
+	}
+	if !markdown {
+		return nil
+	}
+
+	options.Analyzer = reportAnalyzer
+	visible := make(map[string]bool, len(selected))
+	for _, issue := range selected {
+		visible[issue.ID] = true
+	}
+	options.VisibleIDs = visible
+	velocity := scope.velocityOrIssues()
+	if len(velocity) == 0 {
+		velocity = graphIssues
+	}
+	// bv's resolveExportFullGraphStats: the ETA is measured against the
+	// whole graph's analysis whenever the report's own does not cover it.
+	etaStats := options.GraphStats
+	if etaStats == nil || len(graphIssues) < len(velocity) {
+		full := scope.analyzer(options.Readiness)
+		if len(scope.issues) == 0 {
+			full = analysis.NewAnalyzer(graphIssues)
+			full.SetReadinessScope(options.Readiness, scope.candidates)
+			full.SetNow(robotNow())
+		}
+		fullStats := full.Analyze()
+		etaStats = &fullStats
+	}
+	options.ETAContext = analysis.NewETAContext(velocity, etaStats, options.GeneratedAt.UTC())
+	return nil
 }
 
 // onlyCandidates keeps the issues a candidate set names, in their order.
