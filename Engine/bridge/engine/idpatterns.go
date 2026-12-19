@@ -141,8 +141,7 @@ func withIDPatterns(patterns []*regexp.Regexp, fn func()) {
 // newCorrelator is correlation.NewCorrelator with the session's id patterns
 // in its explicit matcher. The lock is held only while it is built: the
 // matcher keeps its own copy, so the walk itself runs unlocked.
-func (s *Session) newCorrelator(place historyPlace) *correlation.Correlator {
-	_, patterns := s.historyIDPatterns()
+func (s *Session) newCorrelator(place historyPlace, patterns []*regexp.Regexp) *correlation.Correlator {
 	var c *correlation.Correlator
 	withIDPatterns(patterns, func() {
 		c = correlation.NewCorrelator(place.workDir, place.beadsPath)

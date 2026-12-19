@@ -421,7 +421,15 @@ public final class ProjectStore: ObservableObject {
     // History is loaded on demand rather than with the workspace: walking the
     // object store is the most expensive thing the engine does, and most
     // sessions never open the History view at all.
-    @Published public private(set) var history: HistoryReport = .empty { didSet { invalidateDerived() } }
+    @Published public private(set) var history: HistoryReport = .empty {
+        didSet {
+            linkedCommits = history.allCommits
+            invalidateDerived()
+        }
+    }
+    /// `history.allCommits`, sorted once when the history is published rather
+    /// than on every read — a view reads it on every body evaluation.
+    public private(set) var linkedCommits: [(bead: String, commit: CorrelatedCommit)] = []
     @Published public private(set) var orphans: OrphanReport = .empty
     @Published public private(set) var hotspots: FileHotspots = .empty
     @Published public private(set) var feedback: CorrelationFeedbackReport = .empty
@@ -1846,20 +1854,100 @@ public final class ProjectStore: ObservableObject {
     /// so a bead another writer changed meanwhile is not overwritten.
     @discardableResult
     public func setPriority(_ priority: Int, for id: Issue.ID) async -> Bool {
-        guard canEditBeads else { return false }
-        guard let workspace = writeWorkspace(for: id) else {
-            operationError = trackerUnavailableReason(forBead: id)
-            return false
+        await performEdit(on: [id], grouping: .perBead) { ids, workspace in
+            try await self.writer.setPriority(
+                priority, for: ids[0], in: workspace,
+                ifUnchangedSince: self.displayedStamp(of: ids[0]))
+        }.isEmpty
+    }
+
+    /// How an edit's beads are split into `br` invocations.
+    enum EditGrouping {
+        /// One command per bead, each guarded by that bead's own stamp.
+        case perBead
+        /// One command per tracker, for commands that take several ids.
+        case perWorkspace
+    }
+
+    /// The one path every bead edit goes through.
+    ///
+    /// Carries the rules each edit would otherwise restate and let drift:
+    /// `canEditBeads`, the refusal for an immutable bead
+    /// (``editingUnavailableReason(for:)``), resolving the tracker to write
+    /// (``writeWorkspace(for:)``), reporting through ``operationError``, and
+    /// the reload that follows. `write` receives the ids of one `br` command
+    /// and the workspace to run it in; the stamp, the retry and the
+    /// changed-since-read check live in ``BeadWriter``.
+    ///
+    /// Sequential, because `br` owns the database and concurrent writers are
+    /// how a sqlite lock error becomes a half-applied change. One reload at
+    /// the end, and only when something was written or a bead moved on — a
+    /// partial failure still reloads, since what did change is on disk.
+    ///
+    /// Returns the ids it could not write; empty is complete success. A new
+    /// editable field calls this and gets all of the above.
+    func performEdit(
+        on ids: Set<Issue.ID>, grouping: EditGrouping,
+        _ write: ([Issue.ID], String) async throws -> Void
+    ) async -> Set<Issue.ID> {
+        guard canEditBeads else { return ids }
+        // Refused here as well as hidden in the UI. The affordance is gated on
+        // the same rule, so reaching this with a closed bead means the view was
+        // stale — and a stale view must not be able to rewrite a record.
+        if let reason = editingUnavailableReason(for: ids) {
+            operationError = reason
+            return ids
         }
-        do {
-            try await writer.setPriority(
-                priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
-            await reload(force: true)
-            return true
-        } catch {
-            await reportWriteFailure(error)
-            return false
+
+        var failed: Set<Issue.ID> = []
+        var lastError: String?
+        var groups: [(ids: [Issue.ID], workspace: String)] = []
+        switch grouping {
+        case .perBead:
+            for id in ids.sorted() {
+                guard let workspace = writeWorkspace(for: id) else {
+                    failed.insert(id)
+                    lastError = trackerUnavailableReason(forBead: id)
+                    continue
+                }
+                groups.append(([id], workspace))
+            }
+        case .perWorkspace:
+            // A multi-repository selection spans several trackers. Resolve
+            // them all first, so one that cannot be written stops the edit
+            // before any tracker has been changed.
+            var byWorkspace: [String: [Issue.ID]] = [:]
+            for id in ids.sorted() {
+                guard let workspace = writeWorkspace(for: id) else {
+                    operationError = trackerUnavailableReason(forBead: id)
+                    return ids
+                }
+                byWorkspace[workspace, default: []].append(id)
+            }
+            groups = byWorkspace.keys.sorted().map { (byWorkspace[$0] ?? [], $0) }
         }
+
+        var wrote = false
+        var movedOn = false
+        for group in groups {
+            do {
+                try await write(group.ids, group.workspace)
+                wrote = true
+            } catch {
+                failed.formUnion(group.ids)
+                lastError = error.localizedDescription
+                if case BeadWriter.WriteError.changedSinceRead = error { movedOn = true }
+            }
+        }
+        // A bead that moved on is reloaded so the newer record is what the user
+        // is looking at while they read the message.
+        if wrote || movedOn { await reload(force: true) }
+        if let lastError {
+            operationError = failed.count <= 1
+                ? lastError
+                : "\(failed.count) of \(ids.count) beads could not be updated: \(lastError)"
+        }
+        return failed
     }
 
     /// The `updated_at` of the record vbx is showing for `id`, verbatim.
@@ -1874,16 +1962,6 @@ public final class ProjectStore: ObservableObject {
     /// Dismisses the banner drawn for ``operationError``.
     public func dismissOperationError() { operationError = nil }
 
-    /// Shows why a write failed — and, when it failed because the bead moved
-    /// on, reloads first so the newer record is what the user is looking at
-    /// while they read the message.
-    private func reportWriteFailure(_ error: Error) async {
-        if case BeadWriter.WriteError.changedSinceRead = error {
-            await reload(force: true)
-        }
-        operationError = error.localizedDescription
-    }
-
     /// Sets the priority of every bead in `ids`, through `br`.
     ///
     /// Sequential rather than concurrent: `br` owns the database, and several
@@ -1897,53 +1975,23 @@ public final class ProjectStore: ObservableObject {
     /// on disk and the list must not keep showing their old values.
     @discardableResult
     public func setPriority(_ priority: Int, for ids: Set<Issue.ID>) async -> Set<Issue.ID> {
-        guard canEditBeads else { return ids }
-        // Refused here as well as hidden in the UI. The affordance is gated on
-        // the same rule, so reaching this with a closed bead means the view was
-        // stale — and a stale view must not be able to rewrite a record.
-        if let reason = editingUnavailableReason(for: ids) {
-            operationError = reason
-            return ids
-        }
-
         // One `br update` per bead, so each is guarded by its own displayed
         // `updated_at` — unlike a label change, which is one command for many.
-        // A bead that moved on is refused and counted as failed; the reload
-        // below then shows its newer record.
-        var failed: Set<Issue.ID> = []
-        var lastError: String?
-        for id in ids.sorted() {
-            guard let workspace = writeWorkspace(for: id) else {
-                failed.insert(id)
-                lastError = trackerUnavailableReason(forBead: id)
-                continue
-            }
-            do {
-                try await writer.setPriority(
-                    priority, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
-            } catch {
-                failed.insert(id)
-                lastError = error.localizedDescription
-            }
+        await performEdit(on: ids, grouping: .perBead) { ids, workspace in
+            try await self.writer.setPriority(
+                priority, for: ids[0], in: workspace,
+                ifUnchangedSince: self.displayedStamp(of: ids[0]))
         }
-        await reload(force: true)
-        if let lastError {
-            operationError = failed.count == 1
-                ? lastError
-                : "\(failed.count) of \(ids.count) beads could not be updated: \(lastError)"
-        }
-        return failed
     }
 
     /// Adds or removes a label across a selection, through `br`.
     ///
-    /// One `br` invocation for the whole selection rather than one per bead:
-    /// `br label add` accepts several issues, so there is no half-applied
-    /// state to report. Returns whether it wrote.
+    /// One `br` invocation per tracker rather than one per bead:
+    /// `br label add` accepts several issues, so a single-repository
+    /// selection has no half-applied state to report. Returns whether it wrote.
     ///
-    /// Gated by the same rule as every other edit
-    /// (``editingUnavailableReason(for:)``), so a closed bead refuses here as
-    /// it does for title and priority — ADR-017.
+    /// Gated by the same rule as every other edit, so a closed bead refuses
+    /// here as it does for title and priority — ADR-017.
     @discardableResult
     public func setLabel(
         _ label: String, on ids: Set<Issue.ID>, present: Bool
@@ -1951,35 +1999,13 @@ public final class ProjectStore: ObservableObject {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canEditBeads else { return false }
         guard !trimmed.isEmpty, !ids.isEmpty else { return false }
-        if let reason = editingUnavailableReason(for: ids) {
-            operationError = reason
-            return false
-        }
-        // One `br` call per tracker: a multi-repository selection spans
-        // several, and `br label` writes only the workspace it is pinned to.
-        var byWorkspace: [String: [Issue.ID]] = [:]
-        for id in ids.sorted() {
-            guard let workspace = writeWorkspace(for: id) else {
-                operationError = trackerUnavailableReason(forBead: id)
-                return false
+        return await performEdit(on: ids, grouping: .perWorkspace) { group, workspace in
+            if present {
+                try await self.writer.addLabel(trimmed, to: group, in: workspace)
+            } else {
+                try await self.writer.removeLabel(trimmed, from: group, in: workspace)
             }
-            byWorkspace[workspace, default: []].append(id)
-        }
-        do {
-            for workspace in byWorkspace.keys.sorted() {
-                let group = byWorkspace[workspace] ?? []
-                if present {
-                    try await writer.addLabel(trimmed, to: group, in: workspace)
-                } else {
-                    try await writer.removeLabel(trimmed, from: group, in: workspace)
-                }
-            }
-            await reload(force: true)
-            return true
-        } catch {
-            operationError = error.localizedDescription
-            return false
-        }
+        }.isEmpty
     }
 
     /// How much of `ids` already carries `label`.
@@ -2007,25 +2033,13 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func setTitle(_ title: String, for id: Issue.ID) async -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditBeads else { return false }
-        // As above: the field editor does not open on a closed bead, so getting
-        // here with one means the view was stale.
-        if let reason = editingUnavailableReason(for: [id]) {
-            operationError = reason
-            return false
-        }
-        guard !trimmed.isEmpty else { return false }
+        guard canEditBeads, !trimmed.isEmpty else { return false }
         guard trimmed != issues.first(where: { $0.id == id })?.title else { return false }
-        guard let workspace = writeWorkspace(for: id) else { return false }
-        do {
-            try await writer.setTitle(
-                trimmed, for: id, in: workspace, ifUnchangedSince: displayedStamp(of: id))
-            await reload(force: true)
-            return true
-        } catch {
-            await reportWriteFailure(error)
-            return false
-        }
+        return await performEdit(on: [id], grouping: .perBead) { ids, workspace in
+            try await self.writer.setTitle(
+                trimmed, for: ids[0], in: workspace,
+                ifUnchangedSince: self.displayedStamp(of: ids[0]))
+        }.isEmpty
     }
 
     /// The directory `br` should run in — the workspace, not the data file.

@@ -60,7 +60,7 @@ private struct SidebarFiltersSection: View {
         q.filter = filter
         q.searchText = ""
         q.labels = []
-        return q.apply(to: store.issues, actionable: store.actionable).count
+        return q.count(in: store.issues, actionable: store.actionable)
     }
 }
 

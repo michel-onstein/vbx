@@ -729,3 +729,71 @@ func TestHistoryCacheStaysBounded(t *testing.T) {
 		}
 	}
 }
+
+// The assembled report is cached with the artifact it was built from: one
+// entry serves every history method, a verdict or a new HEAD replaces it, and
+// a caller that filters its copy leaves the cached report whole (vbx-eolw).
+func TestAssembledHistoryReportIsCached(t *testing.T) {
+	s := openHistorySession(t)
+	reports := func() map[string]*cachedHistoryReport {
+		s.historyMu.Lock()
+		defer s.historyMu.Unlock()
+		out := map[string]*cachedHistoryReport{}
+		for k, v := range s.historyReports {
+			out[k] = v
+		}
+		return out
+	}
+
+	full := call[historyPayloadShape](t, s, "history", nil)
+	call[historyPayloadShape](t, s, "file_hotspots", nil)
+	first := reports()
+	if len(first) != 1 {
+		t.Fatalf("%d assembled reports cached for one scope, want 1", len(first))
+	}
+
+	// A confidence filter edits the caller's copy, never the cached report.
+	call[historyPayloadShape](t, s, "history", map[string]any{"min_confidence": 0.99})
+	again := call[historyPayloadShape](t, s, "history", nil)
+	if len(again.Histories["proj-1"].Commits) != len(full.Histories["proj-1"].Commits) {
+		t.Error("a min_confidence request changed the report the next request got")
+	}
+	for k, v := range reports() {
+		if first[k] != v {
+			t.Error("an unchanged request rebuilt the assembled report")
+		}
+	}
+
+	// A verdict changes the feedback file: the report is assembled again.
+	target := full.Histories["proj-1"].Commits[0]
+	call[feedbackShape](t, s, "correlation_reject",
+		map[string]any{"sha": target.SHA, "bead_id": "proj-1"})
+	call[historyPayloadShape](t, s, "history", nil)
+	rebuilt := false
+	for k := range reports() {
+		if _, old := first[k]; !old {
+			rebuilt = true
+		}
+	}
+	if !rebuilt {
+		t.Error("feedback changed and the cached report was served")
+	}
+
+	s.invalidateHistory()
+	if n := len(reports()); n != 0 {
+		t.Errorf("%d assembled reports survive the artifact being dropped", n)
+	}
+}
+
+// BenchmarkHistoryCall measures a repeated history request: the extraction
+// and the assembled report are both cached after the first call.
+func BenchmarkHistoryCall(b *testing.B) {
+	t := &testing.T{}
+	s := openHistorySession(t)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("file_hotspots", nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

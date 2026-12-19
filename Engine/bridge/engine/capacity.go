@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"sort"
 	"strings"
 
@@ -60,10 +59,8 @@ type capacityPayload struct {
 
 func (s *Session) capacity(req []byte) ([]byte, error) {
 	var r capacityRequest
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 	agents := 1
 	if r.Agents > 0 {

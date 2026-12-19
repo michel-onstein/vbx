@@ -71,8 +71,11 @@ type recipeResolution struct {
 // result, not an engine error, because the caller needs the list as well as
 // the message.
 func (s *Session) resolveRecipeCall(req []byte) ([]byte, error) {
-	var r recipeRequest
-	if len(req) == 0 || json.Unmarshal(req, &r) != nil || r.Name == "" {
+	r, err := decode[recipeRequest](req)
+	if err != nil {
+		return nil, err
+	}
+	if r.Name == "" {
 		return nil, fmt.Errorf("recipe_resolve requires a \"name\"")
 	}
 	loader, err := s.recipeLoader()
@@ -187,11 +190,8 @@ type recipeRequest struct {
 // Applying happens here rather than in Swift so that one implementation
 // decides what a recipe means.
 func (s *Session) applyRecipe(req []byte) ([]byte, error) {
-	var r recipeRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("recipe_apply requires a \"name\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[recipeRequest](req, fmt.Errorf("recipe_apply requires a \"name\""))
+	if err != nil {
 		return nil, err
 	}
 	if r.Name == "" {
@@ -231,11 +231,8 @@ func (s *Session) applyRecipe(req []byte) ([]byte, error) {
 
 // saveRecipe writes a user recipe into the workspace.
 func (s *Session) saveRecipe(req []byte) ([]byte, error) {
-	var r recipeRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("recipe_save requires a \"recipe\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[recipeRequest](req, fmt.Errorf("recipe_save requires a \"recipe\""))
+	if err != nil {
 		return nil, err
 	}
 	if r.Recipe == nil || strings.TrimSpace(r.Recipe.Name) == "" {
@@ -297,8 +294,11 @@ func (s *Session) saveRecipe(req []byte) ([]byte, error) {
 
 // deleteRecipe removes a project recipe.
 func (s *Session) deleteRecipe(req []byte) ([]byte, error) {
-	var r recipeRequest
-	if len(req) == 0 || json.Unmarshal(req, &r) != nil || r.Name == "" {
+	r, err := decode[recipeRequest](req)
+	if err != nil {
+		return nil, err
+	}
+	if r.Name == "" {
 		return nil, fmt.Errorf("recipe_delete requires a \"name\"")
 	}
 

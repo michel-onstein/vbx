@@ -137,11 +137,8 @@ func (s *Session) stopAllPreviews() {
 }
 
 func parsePreviewRequest(req []byte, method string) (previewRequest, error) {
-	var r previewRequest
-	if len(req) == 0 {
-		return r, fmt.Errorf("%s requires a \"bundle_path\"", method)
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[previewRequest](req, fmt.Errorf("%s requires a \"bundle_path\"", method))
+	if err != nil {
 		return r, err
 	}
 	if r.BundlePath == "" {

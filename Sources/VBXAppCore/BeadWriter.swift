@@ -62,9 +62,23 @@ public final class BeadWriter: ObservableObject {
     /// Only needed for the one case where vbx has to ask: a guarded write that
     /// was retried and then refused, which is what a first attempt that landed
     /// looks like from the outside.
-    enum Edit: Equatable {
+    public enum Edit: Equatable, Sendable {
         case priority(Int)
         case title(String)
+
+        /// The `br update` argument vector for this edit, stamp included.
+        ///
+        /// The flags are the contract with `br`, so they live with the case
+        /// that names the edit: a new editable field adds a case here and
+        /// nowhere else.
+        nonisolated public func arguments(for id: String, ifUnchangedSince stamp: String?) -> [String] {
+            let change: [String] =
+                switch self {
+                case .priority(let priority): ["--priority", String(priority)]
+                case .title(let title): ["--title", title]
+                }
+            return ["update", id] + change + BeadWriter.ifUnchangedArguments(stamp) + ["--json"]
+        }
 
         func isApplied(to record: ShownRecord) -> Bool {
             switch self {
@@ -104,7 +118,28 @@ public final class BeadWriter: ObservableObject {
         self.runner = runner
     }
 
-    /// Sets a bead's priority.
+    /// Sets a bead's priority; see ``apply(_:to:in:ifUnchangedSince:)``.
+    public func setPriority(
+        _ priority: Int, for id: String, in workspace: String,
+        ifUnchangedSince stamp: String? = nil
+    ) async throws {
+        try await apply(.priority(priority), to: id, in: workspace, ifUnchangedSince: stamp)
+    }
+
+    /// Sets a bead's title.
+    ///
+    /// `br` takes the title as one argument, so nothing here quotes or escapes
+    /// it: the argument vector goes to `Process` directly, never through a
+    /// shell, which is what makes a title containing quotes, `$` or a newline
+    /// safe rather than something to sanitise.
+    public func setTitle(
+        _ title: String, for id: String, in workspace: String,
+        ifUnchangedSince stamp: String? = nil
+    ) async throws {
+        try await apply(.title(title), to: id, in: workspace, ifUnchangedSince: stamp)
+    }
+
+    /// Writes one single-bead edit.
     ///
     /// Returns once `br` has written; the caller reloads, because the file on
     /// disk is the source of truth and the in-memory copy is now stale.
@@ -113,42 +148,25 @@ public final class BeadWriter: ObservableObject {
     /// (``Issue/updatedAtStamp``). When the installed `br` supports
     /// `--if-unchanged` it guards the write, and a record that has moved on
     /// throws ``WriteError/changedSinceRead(id:)`` with nothing written.
-    public func setPriority(
-        _ priority: Int, for id: String, in workspace: String,
+    public func apply(
+        _ edit: Edit, to id: String, in workspace: String,
         ifUnchangedSince stamp: String? = nil
     ) async throws {
         let guardStamp = await guardStamp(stamp, in: workspace)
         try await run(
-            Self.priorityArguments(priority, for: id, ifUnchangedSince: guardStamp),
-            in: workspace, guarding: guardStamp.map { _ in (id, .priority(priority)) })
-    }
-
-    /// Sets a bead's title.
-    ///
-    /// `br` takes the title as one argument, so nothing here quotes or escapes
-    /// it: the argument vector goes to `Process` directly, never through a
-    /// shell, which is what makes a title containing quotes, `$` or a newline
-    /// safe rather than something to sanitise. `stamp` guards the write as
-    /// for ``setPriority(_:for:in:ifUnchangedSince:)``.
-    public func setTitle(
-        _ title: String, for id: String, in workspace: String,
-        ifUnchangedSince stamp: String? = nil
-    ) async throws {
-        let guardStamp = await guardStamp(stamp, in: workspace)
-        try await run(
-            Self.titleArguments(title, for: id, ifUnchangedSince: guardStamp),
-            in: workspace, guarding: guardStamp.map { _ in (id, .title(title)) })
+            edit.arguments(for: id, ifUnchangedSince: guardStamp),
+            in: workspace, guarding: guardStamp.map { _ in (id, edit) })
     }
 
     /// The argument vector for a title change, without running it.
     public static func titleArguments(
         _ title: String, for id: String, ifUnchangedSince stamp: String? = nil
     ) -> [String] {
-        ["update", id, "--title", title] + ifUnchangedArguments(stamp) + ["--json"]
+        Edit.title(title).arguments(for: id, ifUnchangedSince: stamp)
     }
 
     /// `--if-unchanged <stamp>`, or nothing when there is no stamp to send.
-    private static func ifUnchangedArguments(_ stamp: String?) -> [String] {
+    nonisolated static func ifUnchangedArguments(_ stamp: String?) -> [String] {
         stamp.map { ["--if-unchanged", $0] } ?? []
     }
 
@@ -269,7 +287,7 @@ public final class BeadWriter: ObservableObject {
     public static func priorityArguments(
         _ priority: Int, for id: String, ifUnchangedSince stamp: String? = nil
     ) -> [String] {
-        ["update", id, "--priority", String(priority)] + ifUnchangedArguments(stamp) + ["--json"]
+        Edit.priority(priority).arguments(for: id, ifUnchangedSince: stamp)
     }
 
     /// Runs one write, retrying `br`'s transient recovery failure, never a sync conflict.

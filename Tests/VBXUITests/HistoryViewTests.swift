@@ -1,6 +1,7 @@
 @testable import VBXAppCore
 import VBXCore
 import VBXEngine
+import AppKit
 import SwiftUI
 import Testing
 
@@ -279,5 +280,41 @@ struct HistoryViewTests {
         await wait()
         #expect(store.historyLoaded, "history stayed unloaded after a reload")
         #expect(store.historyError == nil)
+    }
+
+    @Test("The store's linked commits are history.allCommits, computed at publish")
+    func linkedCommitsMatchAllCommits() async throws {
+        let (store, directory) = try await Fixture.historyStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await store.loadHistory()
+
+        #expect(!store.linkedCommits.isEmpty)
+        #expect(store.linkedCommits.map(\.commit.sha) == store.history.allCommits.map(\.commit.sha))
+        await store.close()
+    }
+
+    @Test("A ten-thousand-line diff lays out quickly")
+    func bigDiffLaysOutQuickly() {
+        // A timing bound, like the acknowledgements pane's: the bug was the
+        // timing (a plain VStack laid out every line before drawing). Loose so a
+        // loaded machine cannot flake, tight enough to catch an eager stack.
+        let body = (0..<10_000).map { "+line \($0) of a very large added file" }.joined(separator: "\n")
+        let patch = CommitPatch(sha: "abcdef0123456789", path: "big.txt", patch: body)
+        #expect(patch.lines.count >= 10_000)
+
+        let size = CGSize(width: 700, height: 500)
+        let sheet = PatchSheet(item: .loaded(patch), done: {}, retry: {})
+            .frame(width: size.width, height: size.height)
+        let host = NSHostingView(rootView: AnyView(sheet))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+
+        let start = Date()
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(elapsed < 3.0, "the diff sheet took \(elapsed)s to lay out")
     }
 }

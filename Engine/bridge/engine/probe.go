@@ -117,13 +117,10 @@ func friendlyProbeReason(path string, err error) string {
 
 // probePayload is the session-level method, for callers that already hold one.
 func probePayload(req []byte) ([]byte, error) {
-	var r struct {
+	r, err := decodeRequired[struct {
 		Path string `json:"path"`
-	}
-	if len(req) == 0 {
-		return nil, fmt.Errorf("probe requires a \"path\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	}](req, fmt.Errorf("probe requires a \"path\""))
+	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(Probe(r.Path))

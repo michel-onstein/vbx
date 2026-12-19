@@ -298,6 +298,19 @@ public struct IssueQuery: Sendable {
         return sorted(result, metrics: metrics, commits: commits)
     }
 
+    /// How many rows ``apply(to:actionable:metrics:commits:)`` would show.
+    ///
+    /// The sidebar reads one count per filter row; going through `apply` paid
+    /// a full sort for each. Order cannot change a count, so only the filter
+    /// and, when there is search text, the search match are evaluated. This
+    /// is a count of displayed rows, not a metric.
+    public func count(in issues: [Issue], actionable: Set<String> = []) -> Int {
+        let matched = issues.filter { matches($0, actionable: actionable) }
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return matched.count }
+        return matched.reduce(0) { Self.fuzzyScore(issue: $1, query: q) == nil ? $0 : $0 + 1 }
+    }
+
     private func matches(_ issue: Issue, actionable: Set<String>) -> Bool {
         switch filter {
         case .open where !issue.status.isActive: return false
@@ -306,7 +319,7 @@ public struct IssueQuery: Sendable {
         case .all where issue.status.isTombstone: return false
         default: break
         }
-        if !labels.isEmpty, labels.isDisjoint(with: Set(issue.labels)) { return false }
+        if !labels.isEmpty, !issue.labels.contains(where: labels.contains) { return false }
         if !assignees.isEmpty {
             guard let a = issue.assignee, assignees.contains(a) else { return false }
         }
@@ -378,11 +391,12 @@ public struct IssueQuery: Sendable {
     private func order<Key: Comparable>(
         _ issues: [Issue], _ ascending: Bool, by key: (Issue) -> Key
     ) -> [Issue] {
-        issues.sorted {
-            let a = key($0), b = key($1)
-            if a == b { return $0.id < $1.id }
-            return ascending ? a < b : a > b
-        }
+        // Each element's key is extracted once, not twice per comparison:
+        // the title and labels keys lowercase a string.
+        issues.map { (key($0), $0) }.sorted {
+            if $0.0 == $1.0 { return $0.1.id < $1.1.id }
+            return ascending ? $0.0 < $1.0 : $0.0 > $1.0
+        }.map(\.1)
     }
 
     /// Filters to matches and orders them by descending fuzzy score.

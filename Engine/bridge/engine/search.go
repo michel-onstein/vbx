@@ -58,11 +58,8 @@ type searchRequest struct {
 
 // searchIssues runs one query.
 func (s *Session) searchIssues(req []byte) ([]byte, error) {
-	var r searchRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("search requires a \"query\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[searchRequest](req, fmt.Errorf("search requires a \"query\""))
+	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(r.Query) == "" {

@@ -5,6 +5,58 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Assembled history report cached (vbx-eolw)
+
+Beside the extraction cache (vbx-avjt), the session now caches the assembled `HistoryReport` per artifact, the scope's
+bead set, the options and the feedback file's size and mtime, and triage's converted copy (bv's type) with it, so the
+JSON round trip runs once. `generated_at` is stamped on a per-call copy; id patterns are read once per call and passed
+to `newCorrelator`. Entries drop with the artifact (HEAD move, refresh, reload). Test:
+`TestAssembledHistoryReportIsCached`. Measured on the small test repo: repeated `file_hotspots` 225 to 194 us/call;
+the saving grows with the bead count.
+
+## 2026-12-18 — Lazy History lists and diff sheet (vbx-uek8)
+
+The diff sheet's lines, the hotspots list and the orphans list are `LazyVStack`s, so a 10k-line diff no longer lays out
+every line before drawing. `ProjectStore.linkedCommits` holds `history.allCommits`, sorted once when the history is
+published instead of on every body read. Tests: a 10k-line diff lays out under 3 s; `linkedCommits` matches
+`allCommits`.
+
+## 2026-12-18 — Robot envelope keys lead, in bv's order (vbx-wlri)
+
+`spliceKeys` (provenance.go) now writes the envelope's keys first, in the order of bv's `RobotEnvelope`
+struct (`envelopeKeyOrder`), then the payload's own members in the order it encoded them, as bv's
+embedded envelope does. A value the payload already carries (`generated_at` and `data_hash` on suggest
+and label health, `data_hash` on the graph) keeps its bytes but moves into the envelope's slot. Still
+spliced, never re-encoded. `enginePayloadIsGoSpelling` asserts the real order again, and
+`envelopeKeysLeadInBVsOrder` checks `triage` and `graph_export` against the order bv v0.26.0 prints on
+`Fixtures/demo`. Known gap: the graph payload has no `generated_at` of its own, which bv does.
+
+## 2026-12-18 — Count-only query path for the sidebar (vbx-zaqk)
+
+`IssueQuery.count(in:actionable:)` counts displayed rows without the sort; the sidebar's four filter counts use it
+(a test holds it equal to `apply(...).count`). Sorts extract each element's key once instead of twice per comparison,
+and the label filter no longer builds a `Set` per bead. Not done: a per-load lowercased search key for
+`fuzzyScore` (needs a cache owned by the store); left for a follow-up.
+
+## 2026-12-18 — One guarded write path for bead edits (vbx-vx1)
+
+`setPriority` (single and multiple), `setLabel` and `setTitle` are thin calls into
+`ProjectStore.performEdit(on:grouping:_:)`, which carries `canEditBeads`, the immutable-bead refusal, tracker
+resolution, reporting and the reload. `BeadWriter.Edit` now owns its argument vector (`arguments(for:ifUnchangedSince:)`),
+and `apply(_:to:in:ifUnchangedSince:)` is the one single-bead write, so the next editable field is a new `Edit`
+case. Behaviour is unchanged except that single-bead `setPriority` now refuses a closed bead like the others
+(regression test in `MultiRepoWriteTests`), and `setLabel` reports through the same path.
+
+## 2026-12-18 — Every engine request decodes through one helper (vbx-o9e4)
+
+`decodeInto`, `decode[T]` and `decodeRequired[T]` (decode.go) replace the ~28 inline "empty means zero
+value, else Unmarshal" copies across the engine. An absent request is the zero value, a malformed one is
+always a `malformed request: …` error — so `insights` no longer discards the decode error and
+`recipe_resolve` / `recipe_delete` no longer call bad JSON "requires a name". Unknown keys are
+**tolerated by decision**: vbx-cli and the app are separate senders and an engine a version apart from one
+must keep working; the cost, a misspelt option running with its default, is documented on `decodeInto`.
+Tested in `decode_test.go`.
+
 ## 2026-12-18 — One envelope helper, spliced not re-encoded (vbx-gv0u)
 
 `withProvenance`, `withEnvelope`, `mergeTopLevel` and `overlayEnvelope` are one `Session.envelope(payload,

@@ -4,6 +4,14 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — A malformed engine request was swallowed or misreported (vbx-o9e4)
+
+**Symptom:** `insights` ran with its defaults on unparseable JSON, and `recipe_resolve` / `recipe_delete`
+answered "requires a name". **Cause:** each method restated its own "decode if non-empty" and two of them
+dropped the error. **Fix:** one `decodeInto`/`decode[T]` helper; a malformed request is a `malformed
+request` error everywhere. **Regression test:** `TestMalformedRequestIsAnErrorEverywhere`
+(`Engine/bridge/engine/decode_test.go`).
+
 ## 2026-12-18 — Unblocks and causality went stale after a reload (vbx-5ug)
 
 **Symptom:** with a bead selected that plan and triage do not cover, a dependent added outside the
