@@ -41,11 +41,8 @@ type siteRequest struct {
 
 // exportSite builds a deployable static bundle.
 func (s *Session) exportSite(req []byte) ([]byte, error) {
-	var r siteRequest
-	if len(req) == 0 {
-		return nil, fmt.Errorf("export_site requires an \"output_dir\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[siteRequest](req, fmt.Errorf("export_site requires an \"output_dir\""))
+	if err != nil {
 		return nil, err
 	}
 	if r.OutputDir == "" {

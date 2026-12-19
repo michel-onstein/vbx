@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -66,12 +65,7 @@ type sprintRequest struct {
 }
 
 func decodeSprintRequest(req []byte) (sprintRequest, error) {
-	var r sprintRequest
-	if len(req) == 0 {
-		return r, nil
-	}
-	err := json.Unmarshal(req, &r)
-	return r, err
+	return decode[sprintRequest](req)
 }
 
 // resolveSprint finds a sprint by id, or the active one for "current".

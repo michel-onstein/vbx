@@ -1227,11 +1227,8 @@ type idRequest struct {
 }
 
 func decodeID(req []byte) (idRequest, error) {
-	var r idRequest
-	if len(req) == 0 {
-		return r, fmt.Errorf("request requires an \"id\"")
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
+	r, err := decodeRequired[idRequest](req, fmt.Errorf("request requires an \"id\""))
+	if err != nil {
 		return r, err
 	}
 	if r.ID == "" {
