@@ -161,6 +161,8 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 	// unresolvable recommendation cannot be acted on.
 	// Allocated, never recommendations[:0]: with nothing to recommend that
 	// slice is nil and encodes as null, where bv writes [].
+	historical := v.asOf != nil
+	claimsProven := s.claimsProven()
 	filtered := make([]analysis.EnhancedPriorityRecommendation, 0, len(recommendations))
 	for _, rec := range recommendations {
 		if r.MinConfidence > 0 && rec.Confidence < r.MinConfidence {
@@ -177,6 +179,7 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 				continue
 			}
 		}
+		attachPriorityRecommendationAction(&rec.PriorityRecommendation, issue, known, historical, claimsProven)
 		filtered = append(filtered, rec)
 	}
 

@@ -767,6 +767,10 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("detecting orphans: %w", err)
 	}
 	filterOrphanReportByMinScore(orphanReport, intOr(r.OrphansMinScore, 30), intOr(r.MaxResults, 0), candidates)
+	for i := range orphanReport.Candidates {
+		s.annotateOrphanProbableBeads(
+			orphanReport.Candidates[i].SHA, orphanReport.Candidates[i].ProbableBeads, v.asOf != nil)
+	}
 	return s.envelope(struct {
 		GitRange   string                        `json:"git_range"`
 		Window     correlation.OrphanWindow      `json:"window"`

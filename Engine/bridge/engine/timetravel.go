@@ -24,6 +24,9 @@ type revisionRequest struct {
 	// or a tag. Empty means HEAD.
 	Revision string `json:"revision"`
 	Limit    int    `json:"limit"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which the diff's readiness honours.
+	NotReadyLabels string `json:"not_ready_labels"`
 	// The scope is bv's --label and --recipe (scope.go), which only the diff
 	// reads: bv compares the historical beads with its scoped current ones.
 	scopeRequest
@@ -248,6 +251,8 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 		diff.Summary.CyclesResolved = len(diff.ResolvedCycles)
 	}
 
+	s.annotateDiffActions(diff, toScope.issues, liveReadiness.AddNotReadyLabels(notReadyLabels(r.NotReadyLabels)))
+
 	return s.envelope(map[string]any{
 		"requested_revision": r.Revision,
 		"resolved_revision":  hash.String(),
@@ -327,4 +332,52 @@ func scopedSnapshot(g graphScope, readiness *model.ReadinessIndex, ts time.Time,
 	snap := &analysis.Snapshot{Timestamp: ts, Revision: revision, Issues: listed, Stats: &stats}
 	snap.ComputeScopedCounts(readiness, ts, an.IsCandidate)
 	return snap
+}
+
+// annotateDiffActions is bv v0.30.0's --robot-diff annotation
+// (cmd/bv/robot_registry.go): each new, reopened and modified bead carries its
+// live readiness and its authority-gated tracker actions, in the diff's
+// issue_actions map and on the modified entries. A bead still in the current
+// graph is read from there, the diff's own copy otherwise. The diff is
+// against the present, so nothing here is historical.
+func (s *Session) annotateDiffActions(
+	diff *analysis.SnapshotDiff, graph []model.Issue, readiness *model.ReadinessIndex,
+) {
+	if len(diff.NewIssues) == 0 && len(diff.ReopenedIssues) == 0 && len(diff.ModifiedIssues) == 0 {
+		return
+	}
+	live := make(map[string]model.Issue, len(graph))
+	for _, issue := range graph {
+		live[issue.ID] = issue
+	}
+	now := robotNow()
+	claimsProven := s.claimsProven()
+	actions := make(map[string]analysis.DiffIssueAction,
+		len(diff.NewIssues)+len(diff.ReopenedIssues)+len(diff.ModifiedIssues))
+	annotate := func(id string, fallback model.Issue) analysis.DiffIssueAction {
+		issue := fallback
+		if current, ok := live[id]; ok {
+			issue = current
+		}
+		claimable, notReady, offered := annotateReadiness(issue, readiness, now, false, claimsProven)
+		entry := analysis.DiffIssueAction{
+			Status: string(issue.Status), Claimable: claimable, NotReady: notReady, Actions: offered,
+		}
+		actions[id] = entry
+		return entry
+	}
+	for _, issue := range diff.NewIssues {
+		annotate(issue.ID, issue)
+	}
+	for _, issue := range diff.ReopenedIssues {
+		annotate(issue.ID, issue)
+	}
+	for i := range diff.ModifiedIssues {
+		entry := annotate(diff.ModifiedIssues[i].IssueID, diff.ModifiedIssues[i].NewIssue)
+		diff.ModifiedIssues[i].Status = entry.Status
+		diff.ModifiedIssues[i].Claimable = entry.Claimable
+		diff.ModifiedIssues[i].NotReady = entry.NotReady
+		diff.ModifiedIssues[i].Actions = entry.Actions
+	}
+	diff.IssueActions = actions
 }

@@ -371,7 +371,11 @@ let robotCommands: [RobotCommand] = [
         "robot-diff", method: "diff", summary: "Diff against a revision",
         scope: .scoped,
         // ModifierRules refuses --robot-diff without --diff-since.
-        request: { options in ["revision": options.diffSince ?? ""] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["revision"] = options.diffSince ?? ""
+            return request
+        }),
 
     // Sprints
     RobotCommand(
