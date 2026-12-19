@@ -1348,18 +1348,35 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The chain is traced through the scoped set, so a blocker outside a
-	// label's subgraph or a recipe's selection is not in it — bv's
-	// --robot-blocker-chain reads ctx.Issues.
+	// bv v0.27.0 checks the target against the scope's candidates, then traces
+	// the chain over the whole set (ctx.FullIssues), so a blocker outside a
+	// label's subgraph or a recipe's selection is still reached and the
+	// multi-hop chain finds its true roots.
 	v, err := s.scopedView(req)
 	if err != nil {
 		return nil, err
 	}
-	// bv traces it with a bare analyzer over those issues — no readiness
-	// scope, no candidates. A scoped view's analyzer carries both, and under
-	// --label graph that marked a blocker a root where bv does not, so this
-	// one is built the way bv's is.
-	an := analysis.NewAnalyzer(v.issues)
+	candidates := v.scopeCandidates()
+	inScope := false
+	if candidates != nil {
+		inScope = candidates[r.ID]
+	} else {
+		for _, issue := range v.issues {
+			if issue.ID == r.ID {
+				inScope = true
+				break
+			}
+		}
+	}
+	if !inScope {
+		return nil, fmt.Errorf("Issue not found: %s", r.ID)
+	}
+	graphIssues := v.issues
+	if v.scoped() {
+		graphIssues = s.wholeView().issues
+	}
+	an := analysis.NewAnalyzer(graphIssues)
+	an.SetReadinessScope(s.readinessIndex(), candidates)
 	an.SetNow(robotNow())
 	chain := an.GetBlockerChain(r.ID)
 	if chain == nil {
@@ -1401,8 +1418,24 @@ func (s *Session) labelHealth(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
+	// bv v0.27.0 hands the label health no graph stats, the source's full
+	// readiness and the scope's candidates — nil when nothing scopes the view.
+	// Scoped, it describes the labels of the whole set, not of the subgraph.
 	return s.envelope(
-		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope, envelopeFull)
+		analysis.ComputeAllLabelHealthWithScope(
+			s.labelAnalysisIssues(v), cfg, robotNow(), nil, s.readinessIndex(), v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
+}
+
+// labelAnalysisIssues is bv v0.27.0's labelAnalysisIssuesForContext: the
+// issues the label commands analyse. Under a scope that is the whole set,
+// which the scope's candidates then narrow (ctx.FullIssues); unscoped it is
+// the view's own.
+func (s *Session) labelAnalysisIssues(v robotView) []model.Issue {
+	if v.scoped() {
+		return s.wholeView().issues
+	}
+	return v.issues
 }
 
 func (s *Session) labelFlow(req []byte) ([]byte, error) {
@@ -1411,7 +1444,9 @@ func (s *Session) labelFlow(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.envelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope, envelopeFull)
+	return s.envelope(
+		analysis.ComputeCrossLabelFlowWithScope(s.labelAnalysisIssues(v), cfg, v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
 }
 
 // labelAttention ranks labels by how much attention they need.
@@ -1427,7 +1462,9 @@ func (s *Session) labelAttention(req []byte) ([]byte, error) {
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
 	return s.envelope(
-		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope, envelopeFull)
+		analysis.ComputeLabelAttentionScoresWithScope(
+			s.labelAnalysisIssues(v), cfg, robotNow(), s.readinessIndex(), v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) eta(req []byte) ([]byte, error) {

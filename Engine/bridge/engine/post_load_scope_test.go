@@ -47,12 +47,11 @@ func TestLabelCommandsAnswerOverTheScope(t *testing.T) {
 		labels = append(labels, l.Label)
 	}
 	sort.Strings(labels)
-	// The engine subgraph's labels: its beads' and their neighbours'. The
-	// whole demo has 22.
-	want := "agents,algorithms,analytics,architecture,board,build,cli,correlation,engine," +
-		"graph,list,loader,sandbox,swift,tree,ui,watch"
-	if got.TotalLabels != 17 || strings.Join(labels, ",") != want {
-		t.Errorf("label_health --label engine: %d labels %v, want bv's 17", got.TotalLabels, labels)
+	// bv v0.27.0 describes the labels of the engine subgraph's core: the
+	// labelled beads' own. The whole demo has 22.
+	want := "architecture,build,correlation,engine,loader,sandbox,swift,watch"
+	if got.TotalLabels != 8 || strings.Join(labels, ",") != want {
+		t.Errorf("label_health --label engine: %d labels %v, want bv's 8", got.TotalLabels, labels)
 	}
 	if got.Scope == nil || got.Scope.Label != "engine" ||
 		got.ScopeHash != demoScopeHashes["engine"] || got.DataHash != demoHash {
@@ -71,8 +70,8 @@ func TestLabelCommandsAnswerOverTheScope(t *testing.T) {
 		Total  int      `json:"total_cross_label_deps"`
 	}
 	flowed := call[flow](t, s, "label_flow", map[string]any{"recipe": "actionable"})
-	if strings.Join(flowed.Labels, ",") != "algorithms,engine,graph,release,swift" ||
-		flowed.Total != 0 || flowed.Scope == nil || flowed.Scope.Recipe != "actionable" ||
+	if strings.Join(flowed.Labels, ",") != "agents,algorithms,analytics,board,cli,engine,graph,list,release,swift,tree,ui,watch" ||
+		flowed.Total != 30 || flowed.Scope == nil || flowed.Scope.Recipe != "actionable" ||
 		flowed.ScopeHash != "76d7c394a2f7915e8ac7c4b9833d85543ff9248d3419d5b9d29a5368864e987c" {
 		t.Errorf("label_flow --recipe actionable = %+v", flowed)
 	}
@@ -82,7 +81,7 @@ func TestLabelCommandsAnswerOverTheScope(t *testing.T) {
 		TotalLabels int `json:"total_labels"`
 	}
 	attended := call[attention](t, s, "label_attention", map[string]any{"label": "ui"})
-	if attended.TotalLabels != 13 ||
+	if attended.TotalLabels != 10 ||
 		attended.ScopeHash != "a3960103750fbc81eb578577557c188d0d25c9ad6cce675808000d7527c1b9fc" {
 		t.Errorf("label_attention --label ui: %d labels, scope_hash %s",
 			attended.TotalLabels, attended.ScopeHash)
@@ -119,10 +118,10 @@ func TestBlockerChainIsTracedThroughTheScope(t *testing.T) {
 	if roots(whole) != "vbx-12,vbx-3" || whole.Scope != nil {
 		t.Errorf("unscoped roots = %s, want bv's vbx-12,vbx-3", roots(whole))
 	}
-	// Under --label graph bv's chain holds vbx-3 but not as a root, and its
-	// data_hash is the unscoped one (bv v0.27.0).
+	// Under --label graph bv v0.27.0 traces the chain over the whole set, so
+	// vbx-3 is a root as it is unscoped, and its data_hash is the unscoped one.
 	scoped := call[chain](t, s, "blocker_chain", map[string]any{"id": "vbx-6", "label": "graph"})
-	if roots(scoped) != "vbx-12" || len(scoped.Chain) != 3 ||
+	if roots(scoped) != "vbx-12,vbx-3" || len(scoped.Chain) != 3 ||
 		scoped.DataHash != "0e588914e7e68afcd509715ec5986f236be5660fb00a548b78093a178f97808f" ||
 		scoped.ScopeHash != "f3b19cc641af535a9bc35875223bc396d171f34ae0000c1a16a4bd32b6f77844" {
 		t.Errorf("--label graph: roots %s of %d, envelope %+v",
@@ -182,9 +181,9 @@ func TestSprintCommandsAnswerOverTheScope(t *testing.T) {
 		}
 	}
 	whole := call[show](t, s, "sprint_show", map[string]any{"id": "spr-sprint-2"})
-	// Five of sprint 2's beads, as bv's burndown counts below; spr-7 is in
-	// only as a neighbour of a labelled bead.
-	if labelled != 4 || strings.Join(listedIDs, ",") != "spr-5,spr-6,spr-7,spr-8,spr-9" ||
+	// Four of sprint 2's beads, as bv v0.27.0's burndown counts below: the
+	// labelled ones, no neighbours.
+	if labelled != 4 || strings.Join(listedIDs, ",") != "spr-5,spr-6,spr-8,spr-9" ||
 		len(whole.Issues) != 10 {
 		t.Errorf("sprint_show lists %v under the scope (%d labelled), %d beads without",
 			listedIDs, labelled, len(whole.Issues))
@@ -203,7 +202,7 @@ func TestSprintCommandsAnswerOverTheScope(t *testing.T) {
 		IdealLine   json.RawMessage `json:"ideal_line"`
 	}
 	burned := call[burndown](t, s, "burndown", map[string]any{"id": "spr-sprint-2", "label": "at-risk"})
-	if burned.TotalIssues != 5 || burned.DataHash != atRiskHash || burned.ScopeHash != atRiskScope {
+	if burned.TotalIssues != 4 || burned.DataHash != atRiskHash || burned.ScopeHash != atRiskScope {
 		t.Errorf("burndown --label at-risk: %d issues, envelope %+v", burned.TotalIssues,
 			burned.scopeEnvelope)
 	}

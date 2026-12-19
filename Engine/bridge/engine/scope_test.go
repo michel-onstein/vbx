@@ -49,13 +49,14 @@ func TestLabelScopedTriageRanksTheLabelSubgraph(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 
-	// bv 0.25.2: --robot-triage --label engine.
+	// bv v0.27.0: --robot-triage --label engine (v0.25.2 counted 13 and
+	// recommended vbx-3,vbx-16,vbx-10).
 	got := call[triageShape](t, s, "triage", map[string]any{"label": "engine"})
-	if got.Meta.IssueCount != 13 {
-		t.Errorf("issue_count = %d, want bv's 13", got.Meta.IssueCount)
+	if got.Meta.IssueCount != 6 {
+		t.Errorf("issue_count = %d, want bv's 6", got.Meta.IssueCount)
 	}
-	if ids(got) != "vbx-3,vbx-16,vbx-10" {
-		t.Errorf("recommendations = %s, want bv's vbx-3,vbx-16,vbx-10", ids(got))
+	if ids(got) != "vbx-3" {
+		t.Errorf("recommendations = %s, want bv's vbx-3", ids(got))
 	}
 
 	unknown := call[triageShape](t, s, "triage", map[string]any{"label": "no-such-label"})
@@ -110,11 +111,11 @@ func TestLabelScopedPriorityIsComputedOverTheSubgraph(t *testing.T) {
 		} `json:"summary"`
 	}
 
-	// bv 0.25.2: --robot-priority --label engine — 13 issues, and vbx-3
+	// bv v0.27.0: --robot-priority --label engine — 6 issues, and vbx-3
 	// unblocks 1 within the subgraph where it unblocks 6 project-wide.
 	got := call[priorityShape](t, s, "priority", map[string]any{"label": "engine"})
-	if got.Summary.TotalIssues != 13 {
-		t.Errorf("total_issues = %d, want bv's 13", got.Summary.TotalIssues)
+	if got.Summary.TotalIssues != 6 {
+		t.Errorf("total_issues = %d, want bv's 6", got.Summary.TotalIssues)
 	}
 	if len(got.Recommendations) == 0 || got.Recommendations[0].IssueID != "vbx-3" ||
 		got.Recommendations[0].WhatIf.DirectUnblocks != 1 {
@@ -184,8 +185,8 @@ func TestLabelScopedInsightsAreTheSubgraphsMetrics(t *testing.T) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	// bv 0.25.2: the engine subgraph's 13 beads.
-	want := "vbx-1,vbx-10,vbx-11,vbx-12,vbx-15,vbx-16,vbx-2,vbx-3,vbx-4,vbx-5,vbx-6,vbx-7,vbx-8"
+	// bv v0.27.0: the engine subgraph's 12 beads.
+	want := "vbx-1,vbx-10,vbx-11,vbx-15,vbx-16,vbx-2,vbx-3,vbx-4,vbx-5,vbx-6,vbx-7,vbx-8"
 	if strings.Join(ids, ",") != want {
 		t.Errorf("pagerank covers %v, want bv's %s", ids, want)
 	}
@@ -219,10 +220,10 @@ func TestScopedMetricsAreTheSubgraphsStats(t *testing.T) {
 			whole.NodeCount, whole.Scope)
 	}
 
-	// The engine subgraph's 13 beads, as insights covers them.
+	// The engine subgraph's 12 beads, as insights covers them.
 	got := call[metricsShape](t, s, "metrics", map[string]any{"label": "engine"})
-	if got.NodeCount != 13 || len(got.PageRank) != 13 {
-		t.Errorf("engine: node_count = %d, %d pagerank entries, want 13",
+	if got.NodeCount != 12 || len(got.PageRank) != 12 {
+		t.Errorf("engine: node_count = %d, %d pagerank entries, want 12",
 			got.NodeCount, len(got.PageRank))
 	}
 

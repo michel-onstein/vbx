@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — Label-scoped commands and the label subgraph match bv v0.27.0 (vbx-987b.1.6)
+
+Under `--label` or `--recipe`, `label_health`, `label_flow` and `label_attention` analyse the whole set with the scope's
+candidates and the source's full readiness (`ComputeAllLabelHealthWithScope`, `ComputeCrossLabelFlowWithScope`,
+`ComputeLabelAttentionScoresWithScope`), so `--label engine` describes the 8 labels of the engine beads and no
+neighbour's. Unscoped, label health also takes bv's nil stats and full readiness, which moved `blocked_count` on the
+readiness fixture. `blocker_chain` checks the target against the scope's candidates and traces over the whole set, so
+`--label graph` finds vbx-3 as a root as it does unscoped. The hardcoded v0.25 label-subgraph numbers in the Go tests
+(12 nodes and 9 edges for `engine`, 6 triage and priority issues, 8 health labels, 4 sprint beads) now carry bv
+v0.27.0's, read from bv. Parity over every fixture is at 0 diffs for these commands.
+
 ## 2026-12-19 — Export, hooks trust and export confinement match bv v0.27.0 (vbx-987b.1.5)
 
 `export_report` authorises and loads hooks before any analysis (`hooks.RunHooks`): hooks run only for the digest passed
