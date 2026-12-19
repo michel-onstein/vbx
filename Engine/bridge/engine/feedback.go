@@ -149,6 +149,13 @@ type triageRequest struct {
 	// recommendations to rank, and the cap on the top picks. Zero is bv's
 	// default of ten.
 	MaxResults int `json:"max_results"`
+	// Brief is bv's --brief (#183): the compact triage payload, only the
+	// decision fields of each recommendation.
+	Brief bool `json:"brief"`
+	// HistoryTimeoutMs is bv's --robot-history-timeout-ms: the budget of the
+	// git-history walk, zero for unbounded. Absent is bv's unset (-1): the
+	// default of ten seconds.
+	HistoryTimeoutMs *int `json:"history_timeout_ms"`
 }
 
 func parseTriageRequest(req []byte) (triageRequest, error) {

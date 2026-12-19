@@ -167,10 +167,16 @@ let notReadyCommands = Set(ModifierRules.rule("robot-not-ready-labels")?.require
 /// the engine splits and trims it, as bv's `resolveNotReadyLabels` does. And
 /// bv's --graph-root, which ranks only the subgraph below the bead.
 func triageRequest(_ options: Options) -> [String: Any]? {
-    var request = options.fields(["robot-not-ready-labels"])
+    var request = options.fields([
+        "robot-not-ready-labels", "brief", "robot-include-inactive", "robot-history-timeout-ms",
+    ])
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     return request.isEmpty ? nil : request
 }
+
+/// The commands bv lets `--robot-history-timeout-ms` modify; the flag's
+/// environment variable applies exactly there.
+let historyTimeoutCommands = Set(ModifierRules.rule("robot-history-timeout-ms")?.requires ?? [])
 
 /// Resolves the flag against the environment variable bv falls back to.
 func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> String? {
@@ -207,12 +213,17 @@ let robotCommands: [RobotCommand] = [
         request: { options in
             let request = options.fields([
                 "robot-min-confidence", "robot-max-results", "robot-by-label", "robot-by-assignee",
+                "robot-include-inactive",
             ])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
         "robot-insights", method: "insights", summary: "Deep graph metrics",
-        waitsForPhase2: true, scope: .scoped),
+        waitsForPhase2: true, scope: .scoped,
+        request: { options in
+            let request = options.fields(["robot-include-inactive"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand(
         "robot-actionable", method: "actionable", summary: "Beads with nothing blocking them"),
     RobotCommand(
@@ -407,7 +418,7 @@ let robotCommands: [RobotCommand] = [
         "robot-capacity", method: "capacity", summary: "Capacity simulation",
         scope: .scoped,
         request: { options in
-            options.fields(["agents", "capacity-label", "robot-not-ready-labels"])
+            options.fields(["agents", "capacity-label", "robot-not-ready-labels", "robot-include-inactive"])
         }),
     // bv's --robot-forecast takes the bead id or `all` as its value; here it
     // is --id, as for every other command naming a bead.
@@ -417,6 +428,7 @@ let robotCommands: [RobotCommand] = [
         request: { options in
             var request = options.fields([
                 "forecast-agents", "forecast-label", "forecast-sprint", "robot-not-ready-labels",
+                "robot-include-inactive",
             ])
             request["target"] = try options.require("id", for: "robot-forecast")
             return request
@@ -848,6 +860,15 @@ func parseArguments() throws -> Options {
     if let command = options.command, notReadyCommands.contains(command) {
         options.notReadyLabels = resolvedNotReadyLabels(
             flag: options.notReadyLabels, environment: ProcessInfo.processInfo.environment)
+    }
+    if let command = options.command, historyTimeoutCommands.contains(command) {
+        var flag: Int?
+        if case .int(let value)? = options.values["robot-history-timeout-ms"] { flag = value }
+        if let value = ModifierRules.resolvedHistoryTimeout(
+            flag: flag, environment: ProcessInfo.processInfo.environment)
+        {
+            options.values["robot-history-timeout-ms"] = .int(value)
+        }
     }
     return options
 }

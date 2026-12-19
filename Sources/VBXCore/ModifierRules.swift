@@ -60,6 +60,19 @@ public enum ModifierSection: String, Sendable, CaseIterable {
 }
 
 public enum ModifierRules {
+
+    /// bv's `resolveRobotHistoryTimeout`: the flag when it was given (it takes
+    /// effect at zero or more), else `BV_ROBOT_HISTORY_TIMEOUT_MS` when it
+    /// parses to zero or more, else nothing — the engine's 10 s default.
+    public static func resolvedHistoryTimeout(flag: Int?, environment: [String: String]) -> Int? {
+        if let flag, flag >= 0 { return flag }
+        if let text = environment["BV_ROBOT_HISTORY_TIMEOUT_MS"]?.trimmingCharacters(in: .whitespaces),
+            let value = Int(text), value >= 0
+        {
+            return value
+        }
+        return nil
+    }
     /// bv's modifier rules for every modifier vbx-cli accepts, in bv's order:
     /// bv reports the first rule that fails, so two misused modifiers are
     /// refused with the same message by both. Rules for flags vbx-cli does
@@ -142,6 +155,20 @@ public enum ModifierRules {
             section: .history, usage: "--history-limit N",
             help: "Commits walked (default 500, 0 for all)"),
         ModifierRule(
+            "brief", requires: ["robot-triage", "robot-triage-by-track", "robot-triage-by-label"],
+            section: .triage, usage: "--brief",
+            help: "Compact triage: only the decision fields of each recommendation"),
+        ModifierRule(
+            "robot-include-inactive",
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label",
+                "robot-priority", "robot-insights", "robot-forecast", "robot-capacity",
+                "emit-script", "agent-brief", "priority-brief",
+                "export", "export-md", "export-pages", "pages", "export-graph",
+            ],
+            section: .triage, usage: "--robot-include-inactive",
+            help: "Planning diagnostics for parked, blocked and container beads; never enables claims"),
+        ModifierRule(
             "robot-max-results",
             requires: [
                 "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
@@ -159,6 +186,14 @@ public enum ModifierRules {
             "robot-min-confidence",
             requires: ["robot-priority", "robot-suggest", "robot-history", "bead-history", "robot-commit"],
             section: nil),
+        ModifierRule(
+            "robot-history-timeout-ms",
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "export-pages", "pages", "emit-script", "priority-brief", "agent-brief",
+            ],
+            section: .triage, usage: "--robot-history-timeout-ms N",
+            help: "Budget for the git-history walk (0 is unbounded; default 10000, env BV_ROBOT_HISTORY_TIMEOUT_MS)"),
         ModifierRule(
             "robot-not-ready-labels",
             requires: [

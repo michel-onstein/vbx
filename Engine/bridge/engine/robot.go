@@ -536,6 +536,9 @@ func claimabilityReasons(
 func (s *Session) insights(req []byte) ([]byte, error) {
 	var r struct {
 		Limit int `json:"limit"`
+		// IncludeInactive is bv's --robot-include-inactive: closed beads
+		// stay eligible for the insight lists.
+		IncludeInactive bool `json:"include_inactive"`
 		scopeRequest
 	}
 	if err := decodeInto(req, &r); err != nil {
@@ -605,6 +608,17 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 
 	riskScore, highRisk := insightsRisk(g, analyzer, stats)
 
+	// --robot-include-inactive reports these five over the whole graph, the
+	// closed beads that only connect the open work included.
+	betweenness, coreNumber := stats.ActiveBetweenness(), stats.ActiveCoreNumber()
+	articulation := stats.ActiveArticulationPoints()
+	criticalPath, slack := stats.ActiveCriticalPathScore(), stats.ActiveSlack()
+	if r.IncludeInactive {
+		betweenness, coreNumber = stats.Betweenness(), stats.CoreNumber()
+		articulation = stats.ArticulationPoints()
+		criticalPath, slack = stats.CriticalPathScore(), stats.Slack()
+	}
+
 	fullStats := map[string]any{
 		// The key names differ from the accessor names, which is bv's
 		// choice and therefore ours. Betweenness, core number and
@@ -612,14 +626,14 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 		// so are critical path and slack (v0.28.0): the open work, without
 		// the closed beads that only connect it.
 		"pagerank":            limitFloatMap(floats(stats.PageRank()), limit),
-		"betweenness":         limitFloatMap(floats(stats.ActiveBetweenness()), limit),
+		"betweenness":         limitFloatMap(floats(betweenness), limit),
 		"eigenvector":         limitFloatMap(floats(stats.Eigenvector()), limit),
 		"hubs":                limitFloatMap(floats(stats.Hubs()), limit),
 		"authorities":         limitFloatMap(floats(stats.Authorities()), limit),
-		"critical_path_score": limitFloatMap(floats(stats.ActiveCriticalPathScore()), limit),
-		"core_number":         limitIntMap(ints(stats.ActiveCoreNumber()), limit),
-		"slack":               limitFloatMap(floats(stats.ActiveSlack()), limit),
-		"articulation_points": limitSlice(ids(stats.ActiveArticulationPoints()), limit),
+		"critical_path_score": limitFloatMap(floats(criticalPath), limit),
+		"core_number":         limitIntMap(ints(coreNumber), limit),
+		"slack":               limitFloatMap(floats(slack), limit),
+		"articulation_points": limitSlice(ids(articulation), limit),
 	}
 	// bv v0.29.0 adds each open candidate's operational risk; bv omits the
 	// map when it is empty.
@@ -627,7 +641,7 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 		fullStats["risk_score"] = limitFloatMap(riskScore, limit)
 	}
 	payload := map[string]any{
-		"insights":   stats.GenerateInsights(50),
+		"insights":   analyzer.GenerateScopedInsights(stats, 50, r.IncludeInactive),
 		"status":     stats.Status(),
 		"full_stats": fullStats,
 	}

@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — vbx-cli parses bv 0.27's `--brief`, `--robot-include-inactive` and `--robot-history-timeout-ms` (vbx-tk8c)
+
+`--brief` returns the compact triage (bv's `encodeBriefTriage` shape, before drift alerts and feedback);
+`--robot-include-inactive` reaches triage, priority, insights (whose centrality, core, articulation, critical-path and
+slack lists then cover the whole graph), forecast and capacity; `--robot-history-timeout-ms` and
+`BV_ROBOT_HISTORY_TIMEOUT_MS` set triage's history budget (0 unbounded). Modifier rules follow bv's order. Parity cases
+cover each, and parity is 0 diffs over all 17 workspaces. Not carried: the script and export surfaces
+(`emit-script`, `priority-brief`, `agent-brief`, pages), which vbx-cli does not run.
+
 ## 2026-12-19 — The engine runs on bv v0.30.0 (vbx-987b.4)
 
 `go.mod` pins beads_viewer v0.30.0 and `pkg/correlation` is re-vendored. Parity against a v0.30.0 bv found 223 differing

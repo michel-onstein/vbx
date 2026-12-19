@@ -1036,7 +1036,8 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 		if gated, refused := s.triageHistoryGate(); refused {
 			historyStatus = gated
 		} else {
-			report, status := s.triageHistory(plan.historyIssues)
+			report, status := s.boundedHistoryWithin(
+				plan.historyIssues, triageHistoryLimit, historyTimeout(r.HistoryTimeoutMs))
 			opts.History = report
 			historyStatus = status
 		}
@@ -1049,6 +1050,10 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	result.Meta.HistoryStatus = historyStatus
 	if !s.claimsProven() {
 		suppressUnprovenTriageClaims(&result)
+	}
+	// bv's --brief returns before the drift alerts and the feedback block.
+	if r.Brief {
+		return s.envelope(briefTriage(result), v.dataHash, v.scope, envelopeFull)
 	}
 	// bv v0.30.0 merges the full drift alerts into the triage's own.
 	s.attachDriftAlerts(&result, r, plan)
@@ -1206,9 +1211,25 @@ func (s *Session) triageHistory(issues []model.Issue) (*bvcorrelation.HistoryRep
 	return s.boundedHistory(issues, triageHistoryLimit)
 }
 
+// historyTimeout is bv's resolveRobotHistoryTimeout once the environment
+// variable has been folded into the request by the caller: a given budget in
+// milliseconds, zero meaning no bound at all, and bv's ten seconds otherwise.
+func historyTimeout(ms *int) time.Duration {
+	if ms == nil || *ms < 0 {
+		return triageHistoryTimeout
+	}
+	return time.Duration(*ms) * time.Millisecond
+}
+
 // boundedHistory is triageHistory with the commit limit chosen by the caller:
 // triage walks 200 commits, bv's graph export 500.
 func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelation.HistoryReport, string) {
+	return s.boundedHistoryWithin(issues, limit, triageHistoryTimeout)
+}
+
+// boundedHistoryWithin is boundedHistory with the walk's budget chosen by
+// the caller; zero is unbounded, as bv's --robot-history-timeout-ms 0.
+func (s *Session) boundedHistoryWithin(issues []model.Issue, limit int, timeout time.Duration) (*bvcorrelation.HistoryReport, string) {
 	type outcome struct {
 		report *bvcorrelation.HistoryReport
 		err    error
@@ -1228,6 +1249,12 @@ func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelatio
 		result = outcome{report, err}
 	}()
 
+	var expired <-chan time.Time
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		expired = timer.C
+	}
 	select {
 	case result := <-done:
 		if result.err != nil {
@@ -1236,7 +1263,7 @@ func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelatio
 			return nil, "error"
 		}
 		return result.report, "ok"
-	case <-time.After(triageHistoryTimeout):
+	case <-expired:
 		return nil, "timeout"
 	}
 }

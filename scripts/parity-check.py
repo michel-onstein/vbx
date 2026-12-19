@@ -584,6 +584,11 @@ MODIFIER_REJECTS = tuple(
         ("robot-plan", ["--history-limit", "3"]),
         ("robot-priority", ["--robot-not-ready-labels", "needs-design"]),
         ("robot-priority", ["--min-confidence", "0.5"]),
+        # bv v0.27.0's three robot flags (vbx-tk8c), each beside a command it
+        # does not modify.
+        ("robot-next", ["--brief"]),
+        ("robot-plan", ["--robot-include-inactive"]),
+        ("robot-priority", ["--robot-history-timeout-ms", "5"]),
         ("robot-file-hotspots", ["--orphans-min-score", "0"]),
         ("robot-file-hotspots", ["--file-beads-limit", "2"]),
         ("robot-orphans", ["--hotspots-limit", "2"]),
@@ -1082,6 +1087,32 @@ COMPARISONS = [
         ("robot-causality", ["--id", "hist-1"], ["hist-1"], "history", {}),
         ("robot-search", ["--search", "design"], ["--search", "design"], "feedback",
          {"keys": SEARCH_KEYS}),
+    )
+] + [
+    # bv v0.27.0's three robot flags (vbx-tk8c): --brief compacts triage to its
+    # decision fields (bv's payload is flat beside its envelope, as vbx's is);
+    # --robot-include-inactive adds the parked, blocked and container-epic
+    # diagnostics the readiness fixture holds; and a history budget leaves the
+    # ranking alone whatever it is, so long as the walk finishes.
+    {"vbx": "robot-triage", "bv": "robot-triage", "name": f"robot-triage {spelling}",
+     "vbx_args": args, "bv_args": args, **how}
+    for spelling, args, how in (
+        ("--brief", ["--brief"], {"bv_lift": ENVELOPE_KEYS}),
+        ("--brief --robot-include-inactive", ["--brief", "--robot-include-inactive"],
+         {"bv_lift": ENVELOPE_KEYS}),
+        ("--robot-include-inactive", ["--robot-include-inactive"], TRIAGE_PATHS),
+        ("--robot-history-timeout-ms 60000", ["--robot-history-timeout-ms", "60000"], TRIAGE_PATHS),
+        ("--robot-history-timeout-ms 0", ["--robot-history-timeout-ms", "0"], TRIAGE_PATHS),
+    )
+] + [
+    {"vbx": command, "bv": command, "name": f"{command} --robot-include-inactive",
+     "vbx_args": [*vbx_args, "--robot-include-inactive"],
+     "bv_args": [*bv_args, "--robot-include-inactive"], **paths}
+    for command, vbx_args, bv_args, paths in (
+        ("robot-priority", [], [], {"bv_path": "recommendations", "vbx_path": "recommendations"}),
+        ("robot-insights", [], [], {"bv_path": "full_stats", "vbx_path": "full_stats"}),
+        ("robot-capacity", [], [], {}),
+        ("robot-forecast", ["--id", "all"], ["all"], {}),
     )
 ] + [
     # --robot-diff over the history fixture (vbx-9gl): since bv 0.26 both

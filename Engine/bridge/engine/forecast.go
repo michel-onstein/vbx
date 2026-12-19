@@ -40,6 +40,9 @@ type forecastRequest struct {
 	MaxResults int `json:"max_results"`
 	// NotReadyLabels is bv's opt-in not-ready label-class (--robot-not-ready-labels).
 	NotReadyLabels string `json:"not_ready_labels"`
+	// IncludeInactive is bv's --robot-include-inactive: templates, pinned and
+	// ephemeral beads are forecast too.
+	IncludeInactive bool `json:"include_inactive"`
 	scopeRequest
 }
 
@@ -132,11 +135,12 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		etaContext := analysis.NewETAContext(etaIssues, &stats, now)
 		for _, issue := range targets {
 			// bv forecasts only work still to do: not closed, not a
-			// tombstone, not a template, pinned or ephemeral bead.
+			// tombstone, not a template, pinned or ephemeral bead — unless
+			// --robot-include-inactive asks for those.
 			if issue.Status.IsClosed() || issue.Status.IsTombstone() {
 				continue
 			}
-			if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral {
+			if !r.IncludeInactive && (issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral) {
 				continue
 			}
 			issueByID[issue.ID] = issue
