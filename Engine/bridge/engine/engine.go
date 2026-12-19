@@ -678,11 +678,12 @@ type infoPayload struct {
 	// read, and what is read alongside it. One for a single repository; for a
 	// workspace, every member's beads directory as well (vbx-zot).
 	WatchPaths []string `json:"watch_paths"`
-	// GitWatchPaths is the git directories of a workspace's members, where a
-	// commit moves a HEAD the root repository's watch cannot see. A different
-	// list from WatchPaths because a commit changes no bead: it calls for the
-	// uncommitted marks to be recomputed, not a reload (vbx-d1c). Empty for a
-	// single repository.
+	// GitWatchPaths is the git directories a commit can move: the repository the
+	// data source is in first (the app has no walk of its own, vbx-hydv), then each
+	// member's of a multi-repository workspace, whose HEAD the root repository's
+	// watch cannot see. A different list from WatchPaths because a commit changes
+	// no bead: it calls for the uncommitted marks to be recomputed, not a reload
+	// (vbx-d1c). Empty when the source is in no repository.
 	GitWatchPaths []string `json:"git_watch_paths"`
 }
 

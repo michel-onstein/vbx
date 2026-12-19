@@ -5,6 +5,53 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Search keys are built once per load (vbx-2ago)
+
+`fuzzyScore` no longer lowercases a bead's fields per evaluation. `SearchKeys` (VBXCore) holds each bead's lowercased
+id, title, labels, assignee and description; `ProjectStore` builds it in the `issues` `didSet` and keeps it in
+`WorkspaceScope`, so a reload rebuilds it and a workspace switch drops it. `apply`, `rank` and `count` take it; a bead
+with no key is keyed on the spot, so a missing cache is slow, never wrong. Tests: key and on-the-fly results agree,
+and a reload with a changed title is searchable by the new title.
+
+## 2026-12-18 — The engine names the git directory for a single repository too (vbx-hydv)
+
+Finishes vbx-avq. `git_watch_paths` now starts with the git directory of the repository the data source is in (the
+engine's `gitDirOf`, which follows absolute and relative `gitdir:` pointers), then each member's for a workspace,
+deduplicated. `ProjectStore.gitHeadPath` reads the first of them and the Swift `.git`/`gitdir:` walk is gone;
+`gitRepositoryRoot` stays, as the cheap synchronous "is there a repository" test. Tests: Go
+`TestSingleRepositoryNamesItsGitDirectory` and `...FollowsARelativeGitdirPointer`; vbx-avq's Swift relative-gitdir test
+now passes against the engine-supplied path.
+
+---
+
+## 2026-12-18 — Workspace-scoped state is one value, and every loader checks the generation (vbx-2k3f)
+
+Finishes vbx-thv. `WorkspaceScope` (VBXAppCore) holds the label, triage, repository, alert, baseline, sprint, search
+result, site export and unavailable-report state; `ProjectStore` keeps one and every `open(path:)` replaces it
+wholesale, success or failure, so a new field cannot be forgotten. `resetWorkspaceScopedState()` and the open failure
+branch's hand-written list are gone. `fetch`, `refreshAll`, `computePhase2`, `publishTriage`, search presets, recipes,
+revisions, baseline, triage feedback and the site export steps now check `isCurrent(generation)` before publishing.
+Tests: `WorkspaceScopeTests` (a failed open leaves nothing; a late label-flow or triage answer is refused). History and
+time travel keep their own resets.
+
+---
+
+## 2026-12-18 — One path for label jumps and bead links (vbx-ujyl)
+
+Attention's pill and Labels' chips re-typed `showLabelInList` and kept the Open filter, so a label whose beads were all
+closed landed on "No matching beads"; both now call it. Every hand-written `Button { store.select(id:) }` is a
+`BeadLink` (VBXUI), which calls `ProjectStore.openBead(_:)`: select, then show the list. Only Alerts used to switch
+surface. The flow matrix cell stays on Flow by design and still writes the two-label filter itself. Tests in
+`ToolbarControlsTests`.
+
+---
+
+## 2026-12-18 — `--robot-graph` emits `generated_at`; parity-check compares its presence (vbx-cofd)
+
+`graph_export` now uses the full envelope, so `generated_at` leads the payload as in bv (honouring SOURCE_DATE_EPOCH).
+parity-check judges the presence of `generated_at` on the whole outputs, because stripping volatile values hid a key
+missing on one side. See BUGS.md, 2026-12-18 (vbx-cofd).
+
 ## 2026-12-18 — Assembled history report cached (vbx-eolw)
 
 Beside the extraction cache (vbx-avjt), the session now caches the assembled `HistoryReport` per artifact, the scope's

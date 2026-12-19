@@ -145,4 +145,41 @@ struct ToolbarControlsTests {
         #expect(store.surface == .list)
         #expect(store.surface.showsSort)
     }
+
+    @MainActor
+    @Test("A label jump under the Open filter clears the filter, so closed-only labels still list")
+    func labelJumpUnderOpenFilterShowsClosedBeads() async throws {
+        // Attention and Labels once re-typed the sequence and left the Open
+        // filter on, so a label whose beads were all closed landed on
+        // "No matching beads" (vbx-ujyl).
+        let store = await Fixture.loadedStore()
+        let label = try #require(store.issues.flatMap(\.labels).first)
+        store.surface = .attention
+        store.query.filter = .open
+
+        store.showLabelInList(label)
+
+        #expect(store.query.filter == .all)
+        #expect(store.surface == .list)
+        let expected = Set(store.issues.filter { $0.labels.contains(label) }.map(\.id))
+        #expect(Set(store.visibleIssues.map(\.id)) == expected)
+        await store.close()
+    }
+
+    @MainActor
+    @Test("A bead link selects the bead and shows the list; an unknown id does nothing")
+    func beadLinkSelectsAndShowsList() async throws {
+        let store = await Fixture.loadedStore()
+        let id = try #require(store.issues.first?.id)
+        store.surface = .history
+
+        #expect(store.openBead(id))
+        #expect(store.selection == [id])
+        #expect(store.surface == .list)
+
+        store.surface = .alerts
+        #expect(!store.openBead("no-such-bead"))
+        #expect(store.surface == .alerts)
+        await store.close()
+    }
 }

@@ -4,6 +4,15 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-18 — `--robot-graph` carried no `generated_at`, and parity-check could not see it (vbx-cofd)
+
+**Symptom:** `vbx-cli --robot-graph` (every format) omitted `generated_at`, which bv leads the payload with.
+**Cause:** `graphExport` used `envelopeProvenance`; and `generated_at` is in `VOLATILE_KEYS`, which strips the key from
+both sides, so a key absent on one was indistinguishable from one whose value differed. **Fix:** `envelopeFull`, and
+`volatile_presence_differences` compares `PRESENCE_CHECKED_KEYS` (`generated_at`) on the whole outputs, before any
+subtree is taken. **Regression tests:** `TestGraphExportLeadsWithGeneratedAtInEveryFormat`
+(`Engine/bridge/engine/provenance_test.go`) and the presence checks in `scripts/test-parity-check.py`.
+
 ## 2026-12-18 — A malformed engine request was swallowed or misreported (vbx-o9e4)
 
 **Symptom:** `insights` ran with its defaults on unparseable JSON, and `recipe_resolve` / `recipe_delete`

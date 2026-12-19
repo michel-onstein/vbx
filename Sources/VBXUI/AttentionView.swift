@@ -96,8 +96,7 @@ struct AttentionView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             // Scoping the list to the label is the action a high rank implies.
-            store.query.labels = [score.label]
-            store.surface = .list
+            store.showLabelInList(score.label)
         }
     }
 

@@ -338,14 +338,47 @@ func TestWorkspaceGitWatchPathsNameEachMembersRepository(t *testing.T) {
 	}
 }
 
-// A single repository reports none: the app finds its git directory itself.
-func TestSingleRepositoryHasNoGitWatchPaths(t *testing.T) {
-	s := openHistorySession(t)
+// A single repository names its own git directory (vbx-hydv): the engine's
+// walk is the only one, so the app has nothing to keep in step with it.
+func TestSingleRepositoryNamesItsGitDirectory(t *testing.T) {
+	repo := historyRepo(t)
+	s, err := Open(OpenConfig{Path: repo, SkipPhase2: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
 	info := call[struct {
 		GitWatchPaths []string `json:"git_watch_paths"`
 	}](t, s, "info", nil)
-	if info.GitWatchPaths == nil || len(info.GitWatchPaths) != 0 {
-		t.Fatalf("git_watch_paths is %v for a single repository, want an empty list", info.GitWatchPaths)
+	if len(info.GitWatchPaths) != 1 ||
+		realPath(t, info.GitWatchPaths[0]) != realPath(t, filepath.Join(repo, ".git")) {
+		t.Fatalf("git_watch_paths is %v, want [%s]", info.GitWatchPaths, filepath.Join(repo, ".git"))
+	}
+}
+
+// A `.git` file holding a relative `gitdir:` pointer (a submodule, or a
+// worktree made with relative paths) resolves against the file's own
+// directory; the app's watch is installed from what the engine names here.
+func TestSingleRepositoryFollowsARelativeGitdirPointer(t *testing.T) {
+	repo := historyRepo(t)
+	real := filepath.Join(repo, ".git")
+	moved := filepath.Join(repo, "pretend-gitdir")
+	if err := os.Rename(real, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, []byte("gitdir: pretend-gitdir\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(OpenConfig{Path: repo, SkipPhase2: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	info := call[struct {
+		GitWatchPaths []string `json:"git_watch_paths"`
+	}](t, s, "info", nil)
+	if len(info.GitWatchPaths) != 1 || realPath(t, info.GitWatchPaths[0]) != realPath(t, moved) {
+		t.Fatalf("git_watch_paths is %v, want [%s]", info.GitWatchPaths, moved)
 	}
 }
 

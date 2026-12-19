@@ -298,3 +298,27 @@ func titleSortOrder() {
     let q = IssueQuery(filter: .all, sort: .titleAscending)
     #expect(q.apply(to: beads).map(\.id) == ["3", "1", "2"])
 }
+
+@Test("Prebuilt search keys give the same results as keying on the fly")
+func searchKeysAgreeWithOnTheFly() {
+    let beads = [
+        Issue(id: "VBX-1", title: "Synchronise Loader", description: "Cobalt NIMBLE", assignee: "Michel", labels: ["UI", "Engine"]),
+        Issue(id: "vbx-2", title: "Other"),
+    ]
+    let keys = SearchKeys(beads)
+    #expect(keys.count == 2)
+    for q in ["vbx", "SNC", "cobalt", "engine", "michel", "zzz", "other"] {
+        let query = IssueQuery(filter: .all, searchText: q)
+        #expect(
+            query.apply(to: beads, searchKeys: keys).map(\.id)
+                == query.apply(to: beads).map(\.id), "\(q)")
+        #expect(query.count(in: beads, searchKeys: keys) == query.count(in: beads), "\(q)")
+    }
+}
+
+@Test("A bead the key cache was not built from is still searched by its own fields")
+func searchKeysFallBackForUnknownBead() {
+    let keys = SearchKeys([Issue(id: "a", title: "Old title")])
+    let changed = Issue(id: "b", title: "Brand new")
+    #expect(IssueQuery.rank([changed], query: "brand", keys: keys).map(\.id) == ["b"])
+}

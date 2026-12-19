@@ -206,9 +206,7 @@ struct MetricPanel: View {
                 }
                 VStack(spacing: 3) {
                     ForEach(top, id: \.id) { row in
-                        Button {
-                            store.select(id: row.id)
-                        } label: {
+                        BeadLink(id: row.id) {
                             HStack(spacing: 8) {
                                 Text(row.id).font(.caption.monospaced())
                                 Text(store.issuesByID[row.id]?.title ?? "")

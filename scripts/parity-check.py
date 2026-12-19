@@ -241,6 +241,10 @@ VOLATILE_KEYS = {
     "history_status",  # depends on whether a git walk was reachable
 }
 
+# Volatile keys whose *presence* is still compared, on the whole output: the
+# value differs per run, but a payload bv stamps and vbx does not is a gap.
+PRESENCE_CHECKED_KEYS = {"generated_at"}
+
 # Keys that are volatile only on the payload itself, where they name the
 # run: an absolute path or a build. Nested, the same names are data — a
 # correlated commit's `files[].path`, an orphan window's `source` — and
@@ -2052,6 +2056,28 @@ def strip_bv_zero_times(value, keys: set[str]):
     return value
 
 
+def volatile_presence_differences(vbx_whole, bv_whole) -> list[str]:
+    """Where one whole output has a top-level volatile key the other lacks.
+
+    `normalise` removes the values of VOLATILE_KEYS from both sides, so a key
+    one side never emits would read as agreement: `--robot-graph` lacked
+    `generated_at` and passed (vbx-cofd). Presence is judged on the whole
+    outputs, before any subtree is taken, because bv's envelope sits outside
+    the subtree some commands compare. Only `PRESENCE_CHECKED_KEYS` are
+    judged: the others (`commands`, `usage_hints`, `history_status`) are
+    prose or depend on the run, so their absence is not a fault.
+    """
+    if not (isinstance(vbx_whole, dict) and isinstance(bv_whole, dict)):
+        return []
+    found = []
+    for key in sorted(PRESENCE_CHECKED_KEYS):
+        if key in bv_whole and key not in vbx_whole:
+            found.append(f".{key}: missing on the vbx side")
+        elif key in vbx_whole and key not in bv_whole:
+            found.append(f".{key}: missing on the bv side")
+    return found
+
+
 def normalise(value, top: bool = True):
     """Strips volatile keys and rounds floats so two runs can be compared.
 
@@ -2218,7 +2244,8 @@ def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
         return [bv_refusal_difference(bv_status, bv_err)], []
 
     try:
-        vbx_payload = dig(strip_envelope_only(json.loads(vbx_out)), entry.get("vbx_path"))
+        vbx_whole = strip_envelope_only(json.loads(vbx_out))
+        vbx_payload = dig(vbx_whole, entry.get("vbx_path"))
         bv_whole = strip_envelope_only(json.loads(bv_out))
         bv_payload = lift(bv_whole, dig(bv_whole, entry.get("bv_path")),
                           entry.get("bv_lift", ()))
@@ -2233,6 +2260,7 @@ def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
     bv_payload = strip_bv_zero_times(bv_payload, entry.get("bv_omitzero", set()))
 
     differences = describe_differences(normalise(vbx_payload), normalise(bv_payload))
+    differences += volatile_presence_differences(vbx_whole, bv_whole)
     undeclared, accepted, stale = split_declared(differences, label, name)
     undeclared += [f"{path}: declared in DECLARED_DIFFERENCES but no longer differs;"
                    " remove it and revisit its ADR" for path in stale]
