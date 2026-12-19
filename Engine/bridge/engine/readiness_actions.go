@@ -51,6 +51,31 @@ func (s *Session) readinessWithLabels(raw string) *model.ReadinessIndex {
 	return s.readinessIndex().AddNotReadyLabels(notReadyLabels(raw))
 }
 
+// readinessAnnotator is annotateReadiness over one view's beads, with bv's
+// opt-in not-ready label-class (--robot-not-ready-labels) added: the
+// closure bv v0.30.0's history handlers build from resolveHandlerReadiness
+// and buildGraphIssueMap. A bead the view does not hold reports false.
+func (s *Session) readinessAnnotator(
+	v robotView, rawLabels string,
+) func(id string) (claimable, notReady bool, actions *model.IssueActions, ok bool) {
+	readiness := s.readinessWithLabels(rawLabels)
+	byID := make(map[string]model.Issue, len(v.issues))
+	for _, issue := range v.issues {
+		byID[issue.ID] = issue
+	}
+	historical := v.asOf != nil
+	claimsProven := s.claimsProven()
+	now := robotNow()
+	return func(id string) (bool, bool, *model.IssueActions, bool) {
+		issue, found := byID[id]
+		if !found {
+			return false, false, nil, false
+		}
+		claimable, notReady, actions := annotateReadiness(issue, readiness, now, historical, claimsProven)
+		return claimable, notReady, actions, true
+	}
+}
+
 // attachPriorityRecommendationAction is bv v0.30.0's function of the same
 // name (cmd/bv/robot_registry.go): it binds an authority-verified
 // set-priority command to a recommendation whose suggested priority differs

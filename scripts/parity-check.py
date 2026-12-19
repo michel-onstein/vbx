@@ -1058,6 +1058,32 @@ COMPARISONS = [
           "env": {"BV_ROBOT_NOT_READY_LABELS": NOT_READY}}),
     )
 ] + [
+    # bv v0.30.0 lets the flag modify ~25 commands, and each one's claimable
+    # and not_ready then honour the labels (vbx-987b.4.4). Over the feedback
+    # fixture, where fb-6 carries the label.
+    {"vbx": command, "bv": command, "name": f"{command} --robot-not-ready-labels {NOT_READY}",
+     "vbx_args": [*vbx_args, "--robot-not-ready-labels", NOT_READY],
+     "bv_args": [*bv_args, "--robot-not-ready-labels", NOT_READY], "only": {fixture}, **paths}
+    for command, vbx_args, bv_args, fixture, paths in (
+        ("robot-label-flow", [], [], "feedback", LABEL_FLOW_PATHS),
+        ("robot-graph", [], [], "feedback", {}),
+        ("robot-alerts", [], [], "feedback", ALERTS_PATHS),
+        ("robot-capacity", [], [], "feedback", {}),
+        ("robot-forecast", ["--id", "all"], ["all"], "feedback", {}),
+        ("robot-impact-network", ["--id", "all"], ["all"], "feedback", {}),
+        ("robot-burndown", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints", {}),
+        ("robot-sprint-show", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints",
+         {"bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO}),
+        ("robot-blocker-chain", ["--id", BLOCKER_CHAIN], [BLOCKER_CHAIN], "demo",
+         {"bv_path": "result", "bv_lift": ENVELOPE_KEYS}),
+        ("robot-file-beads", ["--file", "src/parser.go"], ["src/parser.go"], "history", {}),
+        ("robot-impact", ["--files", "src/parser.go"], ["src/parser.go"], "history", {}),
+        ("robot-related", ["--id", "hist-1"], ["hist-1"], "history", {}),
+        ("robot-causality", ["--id", "hist-1"], ["hist-1"], "history", {}),
+        ("robot-search", ["--search", "design"], ["--search", "design"], "feedback",
+         {"keys": SEARCH_KEYS}),
+    )
+] + [
     # --robot-diff over the history fixture (vbx-9gl): since bv 0.26 both
     # sides are scoped alike — the revision's beads through the same label and
     # recipe selection as the current ones (vbx-hj1) — and both drop
