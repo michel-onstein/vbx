@@ -80,7 +80,7 @@ The analysis engine is built from the Go modules below. Their terms, not vbx's, 
 
 ### github.com/Dicklesworthstone/beads_viewer
 
-Version v0.29.1
+Version v0.30.0
 
 ```
 MIT License (with OpenAI/Anthropic Rider)
