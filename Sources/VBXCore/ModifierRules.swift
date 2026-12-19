@@ -352,8 +352,8 @@ public enum ModifierRules {
 
 /// A flag bv honours on every command and vbx-cli reads on one: `--as-of`
 /// replaces the loaded issue set in bv, `--diff-since` is the diff's base.
-/// vbx-cli refuses the flag beside any other command, or an export, rather
-/// than answer for the present with exit 0 (vbx-xthd). Unlike `ModifierRule`
+/// vbx-cli refuses the flag beside any other command, or an export that does
+/// not read it, rather than answer for the present with exit 0 (vbx-xthd). Unlike `ModifierRule`
 /// this is a divergence from bv, not a copy of its rule, so it has its own
 /// table and the parity harness compares it as vbx-cli refusing where bv
 /// answers.
@@ -363,6 +363,15 @@ public struct UnhonouredModifier: Sendable, Equatable {
     public let flags: [String]
     /// The commands that read the flag.
     public let honouredBy: [String]
+    /// Whether `--export` / `--export-md` read it: `--diff-since` renders
+    /// bv v0.29.0's "Changes since" summary into the report (vbx-axvt).
+    public let honouredByExport: Bool
+
+    public init(flags: [String], honouredBy: [String], honouredByExport: Bool = false) {
+        self.flags = flags
+        self.honouredBy = honouredBy
+        self.honouredByExport = honouredByExport
+    }
 
     /// The refusal for a command that does not read it, or for an export.
     public func message(command: String?) -> String {
@@ -383,7 +392,7 @@ extension ModifierRules {
     public static let unhonoured: [UnhonouredModifier] = [
         UnhonouredModifier(
             flags: ["as-of", "revision"], honouredBy: ["robot-snapshot"] + asOfHistoryCommands),
-        UnhonouredModifier(flags: ["diff-since"], honouredBy: ["robot-diff"]),
+        UnhonouredModifier(flags: ["diff-since"], honouredBy: ["robot-diff"], honouredByExport: true),
     ]
 
     /// The first given flag a selected command, or an export, does not read.
@@ -394,7 +403,7 @@ extension ModifierRules {
     ) -> String? {
         guard command != nil || exporting else { return nil }
         for rule in unhonoured where rule.flags.contains(where: given.contains) {
-            if exporting || !rule.honouredBy.contains(command ?? "") {
+            if exporting ? !rule.honouredByExport : !rule.honouredBy.contains(command ?? "") {
                 return rule.message(command: exporting ? nil : command)
             }
         }

@@ -179,18 +179,56 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	scoped, err := s.scopedDiff(r.Revision, r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
+	diff := scoped.diff
+	s.annotateDiffActions(diff, scoped.toScope.issues, scoped.liveReadiness.AddNotReadyLabels(notReadyLabels(r.NotReadyLabels)))
 
+	return s.envelope(map[string]any{
+		"requested_revision": r.Revision,
+		"resolved_revision":  scoped.revision,
+		"short_revision":     shortHash(scoped.revision),
+		"from_data_hash":     scoped.fromHash,
+		"to_data_hash":       v.dataHash,
+		"diff":               diff,
+		"badges":             diffBadges(diff),
+	}, v.dataHash, v.scope, envelopeFull)
+}
+
+// scopedDiffResult is one scoped comparison against a revision: bv's
+// cliScopedDiffResult, with the current scope and readiness the robot-diff
+// annotation reads.
+type scopedDiffResult struct {
+	diff          *analysis.SnapshotDiff
+	revision      string
+	fromHash      string
+	toScope       graphScope
+	liveReadiness *model.ReadinessIndex
+}
+
+// scopedDiff is bv v0.30.0's computeScopedDiffForCLI (cmd/bv/main.go): the
+// scoped snapshot diff that --robot-diff answers with and that --export /
+// --export-md render as their "Changes since" summary. Unannotated: the
+// tracker actions are --robot-diff's alone.
+func (s *Session) scopedDiff(revision string, scope scopeRequest) (*scopedDiffResult, error) {
+	if err := s.refuseWorkspaceTimeTravel(); err != nil {
+		return nil, err
+	}
 	extractor, err := s.extractor()
 	if err != nil {
 		return nil, err
 	}
-	hash, err := extractor.resolve(r.Revision)
+	// bv names the revision it failed to load, as computeScopedDiffForCLI's
+	// "loading issues at" does; the cause after it is vbx's object store.
+	hash, err := extractor.resolve(revision)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
 	}
 	records, _, err := extractor.issuesAt(hash)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
 	}
 	historical := withoutTombstones(records)
 
@@ -209,11 +247,11 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 	}
 	fromReadiness := model.NewReadinessIndex(authority)
 	fromHash := analysis.ComputeDataHash(historical)
-	fromScope, err := s.graphScopeOf(historical, fromReadiness, nil, r.scopeRequest)
+	fromScope, err := s.graphScopeOf(historical, fromReadiness, nil, scope)
 	switch {
-	case err == nil && r.rooted():
-		fromHash = rootedDataHash(historical, r.scopeRequest)
-	case r.rooted() && isRootNotFound(err):
+	case err == nil && scope.rooted():
+		fromHash = rootedDataHash(historical, scope)
+	case scope.rooted() && isRootNotFound(err):
 		// A root that did not exist yet, or was out of scope, at the revision
 		// is an empty historical subgraph, so the current beads report as new.
 		fromScope, err, fromHash = graphScope{candidates: map[string]bool{}}, nil, ""
@@ -222,7 +260,7 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 	}
 	liveIssues, _, liveStats := s.snapshot()
 	liveReadiness := s.readinessIndex()
-	toScope, err := s.graphScopeOf(liveIssues, liveReadiness, liveStats, r.scopeRequest)
+	toScope, err := s.graphScopeOf(liveIssues, liveReadiness, liveStats, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -258,18 +296,10 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 		diff.Summary.CyclesIntroduced = len(diff.NewCycles)
 		diff.Summary.CyclesResolved = len(diff.ResolvedCycles)
 	}
-
-	s.annotateDiffActions(diff, toScope.issues, liveReadiness.AddNotReadyLabels(notReadyLabels(r.NotReadyLabels)))
-
-	return s.envelope(map[string]any{
-		"requested_revision": r.Revision,
-		"resolved_revision":  hash.String(),
-		"short_revision":     shortHash(hash.String()),
-		"from_data_hash":     fromHash,
-		"to_data_hash":       v.dataHash,
-		"diff":               diff,
-		"badges":             diffBadges(diff),
-	}, v.dataHash, v.scope, envelopeFull)
+	return &scopedDiffResult{
+		diff: diff, revision: hash.String(), fromHash: fromHash,
+		toScope: toScope, liveReadiness: liveReadiness,
+	}, nil
 }
 
 // withoutTombstones is the visible part of a record set, as bv's loaders

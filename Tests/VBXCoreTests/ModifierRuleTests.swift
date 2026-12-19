@@ -263,13 +263,17 @@ func diffWithBothFlagsRefused() {
         == "--as-of is not supported with --robot-diff")
 }
 
-@Test("An export refuses --as-of and --diff-since")
-func exportRefusesRevision() {
+// vbx-axvt: an export reads --diff-since as bv v0.29.0's "Changes since"
+// summary, and still refuses --as-of.
+@Test("An export reads --diff-since and refuses --as-of")
+func exportReadsDiffSinceRefusesAsOf() {
     #expect(ModifierRules.unhonouredViolation(
         given: ["as-of"], command: nil, exporting: true) == "--as-of is not supported with an export")
     #expect(ModifierRules.unhonouredViolation(
-        given: ["diff-since"], command: nil, exporting: true)
-        == "--diff-since is not supported with an export")
+        given: ["diff-since"], command: nil, exporting: true) == nil)
+    #expect(ModifierRules.unhonouredViolation(
+        given: ["diff-since", "as-of"], command: nil, exporting: true)
+        == "--as-of is not supported with an export")
 }
 
 @Test("bv v0.27.0's --robot-max-results and --robot-min-confidence are refused where it refuses them")
