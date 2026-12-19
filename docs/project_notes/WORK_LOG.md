@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — The engine names the git directory for a single repository too (vbx-hydv)
+
+Finishes vbx-avq. `git_watch_paths` now starts with the git directory of the repository the data source is in (the
+engine's `gitDirOf`, which follows absolute and relative `gitdir:` pointers), then each member's for a workspace,
+deduplicated. `ProjectStore.gitHeadPath` reads the first of them and the Swift `.git`/`gitdir:` walk is gone;
+`gitRepositoryRoot` stays, as the cheap synchronous "is there a repository" test. Tests: Go
+`TestSingleRepositoryNamesItsGitDirectory` and `...FollowsARelativeGitdirPointer`; vbx-avq's Swift relative-gitdir test
+now passes against the engine-supplied path.
+
+---
+
 ## 2026-12-18 — Workspace-scoped state is one value, and every loader checks the generation (vbx-2k3f)
 
 Finishes vbx-thv. `WorkspaceScope` (VBXAppCore) holds the label, triage, repository, alert, baseline, sprint, search

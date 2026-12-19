@@ -161,29 +161,36 @@ func memberRecordIDs(records []model.Issue, prefix string) []string {
 	return ids
 }
 
-// gitWatchPathsLocked lists the git directories of a workspace's members, for
-// the app's repository watch. Callers hold s.mu.
+// gitWatchPathsLocked lists the git directories a commit can move for this
+// session, for the app's repository watch. Callers hold s.mu.
 //
-// The app watches the git directory of the repository the workspace root is
-// in; a commit in a member moves a different HEAD, and without these its
-// marks would never clear. Empty for a single repository, whose git directory
-// the app already finds itself.
+// First, the repository the data source is in: the one place the app used to
+// find for itself (vbx-hydv), so the engine's walk is the only walk. Then, for
+// a multi-repository workspace, each member's own — a commit in a member moves
+// a different HEAD, and without these its marks would never clear (vbx-d1c).
+// Deduplicated on the path: members inside the root repository name the same
+// directory. Empty when the source is in no repository.
 func (s *Session) gitWatchPathsLocked() []string {
 	dirs := []string{}
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if dir == "" || seen[dir] {
+			return
+		}
+		seen[dir] = true
+		dirs = append(dirs, dir)
+	}
+	if s.source != "" {
+		add(gitDirOf(filepath.Dir(s.source)))
+	}
 	if s.kind != "workspace" {
 		return dirs
 	}
-	seen := map[string]bool{}
 	for _, load := range s.repoLoads {
 		if load.disabled || load.sourcePath == "" {
 			continue
 		}
-		dir := gitDirOf(filepath.Dir(load.sourcePath))
-		if dir == "" || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		dirs = append(dirs, dir)
+		add(gitDirOf(filepath.Dir(load.sourcePath)))
 	}
 	return dirs
 }
@@ -193,8 +200,8 @@ func (s *Session) gitWatchPathsLocked() []string {
 //
 // `.git` is a directory in an ordinary clone and a file holding a `gitdir:`
 // pointer in a linked worktree or a submodule, where the pointed-at directory
-// is the one whose HEAD and index move on a commit. The same walk the app's
-// `gitHeadPath` makes, so the two agree on what "the repository" is.
+// is the one whose HEAD and index move on a commit. The only walk: the app
+// reads its result from `info` rather than repeating it.
 func gitDirOf(dir string) string {
 	dir = filepath.Clean(dir)
 	for {

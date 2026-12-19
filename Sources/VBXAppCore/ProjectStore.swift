@@ -1244,10 +1244,7 @@ public final class ProjectStore: ObservableObject {
     var gitWatchDirectories: [String] {
         var directories: [String] = []
         var seen: Set<String> = []
-        let candidates =
-            [gitHeadPath.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }]
-            + (info?.gitWatchPaths ?? []).map(Optional.some)
-        for case let directory? in candidates {
+        for directory in info?.gitWatchPaths ?? [] {
             let key = URL(fileURLWithPath: directory).resolvingSymlinksInPath().standardizedFileURL.path
             if seen.insert(key).inserted { directories.append(directory) }
         }
@@ -1368,49 +1365,14 @@ public final class ProjectStore: ObservableObject {
     /// a path's *parent*, so this ends up watching the git directory, which is
     /// what also catches the index moving.
     ///
-    /// **Resolved through ``gitRepositoryRoot`` rather than by testing
-    /// `<workspace>/.git/HEAD`.** Two cases the old, one-level version missed,
-    /// and both of them matter now that more than the dirty marks depend on
-    /// this watch:
-    ///
-    /// - a workspace in a *subdirectory* of a repository, where `.git` is
-    ///   further up;
-    /// - a **git worktree**, where `.git` is a file holding a `gitdir:` pointer
-    ///   and `HEAD` lives at the far end of it. Every session in this project
-    ///   works in a worktree, so this was the case that silently did not work.
+    /// **Named by the engine, not walked here** (vbx-hydv): the first of its
+    /// `git_watch_paths`, which follows a worktree's or submodule's `gitdir:`
+    /// pointer — relative or absolute — in the one place that does. nil before
+    /// the workspace has loaded, or when the engine found no repository.
     public var gitHeadPath: String? {
-        guard let root = gitRepositoryRoot else { return nil }
-        let dot = URL(fileURLWithPath: root).appendingPathComponent(".git")
-
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: dot.path, isDirectory: &isDirectory)
-        else { return nil }
-
-        let gitDirectory: URL
-        if isDirectory.boolValue {
-            gitDirectory = dot
-        } else {
-            // `gitdir: /path/to/repo/.git/worktrees/topic`, one line. Anything
-            // else is a `.git` file this does not understand, and guessing at
-            // it would install a watch on a path that does not exist.
-            guard let contents = try? String(contentsOf: dot, encoding: .utf8),
-                let line = contents.split(separator: "\n").first,
-                line.hasPrefix("gitdir:")
-            else { return nil }
-            let pointed = line.dropFirst("gitdir:".count)
-                .trimmingCharacters(in: .whitespaces)
-            // A relative target (a submodule's `../.git/modules/x`, or a
-            // worktree made with relative paths) is relative to the directory
-            // holding the `.git` file — never to the process's working
-            // directory, which is `/` when launched from Finder. Same rule as
-            // the engine's `gitDirOf`.
-            gitDirectory = URL(
-                fileURLWithPath: pointed, relativeTo: dot.deletingLastPathComponent()
-            ).standardizedFileURL
-        }
-
-        let head = gitDirectory.appendingPathComponent("HEAD")
-        return FileManager.default.fileExists(atPath: head.path) ? head.path : nil
+        guard let directory = info?.gitWatchPaths.first else { return nil }
+        let head = URL(fileURLWithPath: directory).appendingPathComponent("HEAD").path
+        return FileManager.default.fileExists(atPath: head) ? head : nil
     }
 
     private func refreshAll() async throws {
