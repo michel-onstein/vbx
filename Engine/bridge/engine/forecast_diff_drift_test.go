@@ -46,8 +46,9 @@ func TestForecastAnswersOverTheScope(t *testing.T) {
 
 	// Every open bead, the closed ones skipped, with bv's summary.
 	all := call[forecastShape](t, s, "forecast", map[string]any{"target": "all"})
-	if forecastIDs(all) != "vbx-3,vbx-4,vbx-5,vbx-6,vbx-7,vbx-8,vbx-9,vbx-10,vbx-11,vbx-12,"+
-		"vbx-13,vbx-14,vbx-16,vbx-17,vbx-18" || all.ForecastCount != 15 ||
+	// bv v0.27.0 orders them by ETA, then id.
+	if forecastIDs(all) != "vbx-14,vbx-10,vbx-13,vbx-8,vbx-16,vbx-9,vbx-17,vbx-4,vbx-3,"+
+		"vbx-11,vbx-18,vbx-5,vbx-12,vbx-7,vbx-6" || all.ForecastCount != 15 ||
 		all.Summary == nil || all.Summary.TotalMinutes != 15981 {
 		t.Errorf("forecast all = %s (%d), summary %+v", forecastIDs(all), all.ForecastCount, all.Summary)
 	}
@@ -68,7 +69,7 @@ func TestForecastAnswersOverTheScope(t *testing.T) {
 
 	// --forecast-label filters the targets; it is not the scope.
 	ui := call[forecastShape](t, s, "forecast", map[string]any{"target": "all", "forecast_label": "ui"})
-	if forecastIDs(ui) != "vbx-4,vbx-5,vbx-6,vbx-7,vbx-8,vbx-9,vbx-13,vbx-17,vbx-18" ||
+	if forecastIDs(ui) != "vbx-13,vbx-8,vbx-9,vbx-17,vbx-4,vbx-18,vbx-5,vbx-7,vbx-6" ||
 		ui.Filters["label"] != "ui" || ui.Scope != nil {
 		t.Errorf("forecast all --forecast-label ui = %s, filters %v", forecastIDs(ui), ui.Filters)
 	}
@@ -81,7 +82,7 @@ func TestForecastAnswersOverTheScope(t *testing.T) {
 	// One bead, over three agents: no summary for a single forecast.
 	one := call[forecastShape](t, s, "forecast", map[string]any{"target": "vbx-6", "agents": 3})
 	if one.Agents != 3 || one.ForecastCount != 1 || one.Summary != nil ||
-		one.Forecasts[0].EstimatedMinutes != 2629 || one.Forecasts[0].ETADate != "2026-09-05T17:56:00Z" {
+		one.Forecasts[0].EstimatedMinutes != 2629 || one.Forecasts[0].ETADate != "2026-09-08T16:02:24Z" {
 		t.Errorf("forecast vbx-6 over three agents = %+v", one)
 	}
 }

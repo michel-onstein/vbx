@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -124,6 +125,28 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	}
 	options.SourcePath = source
 	options.SourceKind = sourceKindForEnvelope(kind)
+
+	// bv v0.27.0 analyses the report's context whenever the report shows a
+	// graph or metrics, so each exported node carries its PageRank. The
+	// candidates are the beads the label or recipe selected.
+	if options.IncludeGraph || len(options.Metrics) > 0 || options.View.ShowMetrics ||
+		reportColumnsNeedStats(options.View.Columns) {
+		if len(issues) > 0 {
+			var candidates map[string]bool
+			if r.Label != "" || active != nil {
+				candidates = make(map[string]bool, len(selected))
+				for _, issue := range selected {
+					candidates[issue.ID] = true
+				}
+			}
+			reportAnalyzer := analysis.NewAnalyzer(issues)
+			reportAnalyzer.SetNow(options.GeneratedAt)
+			reportAnalyzer.SetReadinessScope(options.Readiness, candidates)
+			reportStats := reportAnalyzer.AnalyzeAsync(context.Background())
+			reportStats.WaitForPhase2()
+			options.GraphStats = reportStats
+		}
+	}
 
 	// The whole visible set is the context — bv's issuesForSearch — so a
 	// selected bead's blocker outside the selection still appears in the
@@ -258,4 +281,20 @@ func onlyCandidates(issues []model.Issue, candidates map[string]bool) []model.Is
 		}
 	}
 	return kept
+}
+
+// reportColumnsNeedStats is bv's check for a column that shows a graph metric:
+// those reports are analysed before they are rendered.
+func reportColumnsNeedStats(columns []string) bool {
+	for _, col := range columns {
+		switch strings.ToLower(strings.TrimSpace(col)) {
+		case "pagerank", "page_rank", "pr", "betweenness", "bw", "eigenvector", "eigen",
+			"hubs", "hub", "authorities", "authority", "auth",
+			"critical_path", "critical_path_score", "criticalpath", "critical",
+			"in_degree", "indegree", "out_degree", "outdegree",
+			"slack", "kcore", "core_number", "k_core", "impact", "triage", "triage_score":
+			return true
+		}
+	}
+	return false
 }

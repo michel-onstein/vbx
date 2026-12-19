@@ -1261,6 +1261,15 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	an := v.analyzer
+	if v.scoped() {
+		// bv v0.27.0 plans over the graph the scope selected from
+		// (GraphAnalyzer), offering only the scope's candidates.
+		g, err := s.graphScopeFor(sc)
+		if err != nil {
+			return nil, err
+		}
+		an = g.analyzer(s.readinessIndex())
+	}
 	if an == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}

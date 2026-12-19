@@ -66,8 +66,31 @@ func (s *Session) suggest(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	hash := v.dataHash
-	return s.envelope(
-		analysis.GenerateRobotSuggestOutput(v.issues, config, hash), hash, v.scope, envelopeProvenance)
+	source := v.issues
+	maxSuggestions := config.MaxSuggestions
+	capped := false
+	if v.scoped() {
+		// bv v0.27.0 draws suggestions from the whole workspace and reports
+		// only those whose target is one of the scope's candidates; capping
+		// waits until after that, so out-of-scope context cannot crowd out
+		// in-scope suggestions.
+		g, err := s.graphScopeFor(r.scopeRequest)
+		if err != nil {
+			return nil, err
+		}
+		source, _, _ = s.snapshot()
+		if g.candidates != nil {
+			config.CandidateIDs = g.candidates
+			config.MaxSuggestions = 0
+			capped = true
+		}
+	}
+	out := analysis.GenerateRobotSuggestOutputAt(source, config, hash, robotNow())
+	if capped && maxSuggestions > 0 && len(out.Set.Suggestions) > maxSuggestions {
+		out.Set = analysis.NewSuggestionSetAt(
+			out.Set.Suggestions[:maxSuggestions], out.Set.DataHash, out.Set.GeneratedAt)
+	}
+	return s.envelope(out, hash, v.scope, envelopeProvenance)
 }
 
 // priority ranks beads whose priority looks wrong, with the reasoning.
@@ -525,27 +548,75 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// bv v0.27.0 analyses the graph the scope selected from (GraphIssues,
+	// GraphAnalyzer), and under a recipe reports only the recipe's picks.
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
 	analyzer, stats := v.analyzer, v.stats
+	if v.scoped() {
+		analyzer, stats = s.analyseGraph(g)
+	}
 	if analyzer == nil || stats == nil {
 		return nil, fmt.Errorf("session has no analysis")
 	}
 	stats.WaitForPhase2()
+
+	floats := func(m map[string]float64) map[string]float64 {
+		if !g.recipe || g.candidates == nil {
+			return m
+		}
+		kept := make(map[string]float64, len(g.candidates))
+		for id, value := range m {
+			if g.candidates[id] {
+				kept[id] = value
+			}
+		}
+		return kept
+	}
+	ints := func(m map[string]int) map[string]int {
+		if !g.recipe || g.candidates == nil {
+			return m
+		}
+		kept := make(map[string]int, len(g.candidates))
+		for id, value := range m {
+			if g.candidates[id] {
+				kept[id] = value
+			}
+		}
+		return kept
+	}
+	ids := func(in []string) []string {
+		if !g.recipe || g.candidates == nil {
+			return in
+		}
+		kept := make([]string, 0, len(in))
+		for _, id := range in {
+			if g.candidates[id] {
+				kept = append(kept, id)
+			}
+		}
+		return kept
+	}
 
 	return s.envelope(map[string]any{
 		"insights": stats.GenerateInsights(50),
 		"status":   stats.Status(),
 		"full_stats": map[string]any{
 			// The key names differ from the accessor names, which is bv's
-			// choice and therefore ours.
-			"pagerank":            limitFloatMap(stats.PageRank(), limit),
-			"betweenness":         limitFloatMap(stats.Betweenness(), limit),
-			"eigenvector":         limitFloatMap(stats.Eigenvector(), limit),
-			"hubs":                limitFloatMap(stats.Hubs(), limit),
-			"authorities":         limitFloatMap(stats.Authorities(), limit),
-			"critical_path_score": limitFloatMap(stats.CriticalPathScore(), limit),
-			"core_number":         limitIntMap(stats.CoreNumber(), limit),
-			"slack":               limitFloatMap(stats.Slack(), limit),
-			"articulation_points": limitSlice(stats.ArticulationPoints(), limit),
+			// choice and therefore ours. Betweenness, core number and
+			// articulation points are the active subgraph's (bv v0.27.0): the
+			// open work, without the closed beads that only connect it.
+			"pagerank":            limitFloatMap(floats(stats.PageRank()), limit),
+			"betweenness":         limitFloatMap(floats(stats.ActiveBetweenness()), limit),
+			"eigenvector":         limitFloatMap(floats(stats.Eigenvector()), limit),
+			"hubs":                limitFloatMap(floats(stats.Hubs()), limit),
+			"authorities":         limitFloatMap(floats(stats.Authorities()), limit),
+			"critical_path_score": limitFloatMap(floats(stats.CriticalPathScore()), limit),
+			"core_number":         limitIntMap(ints(stats.ActiveCoreNumber()), limit),
+			"slack":               limitFloatMap(floats(stats.Slack()), limit),
+			"articulation_points": limitSlice(ids(stats.ActiveArticulationPoints()), limit),
 		},
 	}, v.dataHash, v.scope, envelopeFull)
 }

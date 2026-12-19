@@ -159,6 +159,15 @@ func (g graphScope) velocityIssues() []model.Issue {
 	return g.velocity
 }
 
+// velocityOrIssues is bv's RobotContext.VelocityIssues where the scope sets no
+// velocity set of its own: the graph's issues.
+func (g graphScope) velocityOrIssues() []model.Issue {
+	if v := g.velocityIssues(); v != nil {
+		return v
+	}
+	return g.issues
+}
+
 // graphScopeFor is graphScopeOf over the session's own beads.
 func (s *Session) graphScopeFor(sc scopeRequest) (graphScope, error) {
 	issues, _, stats := s.snapshot()

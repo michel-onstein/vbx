@@ -98,9 +98,12 @@ func TestCapacityLabelFiltersWithoutForgettingBlockers(t *testing.T) {
 	if core.ActionableCount != 0 || len(core.Actionable) != 0 {
 		t.Errorf("actionable under core is %v, but b waits on c and a on b", core.Actionable)
 	}
-	// The filter is bv's exact, case-sensitive match.
-	if upper := call[capacityShape](t, s, "capacity", map[string]any{"capacity_label": "CORE"}); upper.OpenIssueCount != 0 {
-		t.Errorf("CORE matched %d beads", upper.OpenIssueCount)
+	// Since bv v0.27.0 the filter ignores case and surrounding space.
+	for _, spelling := range []string{"CORE", " core "} {
+		got := call[capacityShape](t, s, "capacity", map[string]any{"capacity_label": spelling})
+		if got.OpenIssueCount != core.OpenIssueCount {
+			t.Errorf("%q matched %d beads, want %d", spelling, got.OpenIssueCount, core.OpenIssueCount)
+		}
 	}
 	// A blank filter filters nothing and names no label.
 	blank := call[capacityShape](t, s, "capacity", map[string]any{"capacity_label": "  "})
@@ -155,40 +158,17 @@ func TestCapacityUnknownLabelOmitsTheLists(t *testing.T) {
 		if err := json.Unmarshal(out, &payload); err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{"critical_path", "actionable", "bottlenecks"} {
-			if _, ok := payload[key]; ok {
-				t.Errorf("%v: %s present on an empty selection", req, key)
+		// bv v0.27.0 always carries the two lists; only bottlenecks is omitted.
+		if _, ok := payload["bottlenecks"]; ok {
+			t.Errorf("%v: bottlenecks present on an empty selection", req)
+		}
+		for _, key := range []string{"critical_path", "actionable"} {
+			if list, ok := payload[key].([]any); !ok || len(list) != 0 {
+				t.Errorf("%v: %s was %v on an empty selection, want []", req, key, payload[key])
 			}
 		}
 		if payload["open_issue_count"] != float64(0) || payload["actionable_count"] != float64(0) {
 			t.Errorf("%v: counts were %v and %v", req, payload["open_issue_count"], payload["actionable_count"])
 		}
-	}
-}
-
-func TestLongestCapacityChainTerminatesOnACycle(t *testing.T) {
-	// The graph is not guaranteed acyclic — detecting cycles is one of bv's
-	// features — so the walk must not recurse forever.
-	blocks := map[string][]string{"a": {"b"}, "b": {"c"}, "c": {"a"}}
-	chain := longestCapacityChain([]string{"a"}, blocks)
-	if want := []string{"a", "b", "c"}; !reflect.DeepEqual(chain, want) {
-		t.Errorf("cycle produced chain %v, want %v", chain, want)
-	}
-}
-
-func TestLongestCapacityChainCountsSteps(t *testing.T) {
-	// bv measures the chain in steps: a->b->c beats a->d however long d is.
-	blocks := map[string][]string{"a": {"d", "b"}, "b": {"c"}}
-	chain := longestCapacityChain([]string{"a"}, blocks)
-	if want := []string{"a", "b", "c"}; !reflect.DeepEqual(chain, want) {
-		t.Errorf("chose %v, want %v", chain, want)
-	}
-	// The first longest path in seed order wins a tie.
-	tie := longestCapacityChain([]string{"x", "y"}, map[string][]string{"x": {"x1"}, "y": {"y1"}})
-	if want := []string{"x", "x1"}; !reflect.DeepEqual(tie, want) {
-		t.Errorf("tie chose %v, want %v", tie, want)
-	}
-	if longestCapacityChain(nil, blocks) != nil {
-		t.Error("no seeds should give no chain")
 	}
 }

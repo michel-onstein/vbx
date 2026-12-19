@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — Active-subgraph metrics match bv v0.27.0 (vbx-987b.1.3)
+
+Capacity reports Graham's bounds (`critical_path_minutes`, `velocity_minutes_per_day`, `graham_min_days`,
+`graham_max_days`) with the estimate clamped to them, leaves templates and pinned beads out, and matches
+`--capacity-label` ignoring case and space. Forecast `all` skips the same beads and is ordered by ETA, then id. Both,
+and the plan, insights and suggestions, run over the graph a scope selected from (`graphScope`) with its candidates
+reporting. Insights' betweenness, core numbers and articulation points are the active subgraph's, a report that shows
+a graph or metrics is analysed first so each node carries its PageRank, and suggestions are drawn from the whole
+workspace and capped after the candidates are applied. Capacity, forecast, insights, plan, suggest and graph are at 0
+parity diffs outside the label and recipe-label commands that belong to vbx-987b.1.6.
+
 ## 2026-12-19 — Triage, next, priority and feedback match bv v0.27.0 (vbx-987b.1.2)
 
 Triage and next rank only what can be worked now (bv's `ActionableOnly`; `include_inactive` adds the planning

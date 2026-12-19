@@ -41,20 +41,24 @@ type capacityBottleneck struct {
 // tags are bv's: an empty selection carries no critical path, actionable list
 // or bottlenecks, and an unfiltered run no label.
 type capacityPayload struct {
-	Agents            int                  `json:"agents"`
-	Label             string               `json:"label,omitempty"`
-	OpenIssueCount    int                  `json:"open_issue_count"`
-	TotalMinutes      int                  `json:"total_minutes"`
-	TotalDays         float64              `json:"total_days"`
-	SerialMinutes     int                  `json:"serial_minutes"`
-	ParallelMinutes   int                  `json:"parallel_minutes"`
-	ParallelizablePct float64              `json:"parallelizable_pct"`
-	EstimatedDays     float64              `json:"estimated_days"`
-	CriticalPathLen   int                  `json:"critical_path_length"`
-	CriticalPath      []string             `json:"critical_path,omitempty"`
-	ActionableCount   int                  `json:"actionable_count"`
-	Actionable        []string             `json:"actionable,omitempty"`
-	Bottlenecks       []capacityBottleneck `json:"bottlenecks,omitempty"`
+	Agents                int                  `json:"agents"`
+	Label                 string               `json:"label,omitempty"`
+	OpenIssueCount        int                  `json:"open_issue_count"`
+	TotalMinutes          int                  `json:"total_minutes"`
+	TotalDays             float64              `json:"total_days"`
+	SerialMinutes         int                  `json:"serial_minutes"`
+	ParallelMinutes       int                  `json:"parallel_minutes"`
+	ParallelizablePct     float64              `json:"parallelizable_pct"`
+	EstimatedDays         float64              `json:"estimated_days"`
+	CriticalPathMinutes   int                  `json:"critical_path_minutes"`
+	VelocityMinutesPerDay float64              `json:"velocity_minutes_per_day"`
+	GrahamMinDays         float64              `json:"graham_min_days"`
+	GrahamMaxDays         float64              `json:"graham_max_days"`
+	CriticalPathLen       int                  `json:"critical_path_length"`
+	CriticalPath          []string             `json:"critical_path"`
+	ActionableCount       int                  `json:"actionable_count"`
+	Actionable            []string             `json:"actionable"`
+	Bottlenecks           []capacityBottleneck `json:"bottlenecks,omitempty"`
 }
 
 func (s *Session) capacity(req []byte) ([]byte, error) {
@@ -66,34 +70,40 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 	if r.Agents > 0 {
 		agents = r.Agents
 	}
-	filter := ""
-	if strings.TrimSpace(r.CapacityLabel) != "" {
-		filter = r.CapacityLabel
-	}
+	filter := strings.TrimSpace(r.CapacityLabel)
 
 	v, err := s.view(r.scopeRequest)
 	if err != nil {
 		return nil, err
 	}
+	// bv v0.27.0 analyses the graph the scope selected from, with the scope's
+	// candidates reporting (GraphIssues, GraphAnalyzer), not the selection alone.
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
+	analyzer, stats := v.analyzer, v.stats
+	if v.scoped() {
+		analyzer, stats = s.analyseGraph(g)
+	}
 	// bv runs the full analysis here whatever else is configured, because the
 	// estimate's depth factor reads the critical-path score, a Phase-2
 	// metric. A session that skips Phase 2 has none, so it analyses afresh
 	// rather than estimating every bead as if it had no depth.
-	stats := v.stats
 	if s.config.SkipPhase2 {
-		full := analysis.NewAnalyzer(v.issues).Analyze()
+		full := analysis.NewAnalyzer(g.issues).Analyze()
 		stats = &full
 	} else if stats != nil {
 		stats.WaitForPhase2()
 	}
 
-	release := s.pinClock(v.analyzer)
+	release := s.pinClock(analyzer)
 	defer release()
-	now := v.analyzer.Now()
+	now := analyzer.Now()
 
-	targets := make([]model.Issue, 0, len(v.issues))
-	for _, issue := range v.issues {
-		if !v.analyzer.IsCandidate(issue.ID) {
+	targets := make([]model.Issue, 0, len(g.issues))
+	for _, issue := range g.issues {
+		if !analyzer.IsCandidate(issue.ID) {
 			continue
 		}
 		if filter != "" && !hasLabel(issue, filter) {
@@ -103,34 +113,28 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].ID < targets[j].ID })
 
+	// bv v0.27.0 leaves out the beads that are not work to do: templates and
+	// pinned ones, unless --robot-include-inactive asks for them.
 	open := make([]model.Issue, 0, len(targets))
 	inScope := make(map[string]bool, len(targets))
 	for _, issue := range targets {
-		if !issue.Status.IsClosed() && !issue.Status.IsTombstone() {
-			inScope[issue.ID] = true
-			open = append(open, issue)
+		if issue.Status.IsClosed() || issue.Status.IsTombstone() {
+			continue
 		}
+		if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned {
+			continue
+		}
+		inScope[issue.ID] = true
+		open = append(open, issue)
 	}
 
-	estimate := func(id string) int {
-		eta, err := analysis.EstimateETAForIssue(targets, stats, id, 1, now)
-		if err != nil {
-			return 0
-		}
-		return eta.EstimatedMinutes
-	}
-	totalMinutes := 0
-	for _, issue := range open {
-		totalMinutes += estimate(issue.ID)
-	}
-
-	// Readiness keeps the full-source gates; the chain uses only distinct
-	// blocking edges between open beads in the selection.
+	// Readiness keeps the full-source gates; the bottlenecks use only
+	// distinct blocking edges between open beads in the selection.
 	blocks := map[string][]string{}
 	for _, issue := range open {
 		seen := map[string]bool{}
 		for _, dep := range issue.Dependencies {
-			if dep == nil || !dep.Type.IsBlocking() || seen[dep.DependsOnID] {
+			if dep == nil || !dep.Type.IsBlocking() || dep.DependsOnID == issue.ID || seen[dep.DependsOnID] {
 				continue
 			}
 			if inScope[dep.DependsOnID] {
@@ -140,7 +144,7 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		}
 	}
 
-	readiness := v.analyzer.Readiness()
+	readiness := analyzer.Readiness()
 	actionable := []string{}
 	for _, issue := range open {
 		if readiness.Ready(issue.ID, now) {
@@ -148,17 +152,29 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		}
 	}
 
-	chain := longestCapacityChain(actionable, blocks)
-	serialMinutes := 0
-	for _, id := range chain {
-		serialMinutes += estimate(id)
+	// Graham's bounds are bv v0.27.0's: the longest weighted chain, not the
+	// longest in steps, and the estimate is clamped to the bounds.
+	graham := analysis.ComputeGrahamBounds(open, g.velocityOrIssues(), stats, agents, now)
+	totalMinutes := graham.TotalMinutes
+	serialMinutes := graham.CriticalPathMinutes
+	chain := graham.CriticalPathIDs
+	if chain == nil {
+		chain = []string{}
 	}
 	parallelMinutes := totalMinutes - serialMinutes
 	parallelPct := 0.0
 	if totalMinutes > 0 {
 		parallelPct = float64(parallelMinutes) / float64(totalMinutes) * 100
 	}
-	effectiveMinutes := serialMinutes + parallelMinutes/agents
+	velocity := graham.VelocityMinutesPerDay
+	if velocity <= 0 {
+		velocity = 60.0 * 8.0
+	}
+	estimatedDays := (float64(serialMinutes) + float64(parallelMinutes)/float64(agents)) / velocity
+	if len(open) > 0 {
+		estimatedDays = max(estimatedDays, graham.GrahamMinDays)
+		estimatedDays = min(estimatedDays, graham.GrahamMaxDays)
+	}
 
 	bottlenecks := []capacityBottleneck{}
 	for _, issue := range open {
@@ -184,109 +200,35 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 	// what tells the scopes apart.
 	hash := v.dataHash
 	payload := capacityPayload{
-		Agents:            agents,
-		Label:             filter,
-		OpenIssueCount:    len(open),
-		TotalMinutes:      totalMinutes,
-		TotalDays:         float64(totalMinutes) / (60.0 * 8.0),
-		SerialMinutes:     serialMinutes,
-		ParallelMinutes:   parallelMinutes,
-		ParallelizablePct: parallelPct,
-		EstimatedDays:     float64(effectiveMinutes) / (60.0 * 8.0),
-		CriticalPathLen:   len(chain),
-		CriticalPath:      chain,
-		ActionableCount:   len(actionable),
-		Actionable:        actionable,
-		Bottlenecks:       bottlenecks,
+		Agents:                agents,
+		Label:                 filter,
+		OpenIssueCount:        len(open),
+		TotalMinutes:          totalMinutes,
+		TotalDays:             float64(totalMinutes) / (60.0 * 8.0),
+		SerialMinutes:         serialMinutes,
+		ParallelMinutes:       parallelMinutes,
+		ParallelizablePct:     parallelPct,
+		EstimatedDays:         estimatedDays,
+		CriticalPathMinutes:   graham.CriticalPathMinutes,
+		VelocityMinutesPerDay: graham.VelocityMinutesPerDay,
+		GrahamMinDays:         graham.GrahamMinDays,
+		GrahamMaxDays:         graham.GrahamMaxDays,
+		CriticalPathLen:       len(chain),
+		CriticalPath:          chain,
+		ActionableCount:       len(actionable),
+		Actionable:            actionable,
+		Bottlenecks:           bottlenecks,
 	}
 	return s.envelope(payload, hash, v.scope, envelopeFull)
 }
 
-// hasLabel is --capacity-label's match: exact and case-sensitive.
+// hasLabel is --capacity-label's match since bv v0.27.0: case-insensitive
+// and blind to surrounding space.
 func hasLabel(issue model.Issue, label string) bool {
 	for _, l := range issue.Labels {
-		if l == label {
+		if strings.EqualFold(strings.TrimSpace(l), label) {
 			return true
 		}
 	}
 	return false
-}
-
-// longestCapacityChain is bv v0.26.0's longestCapacityChain
-// (cmd/bv/robot_registry.go), unexported there. It measures the chain in
-// steps, not minutes, and keeps the first longest path in seed and
-// neighbour order. An acyclic reachable graph shares suffix lengths; a
-// reachable cycle falls back to an exhaustive simple-path walk.
-func longestCapacityChain(starts []string, blocks map[string][]string) []string {
-	if len(starts) == 0 {
-		return nil
-	}
-	state := make(map[string]uint8)
-	var postorder []string
-	hasCycle := false
-	var visit func(string)
-	visit = func(id string) {
-		if state[id] == 1 {
-			hasCycle = true
-			return
-		}
-		if state[id] == 2 {
-			return
-		}
-		state[id] = 1
-		for _, nextID := range blocks[id] {
-			visit(nextID)
-		}
-		state[id] = 2
-		postorder = append(postorder, id)
-	}
-	for _, id := range starts {
-		visit(id)
-	}
-	if !hasCycle {
-		length := make(map[string]int, len(postorder))
-		next := make(map[string]string, len(postorder))
-		for _, id := range postorder {
-			length[id] = 1
-			for _, nextID := range blocks[id] {
-				if candidate := 1 + length[nextID]; candidate > length[id] {
-					length[id] = candidate
-					next[id] = nextID
-				}
-			}
-		}
-		start := starts[0]
-		for _, id := range starts[1:] {
-			if length[id] > length[start] {
-				start = id
-			}
-		}
-		path := make([]string, 0, length[start])
-		for id, remaining := start, length[start]; remaining > 0; id, remaining = next[id], remaining-1 {
-			path = append(path, id)
-		}
-		return path
-	}
-
-	var longest []string
-	visited := make(map[string]bool)
-	var dfs func(string, []string)
-	dfs = func(id string, path []string) {
-		if visited[id] {
-			return
-		}
-		visited[id] = true
-		path = append(path, id)
-		if len(path) > len(longest) {
-			longest = append([]string(nil), path...)
-		}
-		for _, nextID := range blocks[id] {
-			dfs(nextID, path)
-		}
-		visited[id] = false
-	}
-	for _, id := range starts {
-		dfs(id, nil)
-	}
-	return longest
 }
