@@ -1379,6 +1379,12 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
+<td><code>--robot-commit</code>, the recipe + <code>--graph-root</code> fallback, readiness on burndown <code>at_risk</code> and <code>--sprint-show</code> (bv 0.30)</td>
+<td><strong>Not built:</strong> <code>vbx-cli</code> does not parse <code>--robot-commit</code> (vbx-x857); a root matched by a <code>--recipe</code>'s filters is not ported (vbx-ibc9); burndown <code>at_risk</code> and sprint-show beads carry no readiness annotation, and no fixture can see it (vbx-qnrz). Readiness, <code>--robot-not-ready-labels</code>, <code>--graph-root</code>, tracker actions and capacity on every other robot surface are built</td>
+<td><code>vbx-cli</code></td>
+<td>6</td>
+</tr>
+<tr>
 <td><code>--feedback-accept ID</code>, <code>--feedback-ignore ID</code>, <code>--feedback-reset</code>, <code>--feedback-show</code> (not robot commands: bv prints prose and writes <code>.beads/feedback.json</code>)</td>
 <td>✓ (vbx-rt3; two at once is a usage error where bv picks one; answered before workspace discovery and <code>--workspace</code>, over the folder's own <code>.beads</code>, as bv does — vbx-v1t, ADR-026)</td>
 <td>Triage panel: Accept / Not now per recommendation, feedback count line, Reset (vbx-442)</td>
