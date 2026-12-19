@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Search keys are built once per load (vbx-2ago)
+
+`fuzzyScore` no longer lowercases a bead's fields per evaluation. `SearchKeys` (VBXCore) holds each bead's lowercased
+id, title, labels, assignee and description; `ProjectStore` builds it in the `issues` `didSet` and keeps it in
+`WorkspaceScope`, so a reload rebuilds it and a workspace switch drops it. `apply`, `rank` and `count` take it; a bead
+with no key is keyed on the spot, so a missing cache is slow, never wrong. Tests: key and on-the-fly results agree,
+and a reload with a changed title is searchable by the new title.
+
 ## 2026-12-18 — The engine names the git directory for a single repository too (vbx-hydv)
 
 Finishes vbx-avq. `git_watch_paths` now starts with the git directory of the repository the data source is in (the

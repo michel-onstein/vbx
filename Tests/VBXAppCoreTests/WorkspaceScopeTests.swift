@@ -127,3 +127,36 @@ func lateTriageAnswerIsRefused() async throws {
     #expect(store.triage.recommendations.isEmpty, "the previous workspace's ranking crossed the switch")
     await store.close()
 }
+
+@Test("A reload with a changed title is searchable by the new title")
+@MainActor
+func reloadRebuildsSearchKeys() async throws {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("vbx-searchkeys-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(
+        at: dir.appendingPathComponent(".beads"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent(".beads/issues.jsonl")
+    func record(_ title: String) -> Data {
+        Data("""
+            {"id": "sk-1", "title": "\(title)", "description": "", "status": "open", "issue_type": "task", "priority": 2, "created_at": "2026-05-02T09:00:00Z", "updated_at": "2026-06-01T12:00:00Z"}
+
+            """.utf8)
+    }
+    try record("Zebra crossing").write(to: file)
+
+    let store = ProjectStore()
+    store.skipPhase2 = true
+    await store.open(path: dir.path)
+    store.query.filter = .all
+    store.query.searchText = "zebra"
+    #expect(store.visibleIssues.map(\.id) == ["sk-1"])
+
+    try record("Walrus harbour").write(to: file)
+    await store.reload(force: true)
+    store.query.searchText = "walrus"
+    #expect(store.visibleIssues.map(\.id) == ["sk-1"], "the key cache still held the old title")
+    store.query.searchText = "zebra"
+    #expect(store.visibleIssues.isEmpty)
+    await store.close()
+}

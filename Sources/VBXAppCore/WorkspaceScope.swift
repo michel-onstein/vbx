@@ -41,6 +41,8 @@ struct WorkspaceScope {
     var selectedSprintID: String = ""
 
     var searchResults: SearchResults = .empty
+    /// Lowercase search keys of the loaded issue set, rebuilt with it.
+    var searchKeys: SearchKeys = .empty
 
     var siteBundle: SiteBundle = .empty
     var sitePreview: SitePreview = .empty

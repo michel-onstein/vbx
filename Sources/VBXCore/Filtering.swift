@@ -291,10 +291,11 @@ public struct IssueQuery: Sendable {
         to issues: [Issue],
         actionable: Set<String> = [],
         metrics: GraphMetrics? = nil,
-        commits: [String: Int]? = nil
+        commits: [String: Int]? = nil,
+        searchKeys: SearchKeys = .empty
     ) -> [Issue] {
         var result = issues.filter { matches($0, actionable: actionable) }
-        result = Self.rank(result, query: searchText)
+        result = Self.rank(result, query: searchText, keys: searchKeys)
         return sorted(result, metrics: metrics, commits: commits)
     }
 
@@ -304,11 +305,16 @@ public struct IssueQuery: Sendable {
     /// a full sort for each. Order cannot change a count, so only the filter
     /// and, when there is search text, the search match are evaluated. This
     /// is a count of displayed rows, not a metric.
-    public func count(in issues: [Issue], actionable: Set<String> = []) -> Int {
+    public func count(
+        in issues: [Issue], actionable: Set<String> = [], searchKeys: SearchKeys = .empty
+    ) -> Int {
         let matched = issues.filter { matches($0, actionable: actionable) }
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return matched.count }
-        return matched.reduce(0) { Self.fuzzyScore(issue: $1, query: q) == nil ? $0 : $0 + 1 }
+        let lowered = q.lowercased()
+        return matched.reduce(0) {
+            Self.fuzzyScore(key: searchKeys.key(for: $1), loweredQuery: lowered) == nil ? $0 : $0 + 1
+        }
     }
 
     private func matches(_ issue: Issue, actionable: Set<String>) -> Bool {
@@ -400,14 +406,16 @@ public struct IssueQuery: Sendable {
     }
 
     /// Filters to matches and orders them by descending fuzzy score.
-    public static func rank(_ issues: [Issue], query: String) -> [Issue] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    public static func rank(
+        _ issues: [Issue], query: String, keys: SearchKeys = .empty
+    ) -> [Issue] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return issues }
 
         return
             issues
             .compactMap { issue -> (Issue, Int)? in
-                guard let score = fuzzyScore(issue: issue, query: q) else { return nil }
+                guard let score = fuzzyScore(key: keys.key(for: issue), loweredQuery: q) else { return nil }
                 return (issue, score)
             }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.id < $1.0.id }
@@ -421,12 +429,16 @@ public struct IssueQuery: Sendable {
     /// paragraph contains almost any short query's letters in order, so a
     /// subsequence there matched every bead.
     static func fuzzyScore(issue: Issue, query: String) -> Int? {
-        let q = query.lowercased()
+        fuzzyScore(key: SearchKey(issue), loweredQuery: query.lowercased())
+    }
+
+    /// The scoring itself, over a bead's prebuilt lowercase ``SearchKey`` and an
+    /// already-lowercased query: no `lowercased()` of a bead field happens here.
+    static func fuzzyScore(key: SearchKey, loweredQuery q: String) -> Int? {
         var best: Int?
 
-        func consider(_ haystack: String, weight: Int, subsequence: Bool = true) {
-            guard !haystack.isEmpty else { return }
-            let h = haystack.lowercased()
+        func consider(_ h: String, weight: Int, subsequence: Bool = true) {
+            guard !h.isEmpty else { return }
             var score: Int?
             if h == q {
                 score = 1000
@@ -443,11 +455,11 @@ public struct IssueQuery: Sendable {
             }
         }
 
-        consider(issue.id, weight: 60)
-        consider(issue.title, weight: 50)
-        for label in issue.labels { consider(label, weight: 25) }
-        consider(issue.assignee ?? "", weight: 10)
-        consider(issue.description, weight: 0, subsequence: false)
+        consider(key.id, weight: 60)
+        consider(key.title, weight: 50)
+        for label in key.labels { consider(label, weight: 25) }
+        consider(key.assignee, weight: 10)
+        consider(key.description, weight: 0, subsequence: false)
         return best
     }
 
@@ -482,4 +494,49 @@ extension Array where Element == Issue {
     public func grouped(by status: IssueStatus) -> [Issue] {
         filter { $0.status == status }
     }
+}
+
+/// The lowercase form of every field ``IssueQuery/fuzzyScore(issue:query:)``
+/// matches against, built once so a search pass lowercases nothing per bead.
+///
+/// A string transform for display filtering, not a metric.
+public struct SearchKey: Sendable {
+    let id: String
+    let title: String
+    let labels: [String]
+    let assignee: String
+    let description: String
+
+    init(_ issue: Issue) {
+        id = issue.id.lowercased()
+        title = issue.title.lowercased()
+        labels = issue.labels.map { $0.lowercased() }
+        assignee = (issue.assignee ?? "").lowercased()
+        description = issue.description.lowercased()
+    }
+}
+
+/// Search keys for a loaded issue set, by bead id.
+///
+/// ``ProjectStore`` holds one in its per-workspace scope and rebuilds it with
+/// the issue set, so a reload with a changed title is searched by the new
+/// title and a workspace switch drops it. A bead with no key (an empty cache,
+/// or an id the cache was not built from) is keyed on the spot, so a missing
+/// cache costs time and never a wrong answer. A duplicate id keeps the first
+/// record, as the store's other id indexes do.
+public struct SearchKeys: Sendable {
+    public static let empty = SearchKeys(keys: [:])
+
+    private let keys: [String: SearchKey]
+
+    private init(keys: [String: SearchKey]) { self.keys = keys }
+
+    public init(_ issues: [Issue]) {
+        keys = Dictionary(
+            issues.map { ($0.id, SearchKey($0)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    public var count: Int { keys.count }
+
+    func key(for issue: Issue) -> SearchKey { keys[issue.id] ?? SearchKey(issue) }
 }

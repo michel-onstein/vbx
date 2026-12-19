@@ -149,6 +149,7 @@ public final class ProjectStore: ObservableObject {
                 }
             }
             dependentsIndex = dependents
+            scope.searchKeys = SearchKeys(issues)
             invalidateDerived()
         }
     }
@@ -659,12 +660,13 @@ public final class ProjectStore: ObservableObject {
         }
         guard let recipeIDs else {
             return query.apply(
-                to: issues, actionable: actionable, metrics: metrics, commits: commitCounts)
+                to: issues, actionable: actionable, metrics: metrics, commits: commitCounts,
+                searchKeys: scope.searchKeys)
         }
         let byID = issuesByID
         let selected = recipeIDs.compactMap { byID[$0] }
         guard !query.searchText.isEmpty else { return selected }
-        return IssueQuery.rank(selected, query: query.searchText)
+        return IssueQuery.rank(selected, query: query.searchText, keys: scope.searchKeys)
     }
 
     /// Narrows to the selected repositories, if any are selected.
