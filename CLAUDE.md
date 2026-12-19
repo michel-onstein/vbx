@@ -410,6 +410,7 @@ the `markdown` version in `scripts/lib/markdown.version` (through `uv`; set
 | `docs-index` | `python3 scripts/check_docs_index.py` | the index above agrees with `docs/` and `DECISIONS.md` |
 | `test-docs-index` | `python3 scripts/test_check_docs_index.py` | the index check itself |
 | `hooks` | `python3 scripts/test-hooks.py` | the pre-commit hook refuses main in the shared tree |
+| `script-help` | `python3 scripts/test-script-help.py` | every `scripts/*.sh` answers `--help` with its own header |
 | `beads` | `python3 scripts/beads-check.py` | every bead is stamped with this repo |
 | `vendor-correlation` | `python3 scripts/vendor-correlation.py --check` | `Engine/bridge/correlation` is bv's |
 | `go-test` | `cd Engine/bridge && go test ./...` | the Go suite |

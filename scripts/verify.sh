@@ -67,6 +67,7 @@ STEPS=(
   "docs-index|static||python3 scripts/check_docs_index.py"
   "test-docs-index|static||python3 scripts/test_check_docs_index.py"
   "hooks|static||python3 scripts/test-hooks.py"
+  "script-help|static||python3 scripts/test-script-help.py"
   "beads|static||python3 scripts/beads-check.py"
   "vendor-correlation|static||python3 scripts/vendor-correlation.py --check"
   "go-test|static|slow|cd Engine/bridge && go test ./..."

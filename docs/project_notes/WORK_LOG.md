@@ -16,6 +16,19 @@ replaces the seven private value-over-caption helpers. Tests: `SharedViewsTests`
 
 ---
 
+## 2026-12-18 — The table's sort descriptors follow the store (vbx-cnv)
+
+`BeadTable.Coordinator.applySortIndicator` now sets `NSTableView.sortDescriptors` from the store's sort
+(and after a refused header sort), so the next header click starts or toggles from the right state.
+
+## 2026-12-18 — every script answers --help from its own header (vbx-vzrc)
+
+`release.sh`, `signing-setup.sh`, `version-bump.sh` and `package-app.sh` printed their header by fixed
+line ranges, two already off by a line (they ended with `set -euo pipefail`). All now use the
+self-ending `sed -n '3,/^[^#]/p'` form, and `build-app.sh`, `build-engine.sh`, `build-icon.sh` and
+`version.sh` gained `-h|--help` instead of exiting 2. `scripts/test-script-help.py` (verify step
+`script-help`) runs every `scripts/*.sh --help`/`-h`, asserting exit 0 and no `set -` line.
+
 ## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
 
 `Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for

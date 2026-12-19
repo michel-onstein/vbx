@@ -13,15 +13,18 @@ import VBXCore
 @Suite("BeadTable update churn")
 struct UpdateChurnTests {
 
-    private final class Box { var layout = BeadTableLayout(); var writes = 0 }
+    private final class Box {
+        var layout = BeadTableLayout(); var writes = 0
+        var sort = SortMode.default; var refuse = false
+    }
 
     private func makeTable(_ box: Box) -> BeadTable {
         BeadTable(
             rows: [], specs: IssueListView.specs,
-            selection: .constant([]), sort: .constant(.default),
+            selection: .constant([]), sort: Binding(get: { box.sort }, set: { box.sort = $0 }),
             layout: Binding(
                 get: { box.layout }, set: { box.layout = $0; box.writes += 1 }),
-            canSort: { _ in true },
+            canSort: { _ in !box.refuse },
             content: { _, _ in AnyView(EmptyView()) },
             editableText: { _, row in row.issue.title },
             commitText: { _, _, _ in false },
@@ -38,6 +41,36 @@ struct UpdateChurnTests {
         coordinator.table = view
         coordinator.rebuildColumns()
         return (coordinator, view)
+    }
+
+    @Test("The table's descriptors follow a sort set from outside the header")
+    func descriptorsFollowStoreSort() {
+        let box = Box()
+        box.sort = .ordering(by: .title, ascending: true)
+        let (coordinator, view) = host(box)
+        coordinator.applySortIndicator()
+        #expect(view.sortDescriptors.first?.key == SortColumn.title.rawValue)
+
+        // The `s` key or the Sort menu moves the store to Priority.
+        box.sort = .ordering(by: .priority, ascending: true)
+        coordinator.parent = makeTable(box)
+        coordinator.applySortIndicator()
+        #expect(view.sortDescriptors.map(\.key) == [SortColumn.priority.rawValue])
+        #expect(box.sort == .ordering(by: .priority, ascending: true))
+    }
+
+    @Test("A refused header sort leaves the store's descriptors in place")
+    func refusedSortRestoresDescriptors() {
+        let box = Box()
+        box.sort = .ordering(by: .title, ascending: true)
+        box.refuse = true
+        let (coordinator, view) = host(box)
+        coordinator.applySortIndicator()
+
+        view.sortDescriptors = [NSSortDescriptor(key: SortColumn.pageRank.rawValue, ascending: true)]
+        coordinator.tableView(view, sortDescriptorsDidChange: [])
+        #expect(view.sortDescriptors.map(\.key) == [SortColumn.title.rawValue])
+        #expect(box.sort == .ordering(by: .title, ascending: true))
     }
 
     @Test("The header menu is rebuilt only when the layout changes")
