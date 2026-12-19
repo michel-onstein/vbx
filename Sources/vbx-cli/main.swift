@@ -445,11 +445,19 @@ let robotCommands: [RobotCommand] = [
     RobotCommand(
         "robot-sprint-show", method: "sprint_show", summary: "One sprint",
         scope: .scoped,
-        request: { options in ["id": options.id ?? "current"] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["id"] = options.id ?? "current"
+            return request
+        }),
     RobotCommand(
         "robot-burndown", method: "burndown", summary: "Sprint burndown",
         scope: .scoped,
-        request: { options in ["id": options.id ?? "current"] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["id"] = options.id ?? "current"
+            return request
+        }),
     RobotCommand(
         "robot-capacity", method: "capacity", summary: "Capacity simulation",
         scope: .scoped,
