@@ -27,6 +27,8 @@ type capacityRequest struct {
 	Agents int `json:"agents"`
 	scopeRequest
 	CapacityLabel string `json:"capacity_label"`
+	// NotReadyLabels is bv's opt-in not-ready label-class (--robot-not-ready-labels).
+	NotReadyLabels string `json:"not_ready_labels"`
 }
 
 // capacityBottleneck is bv's bottleneck row, field for field.
@@ -35,6 +37,10 @@ type capacityBottleneck struct {
 	Title       string   `json:"title"`
 	BlocksCount int      `json:"blocks_count"`
 	Blocks      []string `json:"blocks,omitempty"`
+	// Claimable, NotReady and Actions are bv v0.30.0's readiness fields.
+	Claimable bool                `json:"claimable"`
+	NotReady  bool                `json:"not_ready,omitempty"`
+	Actions   *model.IssueActions `json:"actions,omitempty"`
 }
 
 // capacityPayload is bv's output struct without its envelope. The omitempty
@@ -57,6 +63,7 @@ type capacityPayload struct {
 	CriticalPathLen       int                  `json:"critical_path_length"`
 	CriticalPath          []string             `json:"critical_path"`
 	ActionableCount       int                  `json:"actionable_count"`
+	ClaimableCount        int                  `json:"claimable_count"`
 	Actionable            []string             `json:"actionable"`
 	Bottlenecks           []capacityBottleneck `json:"bottlenecks,omitempty"`
 }
@@ -121,7 +128,7 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		if issue.Status.IsClosed() || issue.Status.IsTombstone() {
 			continue
 		}
-		if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned {
+		if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral {
 			continue
 		}
 		inScope[issue.ID] = true
@@ -145,10 +152,19 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 	}
 
 	readiness := analyzer.Readiness()
+	if labels := notReadyLabels(r.NotReadyLabels); len(labels) > 0 && readiness != nil {
+		readiness = readiness.WithNotReadyLabels(labels)
+	}
+	historical := v.asOf != nil
+	claimsProven := s.claimsProven()
 	actionable := []string{}
+	claimable := 0
 	for _, issue := range open {
 		if readiness.Ready(issue.ID, now) {
 			actionable = append(actionable, issue.ID)
+		}
+		if !historical && claimsProven && readiness.Claimable(issue.ID, now) {
+			claimable++
 		}
 	}
 
@@ -179,9 +195,11 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 	bottlenecks := []capacityBottleneck{}
 	for _, issue := range open {
 		if len(blocks[issue.ID]) > 1 {
+			isClaimable, isNotReady, actions := annotateReadiness(issue, readiness, now, historical, claimsProven)
 			bottlenecks = append(bottlenecks, capacityBottleneck{
 				ID: issue.ID, Title: issue.Title,
 				BlocksCount: len(blocks[issue.ID]), Blocks: blocks[issue.ID],
+				Claimable: isClaimable, NotReady: isNotReady, Actions: actions,
 			})
 		}
 	}
@@ -216,6 +234,7 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		CriticalPathLen:       len(chain),
 		CriticalPath:          chain,
 		ActionableCount:       len(actionable),
+		ClaimableCount:        claimable,
 		Actionable:            actionable,
 		Bottlenecks:           bottlenecks,
 	}
