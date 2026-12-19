@@ -36,7 +36,7 @@ struct InspectorView: View {
                     }
                     .padding(14)
                 }
-                .task(id: issue.id) {
+                .task(id: BeadReportKey(id: issue.id, reload: store.reloadStamp)) {
                     // Forget the previous bead's answer first, or it shows
                     // against this one until the engine replies.
                     unblocks = nil

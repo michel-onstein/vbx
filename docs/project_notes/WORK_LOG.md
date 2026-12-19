@@ -16,6 +16,12 @@ next, insights, capacity) take the hash from the view they already hold instead 
 under a second lock. Parity against bv v0.26.0 matches and byte stability holds. Tests: envelope splice and
 mode tests in provenance_test.go; `enginePayloadIsGoSpelling` no longer asserts a whole-object key sort.
 
+## 2026-12-18 — Per-bead reports refetch when the workspace reloads (vbx-5ug)
+
+The Inspector's unblocks and the history timeline's causality are keyed on `BeadReportKey`, the
+bead id plus `ProjectStore.reloadStamp`, which every load and reload bumps. `UnblocksCacheTests`
+asserts a reload moves the key.
+
 ## 2026-12-18 — Long engine calls no longer block the others (vbx-7it5)
 
 `BeadsEngine` stopped serialising a session's calls. Every `vbx_call` (and `vbx_open`) runs on

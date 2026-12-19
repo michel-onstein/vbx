@@ -289,7 +289,7 @@ struct HistoryView: View {
                 )
             }
         }
-        .task(id: store.focusedID) {
+        .task(id: BeadReportKey(id: store.focusedID, reload: store.reloadStamp)) {
             guard let id = store.focusedID else { return }
             // Forget the previous bead's chain first, or it shows against
             // this one until the engine replies.
