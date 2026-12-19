@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -37,16 +38,27 @@ type forecastRequest struct {
 	ForecastSprint string `json:"forecast_sprint"`
 	// MaxResults is --robot-max-results: the most forecasts `all` returns.
 	MaxResults int `json:"max_results"`
+	// NotReadyLabels is bv's opt-in not-ready label-class (--robot-not-ready-labels).
+	NotReadyLabels string `json:"not_ready_labels"`
 	scopeRequest
 }
 
 // forecastSummary is bv's ForecastSummary, present for more than one forecast.
 type forecastSummary struct {
-	TotalMinutes  int       `json:"total_minutes"`
-	TotalDays     float64   `json:"total_days"`
-	AvgConfidence float64   `json:"avg_confidence"`
-	EarliestETA   time.Time `json:"earliest_eta"`
-	LatestETA     time.Time `json:"latest_eta"`
+	TotalMinutes int     `json:"total_minutes"`
+	TotalDays    float64 `json:"total_days"`
+	// The Graham bounds are bv v0.30.0's: the makespan of the forecast beads
+	// with the request's agents, absent when nothing is left to schedule.
+	CriticalPathMinutes   int       `json:"critical_path_minutes,omitempty"`
+	CriticalPathIDs       []string  `json:"critical_path_ids,omitempty"`
+	VelocityMinutesPerDay float64   `json:"velocity_minutes_per_day,omitempty"`
+	ParallelizablePct     *float64  `json:"parallelizable_pct,omitempty"`
+	GrahamMinDays         float64   `json:"graham_min_days,omitempty"`
+	GrahamMaxDays         float64   `json:"graham_max_days,omitempty"`
+	EstimatedDays         float64   `json:"estimated_days,omitempty"`
+	AvgConfidence         float64   `json:"avg_confidence"`
+	EarliestETA           time.Time `json:"earliest_eta"`
+	LatestETA             time.Time `json:"latest_eta"`
 }
 
 func (s *Session) forecast(req []byte) ([]byte, error) {
@@ -113,21 +125,22 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		agents = 1
 	}
 	forecasts := make([]analysis.ETAEstimate, 0)
+	// issueByID is every bead a forecast was drawn for, which is what
+	// annotates it and what the summary's schedule is made of.
+	issueByID := make(map[string]model.Issue, len(targets))
 	if r.Target == "all" {
+		etaContext := analysis.NewETAContext(etaIssues, &stats, now)
 		for _, issue := range targets {
-			// bv v0.27.0 forecasts only work still to do: not closed, not a
-			// tombstone, not a template or pinned bead.
+			// bv forecasts only work still to do: not closed, not a
+			// tombstone, not a template, pinned or ephemeral bead.
 			if issue.Status.IsClosed() || issue.Status.IsTombstone() {
 				continue
 			}
-			if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned {
+			if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral {
 				continue
 			}
-			eta, err := analysis.EstimateETAForIssue(etaIssues, &stats, issue.ID, agents, now)
-			if err != nil {
-				continue
-			}
-			forecasts = append(forecasts, eta)
+			issueByID[issue.ID] = issue
+			forecasts = append(forecasts, etaContext.EstimateForIssue(issue, agents))
 		}
 		sort.Slice(forecasts, func(i, j int) bool {
 			if !forecasts[i].ETADate.Equal(forecasts[j].ETADate) {
@@ -143,6 +156,7 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		for _, issue := range targets {
 			if issue.ID == r.Target {
 				selected = true
+				issueByID[issue.ID] = issue
 				break
 			}
 		}
@@ -156,12 +170,31 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		forecasts = append(forecasts, eta)
 	}
 
+	// bv v0.30.0 annotates each forecast with its bead's status, priority and
+	// readiness: whether it can be claimed now, and the authority-gated
+	// actions that go with it.
+	readiness := s.readinessWithLabels(r.NotReadyLabels)
+	historical := v.asOf != nil
+	claimsProven := s.claimsProven()
+	for i := range forecasts {
+		issue, ok := issueByID[forecasts[i].IssueID]
+		if !ok {
+			continue
+		}
+		forecasts[i].Status = string(issue.Status)
+		priority := issue.Priority
+		forecasts[i].Priority = &priority
+		forecasts[i].Claimable, forecasts[i].NotReady, forecasts[i].Actions =
+			annotateReadiness(issue, readiness, now, historical, claimsProven)
+	}
+
 	output := map[string]any{
 		"agents":         agents,
 		"forecast_count": len(forecasts),
 		"forecasts":      forecasts,
 	}
 	if summary := summariseForecasts(forecasts); summary != nil {
+		addForecastBounds(summary, forecasts, issueByID, etaIssues, &stats, agents, now, analyzer.IsCandidate)
 		output["summary"] = summary
 	}
 	filters := map[string]string{}
@@ -175,6 +208,45 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 		output["filters"] = filters
 	}
 	return s.envelope(output, v.dataHash, v.scope, envelopeFull)
+}
+
+// addForecastBounds is bv v0.30.0's Graham bounds on the summary: the
+// forecast beads scheduled over the agents, the critical path kept to the
+// scope's candidates, and the figures rounded as bv rounds them. Nothing is
+// added when the schedule has no work in it.
+func addForecastBounds(
+	summary *forecastSummary, forecasts []analysis.ETAEstimate, issueByID map[string]model.Issue,
+	etaIssues []model.Issue, stats *analysis.GraphStats, agents int, now time.Time,
+	isCandidate func(string) bool,
+) {
+	emitted := make([]model.Issue, 0, len(forecasts))
+	for _, forecast := range forecasts {
+		if issue, ok := issueByID[forecast.IssueID]; ok {
+			emitted = append(emitted, issue)
+		}
+	}
+	if len(emitted) == 0 {
+		return
+	}
+	graham := analysis.ComputeGrahamBounds(emitted, etaIssues, stats, agents, now)
+	if graham.TotalMinutes <= 0 {
+		return
+	}
+	parallel := float64(max(0, graham.TotalMinutes-graham.CriticalPathMinutes)) / float64(graham.TotalMinutes) * 100.0
+	var chain []string
+	for _, id := range graham.CriticalPathIDs {
+		if isCandidate(id) {
+			chain = append(chain, id)
+		}
+	}
+	summary.CriticalPathMinutes = graham.CriticalPathMinutes
+	summary.CriticalPathIDs = chain
+	summary.VelocityMinutesPerDay = math.Round(graham.VelocityMinutesPerDay*100) / 100
+	rounded := math.Round(parallel*10) / 10
+	summary.ParallelizablePct = &rounded
+	summary.GrahamMinDays = math.Round(graham.GrahamMinDays*100) / 100
+	summary.GrahamMaxDays = math.Round(graham.GrahamMaxDays*100) / 100
+	summary.EstimatedDays = summary.GrahamMaxDays
 }
 
 // summariseForecasts is bv's summary: totals and the ETA span, only when
