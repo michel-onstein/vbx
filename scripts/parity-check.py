@@ -206,6 +206,14 @@ RECIPE_FILES = {
     "closed-p3.yml":
         "name: closed-p3\ndescription: Closed P3 beads\n"
         "filters:\n  status: [closed]\n  priority: [3]\n",
+    # Domain filters on type, assignee and repo, which the beads a pick is
+    # credited with unblocking must honour too (vbx-n8pu): only vbx-3 is
+    # michel's and unfinished, so bv credits it with what it unblocks among
+    # michel's beads alone.
+    "mine.yml":
+        "name: mine\ndescription: Michel's unfinished features and tasks\n"
+        "filters:\n  status: [open, in_progress]\n  type: [feature, task]\n"
+        "  assignee: [michel]\n  repo: [vbx]\n",
 }
 
 # br's issues columns, in br's order. A beads.db built here has the column
@@ -412,6 +420,7 @@ RECIPE_SCOPES = (
     ["--recipe", "high-impact"],
     ["--recipe", "ui-open"],
     ["--recipe", "hub-first.yml"],
+    ["--recipe", "mine.yml"],
     ["--recipe", "actionable", "--label", "engine"],
     ["--recipe", "hub-first.yml", "--label", "ui"],
     ["--recipe", "ui-open", "--label", "no-such-label"],
