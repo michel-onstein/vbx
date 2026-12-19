@@ -153,11 +153,11 @@ func workspaceDiscoveryCrossesTheBridge() async throws {
     await engine.close()
 }
 
-@Test("vbx-cli's feedback flags reach the engine ahead of discovery, as bv answers them")
-func feedbackCommandSkipsDiscovery() async throws {
-    // vbx-v1t: at a workspace root with no .beads, bv's --feedback-accept
-    // reads the root as one repository and fails, where every robot command
-    // answers over the workspace.
+@Test("vbx-cli's feedback flags run after discovery, as bv 0.27 answers them")
+func feedbackCommandFollowsDiscovery() async throws {
+    // vbx-v1t: bv 0.27 discovers the workspace before it answers
+    // --feedback-accept, so a verdict on a member's bead is found and its
+    // feedback.json is the one beside the configuration.
     let root = try copiedWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
     let config = root.appendingPathComponent(".bv/workspace.yaml").path
@@ -165,24 +165,18 @@ func feedbackCommandSkipsDiscovery() async throws {
     let engine = BeadsEngine()
     let opened = try await engine.open(
         path: root.path, skipPhase2: true, workspace: config, feedbackCommand: true)
-    #expect(opened.source.isEmpty)
-    #expect(opened.loadStderr.isEmpty)
-    var failure: String?
-    do {
-        _ = try await engine.recordTriageFeedback(id: "api-1", verdict: .accept)
-    } catch EngineError.callFailed(_, let message) {
-        failure = message
-    }
-    #expect(failure?.hasPrefix("Error loading issues: failed to read beads directory") == true)
+    #expect(opened.source == config)
+    let shown = try await engine.triageFeedback()
+    #expect(shown.path.hasSuffix("/.bv/feedback.json"), "\(shown.path)")
     #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".beads").path))
     await engine.close()
 }
 
-@Test("vbx-cli reads feedback from the working directory's .beads; the app from the root's")
-func feedbackFromPathCrossesTheBridge() async throws {
-    // vbx-15s: below a workspace root, bv's robot commands read the folder's
-    // own .beads/feedback.json, whichever graph they answer over. The app
-    // keeps the root's, which it both shows and writes.
+@Test("A workspace's feedback.json is the one beside its configuration, for the app and vbx-cli")
+func workspaceFeedbackIsBesideTheConfiguration() async throws {
+    // vbx-15s, redrawn by bv 0.27: a workspace's feedback lives in `.bv`
+    // whichever way it was reached, so the CLI's feedbackFromPath no longer
+    // changes where it is read.
     let root = try copiedWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
     let notes = root.appendingPathComponent("notes")
@@ -190,15 +184,11 @@ func feedbackFromPathCrossesTheBridge() async throws {
     let config = root.appendingPathComponent(".bv/workspace.yaml").path
 
     let engine = BeadsEngine()
-    for workspace in [nil, config] {
+    for fromPath in [false, true] {
         _ = try await engine.open(
-            path: notes.path, skipPhase2: true, workspace: workspace, feedbackFromPath: true)
-        let cli = try await engine.triageFeedback().path
-        #expect(cli.hasSuffix("/notes/.beads/feedback.json"), "--workspace \(workspace ?? "none"): \(cli)")
-
-        _ = try await engine.open(path: notes.path, skipPhase2: true, workspace: workspace)
-        let app = try await engine.triageFeedback().path
-        #expect(app.hasSuffix("/.beads/feedback.json") && !app.contains("/notes/"), "\(app)")
+            path: notes.path, skipPhase2: true, workspace: config, feedbackFromPath: fromPath)
+        let path = try await engine.triageFeedback().path
+        #expect(path.hasSuffix("/.bv/feedback.json"), "feedbackFromPath \(fromPath): \(path)")
     }
     await engine.close()
 }
