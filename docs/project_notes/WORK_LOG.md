@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The engine runs on bv v0.29.1 (vbx-987b.3)
+
+`go.mod` pins beads_viewer v0.29.1 and `pkg/correlation` is re-vendored (only its version headers moved). What parity
+found against a v0.29.1 bv, each now matched: `--robot-plan` items carry `claimable`, `not_ready` and the bead's actions,
+claim nothing while claims are unproven, and take `--robot-not-ready-labels` (flag or environment) and
+`--robot-max-results`, which caps items across tracks; insights report each open candidate's operational risk
+(`full_stats.risk_score`, `high_risk`); Markdown and HTML reports are always analysed, with the feedback weights, so
+their decision intel (what-if unblocks, risk, priority hints, cycle breaks) appears without the graph. New v0.29 surface
+— `--robot-check-dep`, batch what-if, `--diff-since` in exports, label-health co-occurrence — is filed as vbx-6e7q.
+Parity is at 0 diffs over all 17 workspaces.
+
 ## 2026-12-19 — The engine runs on bv v0.28.0 (vbx-987b.2)
 
 `go.mod` pins beads_viewer v0.28.0 (modernc.org/sqlite v1.63.0 with it) and `pkg/correlation` is re-vendored; the

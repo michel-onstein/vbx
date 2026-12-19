@@ -600,26 +600,90 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 		return kept
 	}
 
-	return s.envelope(map[string]any{
-		"insights": stats.GenerateInsights(50),
-		"status":   stats.Status(),
-		"full_stats": map[string]any{
-			// The key names differ from the accessor names, which is bv's
-			// choice and therefore ours. Betweenness, core number and
-			// articulation points are the active subgraph's (bv v0.27.0), and
-			// so are critical path and slack (v0.28.0): the open work, without
-			// the closed beads that only connect it.
-			"pagerank":            limitFloatMap(floats(stats.PageRank()), limit),
-			"betweenness":         limitFloatMap(floats(stats.ActiveBetweenness()), limit),
-			"eigenvector":         limitFloatMap(floats(stats.Eigenvector()), limit),
-			"hubs":                limitFloatMap(floats(stats.Hubs()), limit),
-			"authorities":         limitFloatMap(floats(stats.Authorities()), limit),
-			"critical_path_score": limitFloatMap(floats(stats.ActiveCriticalPathScore()), limit),
-			"core_number":         limitIntMap(ints(stats.ActiveCoreNumber()), limit),
-			"slack":               limitFloatMap(floats(stats.ActiveSlack()), limit),
-			"articulation_points": limitSlice(ids(stats.ActiveArticulationPoints()), limit),
-		},
-	}, v.dataHash, v.scope, envelopeFull)
+	riskScore, highRisk := insightsRisk(g, analyzer, stats)
+
+	fullStats := map[string]any{
+		// The key names differ from the accessor names, which is bv's
+		// choice and therefore ours. Betweenness, core number and
+		// articulation points are the active subgraph's (bv v0.27.0), and
+		// so are critical path and slack (v0.28.0): the open work, without
+		// the closed beads that only connect it.
+		"pagerank":            limitFloatMap(floats(stats.PageRank()), limit),
+		"betweenness":         limitFloatMap(floats(stats.ActiveBetweenness()), limit),
+		"eigenvector":         limitFloatMap(floats(stats.Eigenvector()), limit),
+		"hubs":                limitFloatMap(floats(stats.Hubs()), limit),
+		"authorities":         limitFloatMap(floats(stats.Authorities()), limit),
+		"critical_path_score": limitFloatMap(floats(stats.ActiveCriticalPathScore()), limit),
+		"core_number":         limitIntMap(ints(stats.ActiveCoreNumber()), limit),
+		"slack":               limitFloatMap(floats(stats.ActiveSlack()), limit),
+		"articulation_points": limitSlice(ids(stats.ActiveArticulationPoints()), limit),
+	}
+	// bv v0.29.0 adds each open candidate's operational risk; bv omits the
+	// map when it is empty.
+	if len(riskScore) > 0 {
+		fullStats["risk_score"] = limitFloatMap(riskScore, limit)
+	}
+	payload := map[string]any{
+		"insights":   stats.GenerateInsights(50),
+		"status":     stats.Status(),
+		"full_stats": fullStats,
+	}
+	if len(highRisk) > 0 {
+		payload["high_risk"] = highRisk
+	}
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
+}
+
+// insightsRiskItem is one entry of insights' high_risk, as bv v0.29.0 lists it.
+type insightsRiskItem struct {
+	IssueID string `json:"issue_id"`
+	Title   string `json:"title"`
+	Status  string `json:"status"`
+	analysis.RiskSignals
+}
+
+// insightsRisk is bv v0.29.0's operational risk for --robot-insights: the
+// composite risk of every open, active candidate of the scope's graph, and
+// the ten riskiest with their signals. Risk is computed over the whole graph,
+// with its readiness, and only reported for the candidates.
+func insightsRisk(g graphScope, analyzer *analysis.Analyzer, stats *analysis.GraphStats) (map[string]float64, []insightsRiskItem) {
+	byID := make(map[string]model.Issue, len(g.issues))
+	for _, issue := range g.issues {
+		byID[issue.ID] = issue
+	}
+	raw := analysis.ComputeAllRiskSignalsWithReadiness(byID, stats, analyzer.Readiness(), robotNow())
+	scores := make(map[string]float64, len(raw))
+	high := make([]insightsRiskItem, 0, len(raw))
+	for _, issue := range g.issues {
+		if g.candidates != nil && !g.candidates[issue.ID] {
+			continue
+		}
+		if issue.Status.IsClosed() || issue.Status.IsTombstone() || issue.IsTemplate ||
+			issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral {
+			continue
+		}
+		signals, ok := raw[issue.ID]
+		if !ok {
+			continue
+		}
+		scores[issue.ID] = signals.CompositeRisk
+		if signals.CompositeRisk > 0 {
+			high = append(high, insightsRiskItem{
+				IssueID: issue.ID, Title: issue.Title, Status: string(issue.Status),
+				RiskSignals: signals,
+			})
+		}
+	}
+	sort.Slice(high, func(i, j int) bool {
+		if high[i].CompositeRisk != high[j].CompositeRisk {
+			return high[i].CompositeRisk > high[j].CompositeRisk
+		}
+		return high[i].IssueID < high[j].IssueID
+	})
+	if len(high) > 10 {
+		high = high[:10]
+	}
+	return scores, high
 }
 
 // limitFloatMap keeps the highest-valued entries.

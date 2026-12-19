@@ -279,7 +279,9 @@ func (s *Session) analyseReport(
 ) error {
 	needsStats := options.IncludeGraph || len(options.Metrics) > 0 || options.View.ShowMetrics ||
 		reportColumnsNeedStats(options.View.Columns)
-	markdown := options.Format == "markdown"
+	// bv v0.29.0 analyses an HTML report as it does a Markdown one: both
+	// carry the decision intel, which needs the analyzer and the stats.
+	markdown := options.Format == "markdown" || options.Format == "html"
 	if !needsStats && !markdown {
 		return nil
 	}
@@ -304,6 +306,10 @@ func (s *Session) analyseReport(
 	reportAnalyzer := analysis.NewAnalyzer(graphIssues)
 	reportAnalyzer.SetNow(options.GeneratedAt)
 	reportAnalyzer.SetReadinessScope(options.Readiness, candidates)
+	// bv v0.29.0 ranks the report's priority hints with the feedback weights.
+	if w := s.feedbackWeights(); w != nil {
+		reportAnalyzer.SetWeights(*w)
+	}
 	if scope.unblock != nil {
 		reportAnalyzer.SetUnblockScope(scope.unblock)
 	}
@@ -339,6 +345,11 @@ func (s *Session) analyseReport(
 		fullStats := full.Analyze()
 		etaStats = &fullStats
 	}
+	// Without stats of its own the report's decision intel — risk, what-if,
+	// cycle breaks — reads the ETA's (bv v0.29.0).
+	if options.GraphStats == nil {
+		options.GraphStats = etaStats
+	}
 	options.ETAContext = analysis.NewETAContext(velocity, etaStats, options.GeneratedAt.UTC())
 	return nil
 }
@@ -363,7 +374,8 @@ func reportColumnsNeedStats(columns []string) bool {
 			"hubs", "hub", "authorities", "authority", "auth",
 			"critical_path", "critical_path_score", "criticalpath", "critical",
 			"in_degree", "indegree", "out_degree", "outdegree",
-			"slack", "kcore", "core_number", "k_core", "impact", "triage", "triage_score":
+			"slack", "kcore", "core_number", "k_core", "impact", "triage", "triage_score",
+			"risk", "risk_score", "eta", "eta_days":
 			return true
 		}
 	}
