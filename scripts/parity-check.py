@@ -1500,6 +1500,26 @@ EXPORT_COMPARISONS = [
         ("--export-md", "HEAD~12", ["--export-format", "json"]),
         ("--export", "HEAD~5", ["--export-format", "csv", "--export-include-graph=false"]),
         ("--export", "HEAD~5", ["--export-template", "{template}"]),
+        # bv v0.30.0's --graph-root scopes the report and, with it, the
+        # summary (vbx-8051): hist-1 roots hist-2 and hist-3.
+        ("--export", "HEAD~5", ["--graph-root", "hist-1"]),
+        ("--export", "HEAD~12", ["--graph-root", "hist-1", "--export-format", "json"]),
+        ("--export", "HEAD~5", ["--graph-root", "hist-1", "--label", "parser"]),
+    )
+] + [
+    # bv v0.30.0 scopes --export / --export-md to --graph-root's descendants
+    # (vbx-8051); a root outside the scope is bv's refusal, exit 1.
+    {"name": f"{flag.removeprefix('--')} {' '.join(args)}", "args": args, "flag": flag,
+     "only": {"demo"}}
+    for flag, args in (
+        ("--export", ["--graph-root", "vbx-3"]),
+        ("--export", ["--graph-root", "vbx-3", "--export-format", "json"]),
+        ("--export", ["--graph-root", "vbx-3", "--export-format", "html"]),
+        ("--export", ["--graph-root", "vbx-10", "--label", "engine"]),
+        ("--export", ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ("--export-md", ["--graph-root", "vbx-3"]),
+        ("--export", ["--graph-root", "no-such-bead"]),
+        ("--export", ["--graph-root", "vbx-3", "--label", "ui"]),
     )
 ]
 

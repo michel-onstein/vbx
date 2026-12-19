@@ -338,3 +338,45 @@ func TestGraphRootScopesEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+// bv v0.30.0's --export / --export-md honour --graph-root (vbx-8051): the
+// report covers the root's descendant subgraph, a leaf exports one bead, and a
+// root outside the scope is bv's error. The unrooted export was every bead.
+func TestGraphRootScopesTheExport(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openDemoFull(t)
+
+	whole := call[reportShape](t, s, "export_report", map[string]any{})
+	rooted := call[reportShape](t, s, "export_report", map[string]any{"graph_root": "vbx-3"})
+	if rooted.IssueCount == 0 || rooted.IssueCount >= whole.IssueCount {
+		t.Fatalf("--graph-root vbx-3 exported %d of %d beads, want its descendants alone",
+			rooted.IssueCount, whole.IssueCount)
+	}
+	// The exported beads are the descendants the plan reads for the same root.
+	exported := func(graphRoot string) []string {
+		r := call[reportShape](t, s, "export_report", map[string]any{"format": "json", "graph_root": graphRoot})
+		var doc struct {
+			Issues []struct {
+				ID string `json:"id"`
+			} `json:"issues"`
+		}
+		if err := json.Unmarshal([]byte(r.Content), &doc); err != nil {
+			t.Fatalf("decoding the JSON report: %v", err)
+		}
+		var ids []string
+		for _, issue := range doc.Issues {
+			ids = append(ids, issue.ID)
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	ids := exported("vbx-3")
+	if len(ids) != rooted.IssueCount || !slices.Contains(ids, "vbx-3") || slices.Contains(ids, "vbx-12") {
+		t.Errorf("--graph-root vbx-3 exported %v, want %d beads from vbx-3 down", ids, rooted.IssueCount)
+	}
+
+	if _, err := s.Call("export_report", []byte(`{"graph_root":"no-such-bead"}`)); err == nil ||
+		!strings.HasPrefix(err.Error(), "Root issue not found: ") {
+		t.Errorf("export under a missing root: %v, want bv's root not found", err)
+	}
+}

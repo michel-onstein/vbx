@@ -549,6 +549,8 @@ func exportRequest(_ options: Options, path: String) -> [String: Any] {
     if options.exportMarkdownPath != nil, request["format"] == nil { request["format"] = "markdown" }
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
+    // bv v0.30.0's --graph-root scopes the report to the root's descendants.
+    if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     return request
 }
 
@@ -606,6 +608,11 @@ func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> I
         }
         emit("Done!")
         return 0
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // As the robot commands: bv's scopeLoadedIssues error carries the
+        // `Error: ` prefix its handlers' own lack.
+        complain("Error: \(message)")
+        return 1
     } catch EngineError.callFailed(_, let message) {
         complain(message)
         return 1

@@ -39,6 +39,9 @@ type reportRequest struct {
 	// Label is bv's global --label scope: the report covers the label's own
 	// beads, with the subgraph as dependency context.
 	Label string `json:"label"`
+	// GraphRoot is bv v0.30.0's global --graph-root: the report covers the
+	// root's descendant subgraph, within the label or recipe if one is given.
+	GraphRoot string `json:"graph_root"`
 	// Title replaces bv's fixed "Beads Export". bv has no flag for it, so
 	// vbx-cli never sends one; the app names the report after the workspace.
 	Title string `json:"title"`
@@ -57,6 +60,11 @@ type reportRequest struct {
 	// whose scoped snapshot diff the report renders as its "Changes since"
 	// summary. Only the built-in markdown, html and json formats take it.
 	DiffSince string `json:"diff_since"`
+}
+
+// scopeRequest is the report's scope as bv's global flags give it.
+func (r reportRequest) scopeRequest() scopeRequest {
+	return scopeRequest{Label: r.Label, Recipe: r.Recipe, GraphRoot: r.GraphRoot}
 }
 
 // reportPayload is what the engine returns. The content always comes back,
@@ -126,7 +134,7 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	}
 
 	issues, analyzer, stats := s.snapshot()
-	selected, labelMatches, err := s.reportSelection(issues, stats, r.Label, active)
+	selected, labelMatches, err := s.reportSelection(issues, stats, r.scopeRequest(), active)
 	if err != nil {
 		return nil, err
 	}
@@ -180,10 +188,14 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	if analyzer != nil {
 		options.DataHash = analyzer.DataHash()
 	}
+	// Under a --graph-root bv hashes the subgraph instead (scopeLoadedIssues).
+	if r.scopeRequest().rooted() {
+		options.DataHash = rootedDataHash(issues, r.scopeRequest())
+	}
 	options.SourcePath = source
 	options.SourceKind = sourceKindForEnvelope(kind)
 
-	if err := s.analyseReport(&options, issues, stats, selected, r.Label, r.Recipe, active != nil); err != nil {
+	if err := s.analyseReport(&options, issues, stats, selected, r.scopeRequest(), active != nil); err != nil {
 		return nil, err
 	}
 
@@ -191,7 +203,7 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	// --robot-diff computes its own (computeScopedDiffForCLI) — but without
 	// --robot-diff's tracker annotation, which the report does not render.
 	if r.DiffSince != "" {
-		scoped, err := s.scopedDiff(r.DiffSince, scopeRequest{Label: r.Label, Recipe: r.Recipe})
+		scoped, err := s.scopedDiff(r.DiffSince, r.scopeRequest())
 		if err != nil {
 			return nil, fmt.Errorf("Error computing diff since %s: %w", r.DiffSince, err)
 		}
@@ -258,8 +270,25 @@ func writeReport(payload *reportPayload, path string, content []byte, executor *
 // cap included (unlike recipe_apply, which reports the uncapped count), with
 // its metrics taken over the whole source, as bv's are.
 func (s *Session) reportSelection(
-	issues []model.Issue, stats *analysis.GraphStats, label string, active *recipe.Recipe,
+	issues []model.Issue, stats *analysis.GraphStats, sc scopeRequest, active *recipe.Recipe,
 ) (selected []model.Issue, labelMatches *int, err error) {
+	label := sc.Label
+	if sc.rooted() {
+		// bv's scopeLoadedIssues narrows to the root's descendants after the
+		// label and before the recipe, and a report renders its candidates.
+		scoped, candidates, err := s.scopeSelection(issues, s.readinessIndex(), stats, sc)
+		if err != nil {
+			return nil, nil, err
+		}
+		if candidates != nil {
+			scoped = onlyCandidates(scoped, candidates)
+		}
+		if label != "" {
+			matches := len(analysis.ComputeLabelSubgraph(issues, label).CoreIssues)
+			labelMatches = &matches
+		}
+		return scoped, labelMatches, nil
+	}
 	selected = issues
 	var candidates map[string]bool
 	if label != "" {
@@ -301,7 +330,7 @@ func (s *Session) reportSelection(
 // are the beads the label or recipe selected.
 func (s *Session) analyseReport(
 	options *export.ReportOptions, issues []model.Issue, stats *analysis.GraphStats,
-	selected []model.Issue, label, recipeName string, scoped bool,
+	selected []model.Issue, sc scopeRequest, scoped bool,
 ) error {
 	needsStats := options.IncludeGraph || len(options.Metrics) > 0 || options.View.ShowMetrics ||
 		reportColumnsNeedStats(options.View.Columns)
@@ -312,7 +341,7 @@ func (s *Session) analyseReport(
 	if !needsStats && !markdown {
 		return nil
 	}
-	scope, err := s.graphScopeOf(issues, options.Readiness, stats, scopeRequest{Label: label, Recipe: recipeName})
+	scope, err := s.graphScopeOf(issues, options.Readiness, stats, sc)
 	if err != nil {
 		return err
 	}
@@ -324,7 +353,7 @@ func (s *Session) analyseReport(
 		return nil
 	}
 	var candidates map[string]bool
-	if scoped || label != "" {
+	if scoped || sc.Label != "" || sc.rooted() {
 		candidates = make(map[string]bool, len(selected))
 		for _, issue := range selected {
 			candidates[issue.ID] = true
@@ -378,7 +407,7 @@ func (s *Session) analyseReport(
 		options.GraphStats = etaStats
 	}
 	options.ETAContext = analysis.NewETAContext(velocity, etaStats, options.GeneratedAt.UTC())
-	return s.attachReportIntel(options, scope, selected, graphIssues, velocity, etaStats, candidates, label, recipeName)
+	return s.attachReportIntel(options, scope, selected, graphIssues, velocity, etaStats, candidates, sc)
 }
 
 // onlyCandidates keeps the issues a candidate set names, in their order.
