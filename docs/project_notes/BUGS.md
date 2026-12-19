@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-19 — `vbx-cli` exports ignored `--graph-root` (vbx-8051)
+
+**Symptom:** `vbx-cli --export r.md --graph-root ID` exported every bead with exit 0, where bv v0.30.0 exports the
+root's descendant subgraph (one bead for a leaf), and the `--diff-since` summary beside it described the whole project.
+**Cause:** `exportRequest` sent no `graph_root` and the engine's `reportRequest` had no field for one. **Fix:** the
+export takes the root: `reportSelection` runs bv's `scopeLoadedIssues` through `scopeSelection`, the analysis, drift and
+diff read the same `scopeRequest`, the envelope's data hash is the subgraph's, and a root outside the scope is bv's
+`Error: Root issue not found: ID`, exit 1. **Regression tests:** `TestGraphRootScopesTheExport`
+(`Engine/bridge/engine/post_load_scope_test.go`) and eleven `--graph-root` export cases in `scripts/parity-check.py`
+(demo and history fixtures, 0 diffs against bv v0.30.0).
+
 ## 2026-12-19 — Alerts, drift and diff analysed a recipe's selection alone, and stamped the wrong times (vbx-987b.1.7)
 
 **Symptom:** against bv v0.27.0, `--robot-alerts` and `--robot-drift` under `--recipe` raised other alerts, `--robot-drift`

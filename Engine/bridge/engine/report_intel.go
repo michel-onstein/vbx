@@ -19,7 +19,7 @@ import (
 // reproduced, because bv keeps it in the unexported cmd/bv.
 func (s *Session) attachReportIntel(
 	options *export.ReportOptions, scope graphScope, selected, graphIssues, velocity []model.Issue,
-	etaStats *analysis.GraphStats, candidates map[string]bool, label, recipeName string,
+	etaStats *analysis.GraphStats, candidates map[string]bool, sc scopeRequest,
 ) error {
 	visible := options.VisibleIDs
 	now := options.GeneratedAt.UTC()
@@ -81,7 +81,7 @@ func (s *Session) attachReportIntel(
 	options.ActiveSprint = s.reportActiveSprint(scope, selected, now)
 	options.LabelCascades = scopedLabelCascades(graphIssues, options.Readiness, candidates, visible, now, 5)
 
-	run, err := s.computeDrift(scopeRequest{Label: label, Recipe: recipeName}, false)
+	run, err := s.computeDrift(sc, false)
 	if err == nil && run != nil {
 		options.BaselineDrift = reportBaselineDrift(run, visible)
 	}

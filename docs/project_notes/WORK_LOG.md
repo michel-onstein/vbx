@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — `--export` honours `--graph-root` (vbx-8051)
+
+An export under bv v0.30.0's global `--graph-root` covers the root's descendant subgraph, within the label and recipe
+when given; the engine's `export_report` takes `graph_root` and the `--diff-since` summary follows the same scope.
+A root outside the scope is bv's `Error: Root issue not found: ID`, exit 1. Eleven parity cases, 0 diffs against bv
+v0.30.0.
+
 ## 2026-12-19 — `--diff-since` beside `--export` / `--export-md` (vbx-axvt)
 
 An export given `--diff-since REV` renders bv v0.29.0's "Changes since" summary: the engine's `export_report` takes a
