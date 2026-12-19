@@ -58,13 +58,6 @@ type OpenConfig struct {
 	// instead, with bv's text (vbx-v1t). Since bv 0.27 the flags run after
 	// workspace discovery, so a workspace is the workspace here as anywhere.
 	FeedbackCommand bool `json:"feedback_command,omitempty"`
-	// FeedbackFromPath is accepted and ignored. bv 0.26 read a robot
-	// command's feedback.json from the working directory's `.beads`
-	// whichever graph it answered over; bv 0.27 reads a workspace's from its
-	// `.bv` directory, which is also where the app reads it, so the two
-	// readings agree. The parameter goes with its Swift counterpart
-	// (BeadsEngine.open, vbx-cli) in a follow-up.
-	FeedbackFromPath bool `json:"feedback_from_path,omitempty"`
 	// IDPatterns are bv's --id-pattern values: extra bead-id regexes the
 	// history's explicit-id strategy and orphan detector recognise, for ids
 	// bv's built-in patterns miss — a br-minted vbx-8ou has no numeric

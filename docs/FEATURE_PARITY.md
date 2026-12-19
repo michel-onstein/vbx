@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Status** | Living document — the Phase column is the *plan*, not the build state |
-| **Date** | 2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.26.0 2026-11-13 (vbx-xhh) |
+| **Date** | 2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1) |
 | **Build state** | See "Implementation status" below, and the root `README.md` |
 
 Companion to the [vbx Design Document](VBX_DESIGN.md). Every capability of `bv` is listed
@@ -24,7 +24,7 @@ baselines, the sprint dashboard, multi-repository workspaces, App Intents, the
 `vbx://` URL scheme, Spotlight indexing, the tutorial, and `vbx-cli` speaking
 the robot protocol with TOON output.
 
-**Except the bv 0.21–0.25 additions.** The engine runs on bv v0.26.0, and the
+**Except the bv 0.21–0.25 additions.** The engine runs on bv v0.27.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with `suggested_action` and `labels`
 (engine, `vbx-cli` and the Alerts panel, vbx-fc7), `defer_until` in readiness
@@ -267,7 +267,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | What-if analysis | Graph "what if this closes" mode | Engine + Native | 4 |
 | Risk scoring | List column + insights | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
-| Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). `vbx-cli` reads the working directory's `.beads`, as bv does, so from a folder below a workspace root it uses no feedback; the app reads and writes the root's (vbx-15s, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |
+| Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's `feedback.json` lives in its `.bv` directory, and `vbx-cli` and the app read the same file (vbx-987b.1.2, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |
 
 ---
 
@@ -377,6 +377,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-by-label`, `--robot-by-assignee` | ✓ (refused beside any command but `--robot-priority`, as in bv — vbx-uao) | Grouping controls | 6 |
 | `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | ✓ | Help menu → "Robot protocol reference" | 6 |
 | `--robot-not-ready-labels` (+ `BV_ROBOT_NOT_READY_LABELS`), `--robot-max-results`, `--robot-min-confidence` | ✓ (not-ready labels on triage and `--robot-next`, as in bv; the other two read by `--robot-priority`) | Corresponding UI controls | 6 |
+| `--robot-include-inactive`, `--robot-history-timeout-ms`, `--brief` (bv 0.27) | **Not built:** `vbx-cli` does not parse them (`--brief` compacts `--robot-triage` to its decision fields; `--robot-include-inactive` adds parked, blocked and container-epic diagnostics; the timeout bounds the history prologue, which vbx caps at a fixed 10 s). Recorded by vbx-987b.1.9; filed as vbx-tk8c | `vbx-cli` | 6 |
 | `--feedback-accept ID`, `--feedback-ignore ID`, `--feedback-reset`, `--feedback-show` (not robot commands: bv prints prose and writes `.beads/feedback.json`) | ✓ (vbx-rt3; two at once is a usage error where bv picks one; answered before workspace discovery and `--workspace`, over the folder's own `.beads`, as bv does — vbx-v1t, ADR-026) | Triage panel: Accept / Not now per recommendation, feedback count line, Reset (vbx-442) | 6 |
 | TOON token-optimised encoding | ✓ | — | 6 |
 | Data hash + config echoed in every payload | ✓ | Status bar shows the hash | 6 |

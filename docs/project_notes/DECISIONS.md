@@ -1578,6 +1578,10 @@ recorded at the root, exactly as bv does not. Parity-checked over the
 verdicts: triage, next and priority from the root, from a member and from
 `notes/`, with and without `--workspace`.
 
+**Revisited 2026-12-19 (bv 0.27, vbx-987b.1.2).** bv 0.27 reads a workspace's feedback from its `.bv`
+directory whichever way the session was opened, so `FeedbackFromPath` and the split above are gone: `vbx-cli` and the
+app read and write the same file.
+
 ---
 
 ## ADR-027 — vbx carries bv's correlator, and answers its git calls from the object store

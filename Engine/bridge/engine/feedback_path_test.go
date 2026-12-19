@@ -140,12 +140,12 @@ func copyFeedbackInto(t *testing.T, dir string) {
 // TestFeedbackBelowAWorkspaceRoot: from `notes/`, below a root that holds a
 // `.beads` of its own, the nearest `.beads` is the root's, so the session is
 // that one repository and its feedback.json is the root's — with
-// FeedbackFromPath or without, which no longer matters.
+// the session opened as the app or as vbx-cli opens it.
 func TestFeedbackBelowAWorkspaceRoot(t *testing.T) {
 	_, notes := feedbackBelowRootLayout(t, true)
 	for name, cfg := range map[string]OpenConfig{
 		"app":     {Path: notes},
-		"vbx-cli": {Path: notes, FeedbackFromPath: true},
+		"vbx-cli": {Path: notes},
 	} {
 		s := openFeedbackConfig(t, cfg)
 		if s.kind == "workspace" {
@@ -200,7 +200,7 @@ func TestPathFeedbackInARepository(t *testing.T) {
 	path := feedbackFixturePath(t, "feedback")
 	ordinary := call[feedbackTriageShape](t, openFeedback(t, path), "triage", nil)
 	got := call[feedbackTriageShape](t,
-		openFeedbackConfig(t, OpenConfig{Path: path, FeedbackFromPath: true}), "triage", nil)
+		openFeedbackConfig(t, OpenConfig{Path: path}), "triage", nil)
 	if got.Feedback == nil || got.Feedback.TotalEvents != ordinary.Feedback.TotalEvents {
 		t.Errorf("feedback block = %+v, want the repository's own", got.Feedback)
 	}

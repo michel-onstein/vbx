@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The engine runs on bv v0.27.0 (vbx-987b.1, vbx-987b.1.10)
+
+The WIP branch of the ten area beads (data and scope hashes, readiness-by-default triage, active-subgraph metrics,
+correlation, export and hook trust, the label subgraph, drift and alerts, the workspace loader, CLI flags) lands on
+main. Version lines name v0.27.0 (`KEY_FACTS.md`, `FEATURE_PARITY.md`, `CLAUDE.md`), `ACKNOWLEDGEMENTS.md` is rebuilt
+for the `go.mod` bump, and CI's bv install already reads the version from `go.mod`. The dead `feedbackFromPath` parameter
+is gone from `OpenConfig`, `BeadsEngine.open` and `vbx-cli` (bv 0.27 keeps a workspace's `feedback.json` in `.bv`, so
+the CLI and the app read the same file). `--brief`, `--robot-include-inactive` and `--robot-history-timeout-ms` are
+recorded as not built in `FEATURE_PARITY.md` and filed as vbx-tk8c. Closes vbx-987b.1.
+
 ## 2026-12-19 — Label-scoped commands and the label subgraph match bv v0.27.0 (vbx-987b.1.6)
 
 Under `--label` or `--recipe`, `label_health`, `label_flow` and `label_attention` analyse the whole set with the scope's

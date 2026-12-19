@@ -230,7 +230,7 @@ pre.mermaid svg { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td><strong>Date</strong></td>
-<td>2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.26.0 2026-11-13 (vbx-xhh)</td>
+<td>2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1)</td>
 </tr>
 <tr>
 <td><strong>Build state</strong></td>
@@ -253,7 +253,7 @@ History view, time travel with diff badges, recipes, alerts and drift with
 baselines, the sprint dashboard, multi-repository workspaces, App Intents, the
 <code>vbx://</code> URL scheme, Spotlight indexing, the tutorial, and <code>vbx-cli</code> speaking
 the robot protocol with TOON output.</p>
-<p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.26.0, and the
+<p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.27.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with <code>suggested_action</code> and <code>labels</code>
 (engine, <code>vbx-cli</code> and the Alerts panel, vbx-fc7), <code>defer_until</code> in readiness
@@ -808,7 +808,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>Feedback system (adaptive recommendation weights)</td>
-<td><strong>Applied:</strong> <code>.beads/feedback.json</code> reweights triage, <code>--robot-next</code> and <code>--robot-priority</code> from 3 verdicts, and triage reports the <code>feedback</code> block; an edit to the file alone reloads (vbx-5ba). <code>vbx-cli</code> reads the working directory's <code>.beads</code>, as bv does, so from a folder below a workspace root it uses no feedback; the app reads and writes the root's (vbx-15s, ADR-026). <strong>Recording, CLI:</strong> <code>vbx-cli --feedback-accept</code> / <code>-ignore</code> / <code>-reset</code> / <code>-show</code>, through bv's own <code>FeedbackData</code>, output as bv's; parity-checked (vbx-rt3). <strong>Recording, app:</strong> Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442)</td>
+<td><strong>Applied:</strong> <code>.beads/feedback.json</code> reweights triage, <code>--robot-next</code> and <code>--robot-priority</code> from 3 verdicts, and triage reports the <code>feedback</code> block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's <code>feedback.json</code> lives in its <code>.bv</code> directory, and <code>vbx-cli</code> and the app read the same file (vbx-987b.1.2, ADR-026). <strong>Recording, CLI:</strong> <code>vbx-cli --feedback-accept</code> / <code>-ignore</code> / <code>-reset</code> / <code>-show</code>, through bv's own <code>FeedbackData</code>, output as bv's; parity-checked (vbx-rt3). <strong>Recording, app:</strong> Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442)</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
@@ -1364,6 +1364,12 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td><code>--robot-not-ready-labels</code> (+ <code>BV_ROBOT_NOT_READY_LABELS</code>), <code>--robot-max-results</code>, <code>--robot-min-confidence</code></td>
 <td>✓ (not-ready labels on triage and <code>--robot-next</code>, as in bv; the other two read by <code>--robot-priority</code>)</td>
 <td>Corresponding UI controls</td>
+<td>6</td>
+</tr>
+<tr>
+<td><code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--brief</code> (bv 0.27)</td>
+<td><strong>Not built:</strong> <code>vbx-cli</code> does not parse them (<code>--brief</code> compacts <code>--robot-triage</code> to its decision fields; <code>--robot-include-inactive</code> adds parked, blocked and container-epic diagnostics; the timeout bounds the history prologue, which vbx caps at a fixed 10 s). Recorded by vbx-987b.1.9; filed as vbx-tk8c</td>
+<td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>
 <tr>

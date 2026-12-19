@@ -1174,7 +1174,7 @@ func run() async -> Int32 {
         // graph is loaded (vbx-15s); the app reads a workspace's root.
         info = try await engine.open(
             path: options.path, liveTrackerActions: true, workspace: options.workspace,
-            feedbackCommand: command.answersBeforeDiscovery, feedbackFromPath: true,
+            feedbackCommand: command.answersBeforeDiscovery,
             idPatterns: options.idPatterns)
     } catch {
         if let message = idPatternError(error) {

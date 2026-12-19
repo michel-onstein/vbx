@@ -172,11 +172,9 @@ func feedbackCommandFollowsDiscovery() async throws {
     await engine.close()
 }
 
-@Test("A workspace's feedback.json is the one beside its configuration, for the app and vbx-cli")
+@Test("A workspace's feedback.json is the one beside its configuration, ")
 func workspaceFeedbackIsBesideTheConfiguration() async throws {
-    // vbx-15s, redrawn by bv 0.27: a workspace's feedback lives in `.bv`
-    // whichever way it was reached, so the CLI's feedbackFromPath no longer
-    // changes where it is read.
+    // vbx-15s, redrawn by bv 0.27: a workspace's feedback lives in `.bv`.
     let root = try copiedWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
     let notes = root.appendingPathComponent("notes")
@@ -184,12 +182,9 @@ func workspaceFeedbackIsBesideTheConfiguration() async throws {
     let config = root.appendingPathComponent(".bv/workspace.yaml").path
 
     let engine = BeadsEngine()
-    for fromPath in [false, true] {
-        _ = try await engine.open(
-            path: notes.path, skipPhase2: true, workspace: config, feedbackFromPath: fromPath)
-        let path = try await engine.triageFeedback().path
-        #expect(path.hasSuffix("/.bv/feedback.json"), "feedbackFromPath \(fromPath): \(path)")
-    }
+    _ = try await engine.open(path: notes.path, skipPhase2: true, workspace: config)
+    let path = try await engine.triageFeedback().path
+    #expect(path.hasSuffix("/.bv/feedback.json"), Comment(rawValue: path))
     await engine.close()
 }
 
@@ -413,12 +408,12 @@ func labelScopedTriageAndPlan() async throws {
     let engine = BeadsEngine()
     _ = try await engine.open(path: fixturePath)
 
-    // bv 0.25.2 over the demo: --robot-plan --label engine plans vbx-3 alone,
-    // and --robot-triage --label engine recommends vbx-3, vbx-16, vbx-10.
+    // bv over the demo: --robot-plan --label engine plans vbx-3 alone,
+    // and bv 0.27.0's --robot-triage --label engine recommends vbx-3 alone.
     let plan = try await engine.executionPlan(label: "engine")
     #expect(plan.tracks.flatMap { $0.items.map(\.id) } == ["vbx-3"])
     let triage = try await engine.triage(label: "engine")
-    #expect(triage.recommendations.map(\.id) == ["vbx-3", "vbx-16", "vbx-10"])
+    #expect(triage.recommendations.map(\.id) == ["vbx-3"])
 
     // An unknown label is the empty selection, not the whole project.
     #expect(try await engine.executionPlan(label: "no-such-label").tracks.isEmpty)
