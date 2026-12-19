@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — `--robot-graph` emits `generated_at`; parity-check compares its presence (vbx-cofd)
+
+`graph_export` now uses the full envelope, so `generated_at` leads the payload as in bv (honouring SOURCE_DATE_EPOCH).
+parity-check judges the presence of `generated_at` on the whole outputs, because stripping volatile values hid a key
+missing on one side. See BUGS.md, 2026-12-18 (vbx-cofd).
+
 ## 2026-12-18 — Assembled history report cached (vbx-eolw)
 
 Beside the extraction cache (vbx-avjt), the session now caches the assembled `HistoryReport` per artifact, the scope's

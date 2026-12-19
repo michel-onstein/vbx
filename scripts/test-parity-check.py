@@ -389,6 +389,16 @@ def test_path_like_volatile_keys_are_dropped_only_at_top_level(parity) -> None:
     check("a top-level path and version are still ignored",
           not any(d.startswith("path") or d.startswith("version") for d in differences),
           str(differences))
+    # vbx-cofd: --robot-graph once lacked generated_at and parity-check passed.
+    check("a generated_at missing on the vbx side is a difference",
+          parity.volatile_presence_differences({"data_hash": "h"},
+                                               {"generated_at": "t", "data_hash": "h"})
+          == [".generated_at: missing on the vbx side"], "")
+    check("a generated_at missing on the bv side is a difference",
+          bool(parity.volatile_presence_differences({"generated_at": "t"}, {})), "")
+    check("generated_at with another value is not a difference",
+          not parity.volatile_presence_differences({"generated_at": "a"}, {"generated_at": "b"}),
+          "")
     nested = {"a": {"generated_at": "x", "ms": 1}}
     check("a timing or wall-clock key is still dropped at depth",
           parity.normalise(nested) == {"a": {}}, str(parity.normalise(nested)))
