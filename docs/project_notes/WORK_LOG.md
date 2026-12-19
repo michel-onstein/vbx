@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — One path for label jumps and bead links (vbx-ujyl)
+
+Attention's pill and Labels' chips re-typed `showLabelInList` and kept the Open filter, so a label whose beads were all
+closed landed on "No matching beads"; both now call it. Every hand-written `Button { store.select(id:) }` is a
+`BeadLink` (VBXUI), which calls `ProjectStore.openBead(_:)`: select, then show the list. Only Alerts used to switch
+surface. The flow matrix cell stays on Flow by design and still writes the two-label filter itself. Tests in
+`ToolbarControlsTests`.
+
+---
+
 ## 2026-12-18 — Assembled history report cached (vbx-eolw)
 
 Beside the extraction cache (vbx-avjt), the session now caches the assembled `HistoryReport` per artifact, the scope's

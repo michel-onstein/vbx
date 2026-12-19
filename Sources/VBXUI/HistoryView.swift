@@ -185,9 +185,7 @@ struct HistoryView: View {
             }
 
             HStack(spacing: 8) {
-                Button {
-                    store.select(id: bead)
-                } label: {
+                BeadLink(id: bead) {
                     Text(bead).font(.caption.monospaced())
                 }
                 .buttonStyle(.link)
@@ -336,9 +334,7 @@ struct HistoryView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(event.description).font(.caption)
                                 if let blocker = event.blockerID {
-                                    Button {
-                                        store.select(id: blocker)
-                                    } label: {
+                                    BeadLink(id: blocker) {
                                         Text(blocker).font(.caption2.monospaced())
                                     }
                                     .buttonStyle(.link)
@@ -409,9 +405,7 @@ struct HistoryView: View {
             ForEach(beads) { reference in
                 HStack(spacing: 8) {
                     Circle().fill(tint).frame(width: 6, height: 6)
-                    Button {
-                        store.select(id: reference.beadID)
-                    } label: {
+                    BeadLink(id: reference.beadID) {
                         Text(reference.beadID).font(.caption.monospaced())
                     }
                     .buttonStyle(.link)
@@ -519,9 +513,7 @@ struct HistoryView: View {
                         ForEach(candidate.probableBeads) { probable in
                             HStack(spacing: 6) {
                                 Text("maybe").font(.caption2).foregroundStyle(.tertiary)
-                                Button {
-                                    store.select(id: probable.beadID)
-                                } label: {
+                                BeadLink(id: probable.beadID) {
                                     Text(probable.beadID).font(.caption2.monospaced())
                                 }
                                 .buttonStyle(.link)

@@ -58,9 +58,7 @@ struct RecommendationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button {
-                store.select(id: recommendation.id)
-            } label: {
+            BeadLink(id: recommendation.id) {
                 HStack(spacing: 7) {
                     Image(systemName: recommendation.status.symbolName)
                         .font(.caption2).foregroundStyle(.secondary)
@@ -242,9 +240,7 @@ struct QuickWinsPanel: View {
             } else {
                 VStack(spacing: 4) {
                     ForEach(wins.prefix(6)) { win in
-                        Button {
-                            store.select(id: win.id)
-                        } label: {
+                        BeadLink(id: win.id) {
                             HStack(spacing: 8) {
                                 Text(win.id).font(.caption.monospaced())
                                 Text(win.title).font(.caption).lineLimit(1)
@@ -282,9 +278,7 @@ struct BlockersPanel: View {
             } else {
                 VStack(spacing: 4) {
                     ForEach(blockers.prefix(6)) { blocker in
-                        Button {
-                            store.select(id: blocker.id)
-                        } label: {
+                        BeadLink(id: blocker.id) {
                             HStack(spacing: 8) {
                                 Image(
                                     systemName: blocker.actionable

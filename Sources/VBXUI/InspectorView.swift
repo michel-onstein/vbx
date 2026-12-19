@@ -230,9 +230,7 @@ struct InspectorView: View {
     private func linkRow(id: String, title: String, status: IssueStatus?, note: String?)
         -> some View
     {
-        Button {
-            store.select(id: id)
-        } label: {
+        BeadLink(id: id) {
             HStack(spacing: 6) {
                 if let status {
                     Image(systemName: status.symbolName).font(.caption2).foregroundStyle(.secondary)

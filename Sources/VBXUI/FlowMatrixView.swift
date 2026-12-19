@@ -151,9 +151,7 @@ struct FlowMatrixView: View {
                     Text("\(dep.issueCount) blocking dependencies")
                         .font(.caption.weight(.medium))
                     ForEach(dep.issueIDs, id: \.self) { id in
-                        Button {
-                            store.select(id: id)
-                        } label: {
+                        BeadLink(id: id) {
                             HStack(spacing: 6) {
                                 Text(id).font(.caption.monospaced())
                                 Text(store.issuesByID[id]?.title ?? "(not in this workspace)")
