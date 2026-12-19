@@ -441,6 +441,7 @@ struct BeadTable: NSViewRepresentable {
         func tableView(
             _ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]
         ) {
+            guard !isSyncingSortDescriptors else { return }
             guard let descriptor = tableView.sortDescriptors.first,
                 let key = descriptor.key,
                 let column = SortColumn(rawValue: key)
@@ -449,10 +450,36 @@ struct BeadTable: NSViewRepresentable {
             // become an order with nothing on screen to explain it. The
             // indicator is put back to whatever the store still says.
             guard parent.canSort(column) else {
+                // AppKit has already drawn the refused chevron and holds the
+                // refused descriptor, so the gate below must not skip this.
+                indicatorKey = nil
                 applySortIndicator()
                 return
             }
             parent.sort = SortMode.ordering(by: column, ascending: descriptor.ascending)
+        }
+
+        /// Set while the coordinator writes the table's descriptors, so the
+        /// delegate callback that write triggers is not read as a header click.
+        private var isSyncingSortDescriptors = false
+
+        /// Puts AppKit's own descriptors in step with the store's sort.
+        ///
+        /// AppKit decides whether a header click starts a column ascending or
+        /// toggles it from the descriptors it holds, so drawing the chevron
+        /// alone leaves "title ascending" there after the sort moved elsewhere
+        /// and the next click on Title toggles to descending (vbx-cnv).
+        private func syncSortDescriptors(with table: NSTableView) {
+            let wanted: [NSSortDescriptor]
+            if let current = parent.sort.column {
+                wanted = [NSSortDescriptor(key: current.rawValue, ascending: parent.sort.ascending)]
+            } else {
+                wanted = []
+            }
+            guard table.sortDescriptors != wanted else { return }
+            isSyncingSortDescriptors = true
+            table.sortDescriptors = wanted
+            isSyncingSortDescriptors = false
         }
 
         /// Draws the chevron from the store, which is the single source of the
@@ -462,6 +489,7 @@ struct BeadTable: NSViewRepresentable {
             let key = IndicatorKey(
                 columns: table.tableColumns.map(\.identifier.rawValue),
                 sort: parent.sort.column?.rawValue, ascending: parent.sort.ascending)
+            syncSortDescriptors(with: table)
             guard key != indicatorKey else { return }
             indicatorKey = key
             for column in table.tableColumns {
@@ -471,10 +499,7 @@ struct BeadTable: NSViewRepresentable {
                 let column = table.tableColumns.first(where: {
                     $0.identifier.rawValue == current.rawValue
                 })
-            else {
-                table.sortDescriptors = []
-                return
-            }
+            else { return }
             table.setIndicatorImage(
                 NSImage(
                     named: parent.sort.ascending

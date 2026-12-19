@@ -5,6 +5,11 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — The table's sort descriptors follow the store (vbx-cnv)
+
+`BeadTable.Coordinator.applySortIndicator` now sets `NSTableView.sortDescriptors` from the store's sort
+(and after a refused header sort), so the next header click starts or toggles from the right state.
+
 ## 2026-12-18 — vbx-cli's flags declared once, in a table (vbx-q983)
 
 `Sources/VBXCore/FlagSpecs.swift` holds a `FlagSpec(name, kind, aliases, requestKey, usage, help)` for
