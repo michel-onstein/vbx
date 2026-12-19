@@ -160,6 +160,10 @@ type Session struct {
 	historyMu        sync.Mutex
 	historyArtifacts map[string]*correlation.HistoryArtifact
 	historyHead      string // the HEAD historyArtifacts was built for
+	// historyReports caches the assembled report (and triage's converted
+	// copy) per artifact and the inputs assembly adds to it. Guarded by
+	// historyMu; an entry is only valid for the artifact pointer it holds.
+	historyReports map[string]*cachedHistoryReport
 
 	// clockMu serialises use of the analyzer's reference instant. The
 	// analyzer outlives any one call, so each call that reads its clock sets

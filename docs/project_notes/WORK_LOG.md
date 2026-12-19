@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Assembled history report cached (vbx-eolw)
+
+Beside the extraction cache (vbx-avjt), the session now caches the assembled `HistoryReport` per artifact, the scope's
+bead set, the options and the feedback file's size and mtime, and triage's converted copy (bv's type) with it, so the
+JSON round trip runs once. `generated_at` is stamped on a per-call copy; id patterns are read once per call and passed
+to `newCorrelator`. Entries drop with the artifact (HEAD move, refresh, reload). Test:
+`TestAssembledHistoryReportIsCached`. Measured on the small test repo: repeated `file_hotspots` 225 to 194 us/call;
+the saving grows with the bead count.
+
 ## 2026-12-18 — Lazy History lists and diff sheet (vbx-uek8)
 
 The diff sheet's lines, the hotspots list and the orphans list are `LazyVStack`s, so a 10k-line diff no longer lays out

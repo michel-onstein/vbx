@@ -18,11 +18,14 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	bvcorrelation "github.com/Dicklesworthstone/beads_viewer/pkg/correlation"
@@ -195,11 +198,8 @@ const maxHistoryArtifacts = 8
 // historyArtifact returns the extraction for the options, from the
 // session's cache when HEAD has not moved since it was taken. The lock is
 // held through an extraction, so two requests arriving together walk once.
-func (s *Session) historyArtifact(place historyPlace, opts correlation.CorrelatorOptions, refresh bool) (*correlation.HistoryArtifact, error) {
+func (s *Session) historyArtifact(place historyPlace, opts correlation.CorrelatorOptions, refresh bool, patterns []string, compiled []*regexp.Regexp) (*correlation.HistoryArtifact, error) {
 	head := "unborn"
-	// The explicit-id strategy runs during extraction, so the id patterns
-	// are part of what an extraction depends on.
-	patterns, _ := s.historyIDPatterns()
 	var out strings.Builder
 	if err := objgit.Run(context.Background(), place.workDir, []string{"rev-parse", "HEAD"}, nil, &out); err == nil {
 		head = strings.TrimSpace(out.String())
@@ -222,6 +222,7 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 	// touches no bead would otherwise orphan every one of them.
 	if refresh || s.historyArtifacts == nil || s.historyHead != head {
 		s.historyArtifacts = map[string]*correlation.HistoryArtifact{}
+		s.historyReports = nil
 		s.historyHead = head
 	}
 	// remember stores an extraction, emptying the map first when it is full:
@@ -229,10 +230,11 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 	remember := func(k string, art *correlation.HistoryArtifact) {
 		if len(s.historyArtifacts) >= maxHistoryArtifacts {
 			s.historyArtifacts = map[string]*correlation.HistoryArtifact{}
+			s.historyReports = nil
 		}
 		s.historyArtifacts[k] = art
 	}
-	c := s.newCorrelator(place)
+	c := s.newCorrelator(place, compiled)
 
 	// The walk is shared by every report over the same options; causality
 	// adds its target's full record to it rather than walking again.
@@ -266,6 +268,7 @@ func (s *Session) historyArtifact(place historyPlace, opts correlation.Correlato
 func (s *Session) invalidateHistory() {
 	s.historyMu.Lock()
 	s.historyArtifacts = nil
+	s.historyReports = nil
 	s.historyHead = ""
 	s.historyMu.Unlock()
 }
@@ -284,15 +287,39 @@ func beadInfos(issues []model.Issue) []correlation.BeadInfo {
 // unless raw is set (bv's generateRawCorrelationReport, for the verdicts
 // themselves).
 func (s *Session) historyReport(issues []model.Issue, opts correlation.CorrelatorOptions, refresh, raw bool) (*correlation.HistoryReport, historyPlace, error) {
+	r, place, err := s.cachedHistoryReport(issues, opts, refresh, raw)
+	if err != nil {
+		return nil, place, err
+	}
+	return r.stamped(), place, nil
+}
+
+// cachedHistoryReport is the assembled report for the inputs, from the
+// session's cache while its artifact is the one it was built from. A hit
+// skips assembly, the feedback load and the correlator build; the cached
+// value is shared, so callers take it through stamped().
+func (s *Session) cachedHistoryReport(issues []model.Issue, opts correlation.CorrelatorOptions, refresh, raw bool) (*cachedHistoryReport, historyPlace, error) {
 	place, err := s.historyPlace()
 	if err != nil {
 		return nil, place, err
 	}
-	art, err := s.historyArtifact(place, opts, refresh)
+	// Read once per call: each read parses the workspace configuration.
+	patterns, compiled := s.historyIDPatterns()
+	art, err := s.historyArtifact(place, opts, refresh, patterns, compiled)
 	if err != nil {
 		return nil, place, err
 	}
-	c := s.newCorrelator(place)
+	infos := beadInfos(issues)
+	key := historyReportKey(place, opts, infos, raw)
+
+	s.historyMu.Lock()
+	hit := s.historyReports[key]
+	s.historyMu.Unlock()
+	if hit != nil && hit.artifact == art {
+		return hit, place, nil
+	}
+
+	c := s.newCorrelator(place, compiled)
 	if !raw {
 		store := correlation.NewFeedbackStore(place.beadsDir)
 		if err := store.Load(); err != nil {
@@ -300,9 +327,60 @@ func (s *Session) historyReport(issues []model.Issue, opts correlation.Correlato
 		}
 		c = c.WithFeedbackStore(store)
 	}
-	report := c.AssembleReport(beadInfos(issues), opts, art)
-	report.GeneratedAt = robotNow()
-	return report, place, nil
+	entry := &cachedHistoryReport{artifact: art, report: c.AssembleReport(infos, opts, art)}
+	s.historyMu.Lock()
+	// Only while the artifact is still current: a HEAD move or reload while
+	// this assembled has reset the maps, and the entry would be orphaned.
+	if s.historyReports == nil {
+		s.historyReports = map[string]*cachedHistoryReport{}
+	}
+	if len(s.historyReports) >= maxHistoryArtifacts {
+		s.historyReports = map[string]*cachedHistoryReport{}
+	}
+	s.historyReports[key] = entry
+	s.historyMu.Unlock()
+	return entry, place, nil
+}
+
+// cachedHistoryReport is one assembled report and, built on first use for
+// triage, its copy in bv's type. artifact is what it was assembled from.
+type cachedHistoryReport struct {
+	artifact *correlation.HistoryArtifact
+	report   *correlation.HistoryReport
+
+	convertOnce sync.Once
+	converted   *bvcorrelation.HistoryReport
+	convertErr  error
+}
+
+// stamped is a copy of the report with generated_at set to now. The copy is
+// shallow: callers may replace its fields but never edit what they share.
+func (c *cachedHistoryReport) stamped() *correlation.HistoryReport {
+	out := *c.report
+	out.GeneratedAt = robotNow()
+	return &out
+}
+
+// historyReportKey identifies everything assembly depends on beyond the
+// artifact: the scope's beads, the options, whether feedback applies and the
+// feedback file's state (a write changes its size or modification time).
+func historyReportKey(place historyPlace, opts correlation.CorrelatorOptions, infos []correlation.BeadInfo, raw bool) string {
+	h := sha256.New()
+	for _, info := range infos {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", info.ID, info.Title, info.Status)
+	}
+	since := ""
+	if opts.Since != nil {
+		since = opts.Since.UTC().Truncate(time.Minute).Format(time.RFC3339)
+	}
+	feedback := "none"
+	if !raw {
+		if fi, err := os.Stat(filepath.Join(place.beadsDir, correlation.FeedbackFileName)); err == nil {
+			feedback = fmt.Sprintf("%d|%d", fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+	return fmt.Sprintf("%x|%s|%s|%t|%s|%d|%s|%s|%s|%s", h.Sum(nil), place.workDir, place.beadsPath, raw,
+		feedback, opts.Limit, since, opts.BeadID, opts.CausalityBeadID, opts.Revision)
 }
 
 // historyView decodes a history request and resolves its scope.
@@ -625,19 +703,25 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 // scorer takes. The copy and the original share every JSON field name, so a
 // round trip through JSON converts one to the other.
 func (s *Session) triageReport(issues []model.Issue, limit int) (*bvcorrelation.HistoryReport, error) {
-	report, _, err := s.historyReport(issues, correlation.CorrelatorOptions{Limit: limit}, false, false)
+	entry, _, err := s.cachedHistoryReport(issues, correlation.CorrelatorOptions{Limit: limit}, false, false)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(report)
-	if err != nil {
-		return nil, err
+	entry.convertOnce.Do(func() {
+		raw, err := json.Marshal(entry.report)
+		if err != nil {
+			entry.convertErr = err
+			return
+		}
+		entry.converted = &bvcorrelation.HistoryReport{}
+		entry.convertErr = json.Unmarshal(raw, entry.converted)
+	})
+	if entry.convertErr != nil {
+		return nil, entry.convertErr
 	}
-	var converted bvcorrelation.HistoryReport
-	if err := json.Unmarshal(raw, &converted); err != nil {
-		return nil, err
-	}
-	return &converted, nil
+	out := *entry.converted
+	out.GeneratedAt = robotNow()
+	return &out, nil
 }
 
 // feedbackStore opens the workspace's correlation feedback sidecar.
