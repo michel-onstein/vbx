@@ -7,6 +7,13 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.19 — 2026-12-19
+
+### Fixes
+
+- fix(history): recompute uncommitted marks on leaving time travel, and report a failed travel at the scrubber (vbx-dma)
+- feat(sandbox): reopen workspaces through security-scoped bookmarks, and let the App Store build write (vbx-vnv)
+
 ## 0.32.18 — 2026-12-19
 
 ### Fixes
