@@ -29,6 +29,9 @@ type capacityRequest struct {
 	CapacityLabel string `json:"capacity_label"`
 	// NotReadyLabels is bv's opt-in not-ready label-class (--robot-not-ready-labels).
 	NotReadyLabels string `json:"not_ready_labels"`
+	// IncludeInactive is bv's --robot-include-inactive: templates, pinned and
+	// ephemeral beads count as work too.
+	IncludeInactive bool `json:"include_inactive"`
 }
 
 // capacityBottleneck is bv's bottleneck row, field for field.
@@ -128,7 +131,7 @@ func (s *Session) capacity(req []byte) ([]byte, error) {
 		if issue.Status.IsClosed() || issue.Status.IsTombstone() {
 			continue
 		}
-		if issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral {
+		if !r.IncludeInactive && (issue.IsTemplate || issue.Pinned || issue.Status == model.StatusPinned || issue.Ephemeral) {
 			continue
 		}
 		inScope[issue.ID] = true

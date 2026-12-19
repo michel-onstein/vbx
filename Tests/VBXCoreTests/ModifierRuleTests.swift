@@ -291,3 +291,33 @@ func valueErrorsAreNotStrconvs() throws {
         #expect(failure.message == "invalid argument \"maybe\" for \"--x\" flag: must be true or false")
     }
 }
+
+@Test("bv v0.27.0's --brief, --robot-include-inactive and --robot-history-timeout-ms are refused beside the wrong command")
+func v027FlagsRefused() {
+    #expect(ModifierRules.violation(given: ["brief"], isActive: active(command: "robot-next"))
+        == "--brief requires one of --robot-triage, --robot-triage-by-track or --robot-triage-by-label")
+    #expect(ModifierRules.violation(given: ["brief"], isActive: active(command: "robot-triage")) == nil)
+    #expect(ModifierRules.violation(
+        given: ["robot-include-inactive"], isActive: active(command: "robot-plan")) != nil)
+    for command in ["robot-triage", "robot-priority", "robot-insights", "robot-forecast", "robot-capacity", "export"] {
+        #expect(ModifierRules.violation(
+            given: ["robot-include-inactive"], isActive: active(command: command)) == nil)
+    }
+    #expect(ModifierRules.violation(
+        given: ["robot-history-timeout-ms"], isActive: active(command: "robot-priority")) != nil)
+    #expect(ModifierRules.violation(
+        given: ["robot-history-timeout-ms"], isActive: active(command: "robot-next")) == nil)
+}
+
+@Test("The history budget is the flag, else the environment, else the engine's default")
+func historyTimeoutResolution() {
+    let env = ["BV_ROBOT_HISTORY_TIMEOUT_MS": " 250 "]
+    #expect(ModifierRules.resolvedHistoryTimeout(flag: 0, environment: env) == 0)
+    #expect(ModifierRules.resolvedHistoryTimeout(flag: nil, environment: env) == 250)
+    #expect(ModifierRules.resolvedHistoryTimeout(flag: -1, environment: env) == 250)
+    #expect(ModifierRules.resolvedHistoryTimeout(flag: nil, environment: [:]) == nil)
+    #expect(ModifierRules.resolvedHistoryTimeout(
+        flag: nil, environment: ["BV_ROBOT_HISTORY_TIMEOUT_MS": "soon"]) == nil)
+    #expect(ModifierRules.resolvedHistoryTimeout(
+        flag: nil, environment: ["BV_ROBOT_HISTORY_TIMEOUT_MS": "-5"]) == nil)
+}

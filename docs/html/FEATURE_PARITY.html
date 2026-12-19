@@ -1254,7 +1254,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-history</code> (+ <code>--history-limit</code>, <code>--history-since</code>, <code>--min-confidence</code>, label and recipe scope)</td>
-<td>✓ bv's correlator (vbx-k7j); bv's <code>--bead-history ID</code> is <code>vbx-cli --robot-history --id ID</code>. <strong>Not built:</strong> <code>--robot-history-timeout-ms</code>; <code>--as-of</code> reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does</td>
+<td>✓ bv's correlator (vbx-k7j); bv's <code>--bead-history ID</code> is <code>vbx-cli --robot-history --id ID</code>. <code>--as-of</code> reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does</td>
 <td>History view</td>
 <td>6</td>
 </tr>
@@ -1367,8 +1367,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
-<td><code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--brief</code> (bv 0.27)</td>
-<td><strong>Not built:</strong> <code>vbx-cli</code> does not parse them (<code>--brief</code> compacts <code>--robot-triage</code> to its decision fields; <code>--robot-include-inactive</code> adds parked, blocked and container-epic diagnostics; the timeout bounds the history prologue, which vbx caps at a fixed 10 s). Recorded by vbx-987b.1.9; filed as vbx-tk8c</td>
+<td><code>--brief</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code> (bv 0.27)</td>
+<td>✓ (vbx-tk8c) <code>--brief</code> compacts <code>--robot-triage</code> to its decision fields; <code>--robot-include-inactive</code> adds parked, blocked and container-epic diagnostics to triage, priority, insights, forecast and capacity; the timeout (or <code>BV_ROBOT_HISTORY_TIMEOUT_MS</code>) bounds triage's history walk, 0 for unbounded, default 10 s. <code>--robot-next</code> accepts the timeout but does not walk history. Not carried to the script and export surfaces</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>

@@ -176,6 +176,9 @@ public enum FlagSpecs {
 
         // Priority and triage; spelled like commands, so matched as flags.
         FlagSpec("robot-not-ready-labels", .string, request: "not_ready_labels"),
+        FlagSpec("brief", .flag, request: "brief"),
+        FlagSpec("robot-include-inactive", .flag, request: "include_inactive"),
+        FlagSpec("robot-history-timeout-ms", .int, request: "history_timeout_ms"),
         FlagSpec("robot-by-label", .string, request: "by_label"),
         FlagSpec("robot-by-assignee", .string, request: "by_assignee"),
         FlagSpec("robot-max-results", .int, request: "max_results"),

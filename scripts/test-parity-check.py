@@ -706,7 +706,9 @@ def test_triage_feedback_and_not_ready(parity) -> None:
     # lift into.
     triage = [entry for entry in parity.COMPARISONS
               if entry["vbx"] == "robot-triage" and entry.get("compare") is not False
-              and not entry.get("rejects") and "vbx_refuses" not in entry]
+              and not entry.get("rejects") and "vbx_refuses" not in entry
+              # --brief drops the feedback block, and bv's with it.
+              and "--brief" not in entry.get("vbx_args", ())]
     check("every triage run compares bv's feedback block",
           all("feedback" in entry.get("bv_lift", ()) for entry in triage),
           str([entry.get("name", entry["vbx"]) for entry in triage]))
