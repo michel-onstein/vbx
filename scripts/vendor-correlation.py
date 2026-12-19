@@ -42,8 +42,9 @@ DEST = BRIDGE / "correlation"
 MODULE = "github.com/Dicklesworthstone/beads_viewer"
 PACKAGE = "pkg/correlation"
 
-# gitcmd.go is the one file not copied: vbx_gitcmd.go replaces it.
-SKIPPED = {"gitcmd.go"}
+# No file is skipped. gitcmd.go is copied without its gitCommand, which
+# vbx_gitcmd.go replaces; its validateGitRefArg (v0.30.0+) is bv's and is kept.
+SKIPPED: set[str] = set()
 
 # The licence travels with the copy, unmodified, as its rider requires.
 LICENCE = "LICENSE"
@@ -72,6 +73,29 @@ SUBSTITUTIONS = [
     # takes the snapshot path, so a git patch never has to be rendered.
     ("extractor.go", "\tif e.preferSnapshotPath() {\n", "\tif vbxPreferSnapshotPath(e) {\n",
      "always the snapshot extraction"),
+    # gitcmd.go's gitCommand spawns the git binary; vbx_gitcmd.go supplies the
+    # in-process one. Its imports go with it, leaving what validateGitRefArg
+    # needs.
+    ("gitcmd.go",
+     'import (\n\t"context"\n\t"fmt"\n\t"os/exec"\n\t"strings"\n\t"time"\n\n'
+     '\t"github.com/Dicklesworthstone/beads_viewer/pkg/loader"\n)\n',
+     'import (\n\t"fmt"\n\t"strings"\n)\n',
+     "gitcmd.go imports"),
+    ("gitcmd.go",
+     "// gitCommand returns an exec.Cmd for the git binary bound to ctx (issue #166).\n"
+     "// When ctx is cancelled — for example when the --robot-triage history\n"
+     "// prologue's timeout fires — any in-flight git subprocess is killed instead of\n"
+     "// leaking unbounded work. A nil ctx degrades to context.Background() (no\n"
+     "// cancellation), preserving the behavior of legacy constructors that never\n"
+     "// attach a context.\n"
+     "func gitCommand(ctx context.Context, args ...string) *exec.Cmd {\n"
+     "\tif ctx == nil {\n\t\tctx = context.Background()\n\t}\n"
+     "\tcmd := exec.CommandContext(ctx, \"git\", args...)\n"
+     "\tcmd.WaitDelay = time.Second\n"
+     "\tcmd.Env = append(loader.SanitizedGitEnv(), \"GIT_NO_REPLACE_OBJECTS=1\")\n"
+     "\treturn cmd\n}\n",
+     "// gitCommand is vbx's, in vbx_gitcmd.go: it answers from the object store.\n",
+     "gitCommand removed"),
 ]
 
 

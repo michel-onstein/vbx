@@ -74,6 +74,11 @@ func commandShape(args []string) string {
 		if a == "--" {
 			break
 		}
+		if a == "--end-of-options" {
+			// A separator, not a mode: bv v0.30.0 puts it before every
+			// revision, and objgit reads the line the same either way.
+			continue
+		}
 		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--format=") &&
 			!strings.HasPrefix(a, "--since=") && !strings.HasPrefix(a, "--until=") &&
 			!strings.HasPrefix(a, "-n") {
