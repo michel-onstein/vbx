@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — objgit reads bv v0.30.0's `--end-of-options` and `**/.beads/**` exclude (vbx-987b, groundwork)
+
+A trial bump to beads_viewer v0.30.0 fails every history test on two command-line changes in its correlator:
+`--end-of-options` before each revision, and a `:(exclude,glob)**/.beads/**` pathspec. `objgit`'s `log` and
+`show` now take the separator, and the pathspec parser takes `**/<name>/**` — a directory of that name at any
+depth, by whole component, anchored at the command's directory. Anything else under `**/` is still refused.
+`TestEndOfOptionsAndNestedExcludesMatchGit` checks both against real git from the root and a subdirectory. The
+engine stays on v0.26.0: the bump itself leaves 33 Go tests and about 395 parity comparisons differing, and its
+work in progress is on `wip/vbx-987b-bv-030`.
+
 ## 2026-12-18 — Leaving time travel recomputes the marks; a failed travel is reported at the scrubber (vbx-dma)
 
 `returnToNow()` is now async and runs `refreshDirtyState()`, which had set the marks to unknown while travelling.
