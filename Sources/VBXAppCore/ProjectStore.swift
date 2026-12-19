@@ -180,22 +180,26 @@ public final class ProjectStore: ObservableObject {
     @Published public private(set) var deferred: Set<String> = []
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
-    @Published public private(set) var labelAnalysis: LabelAnalysis = .empty
-    @Published public private(set) var labelFlow: LabelFlow = .empty
-    @Published public private(set) var labelAttention: LabelAttention = .empty
-    @Published public private(set) var triage: Triage = .empty
+    /// Everything that describes the open workspace and nothing else, as one
+    /// value replaced wholesale by every open (``WorkspaceScope``). The
+    /// properties below that read and write through it are its fields.
+    @Published private var scope = WorkspaceScope()
+    public private(set) var labelAnalysis: LabelAnalysis { get { scope.labelAnalysis } set { scope.labelAnalysis = newValue } }
+    public private(set) var labelFlow: LabelFlow { get { scope.labelFlow } set { scope.labelFlow = newValue } }
+    public private(set) var labelAttention: LabelAttention { get { scope.labelAttention } set { scope.labelAttention = newValue } }
+    public private(set) var triage: Triage { get { scope.triage } set { scope.triage = newValue } }
     /// The triage feedback summary the panel shows: the block triage was
     /// scored with, or — when triage omits it, as bv does with no verdict on
     /// file — the engine's `triage_feedback`, which still names how many
     /// verdicts the weights wait for. Nil only until the first triage loads.
-    @Published public private(set) var triageFeedbackState: TriageFeedback?
+    public private(set) var triageFeedbackState: TriageFeedback? { get { scope.triageFeedbackState } set { scope.triageFeedbackState = newValue } }
     /// Verdicts given from this window, by bead, so a row shows which one it
     /// got. Cleared by a reset and by opening another workspace; the counts
     /// themselves always come from the engine.
-    @Published public private(set) var triageVerdicts: [String: TriageVerdict] = [:]
+    public private(set) var triageVerdicts: [String: TriageVerdict] { get { scope.triageVerdicts } set { scope.triageVerdicts = newValue } }
     /// Why the last feedback write failed — say, a workspace this process may
     /// read but not write. Cleared by the next one that succeeds.
-    @Published public private(set) var triageFeedbackError: String?
+    public private(set) var triageFeedbackError: String? { get { scope.triageFeedbackError } set { scope.triageFeedbackError = newValue } }
     @Published public private(set) var info: WorkspaceInfo?
     /// The path the open workspace was opened from, standardised exactly as
     /// ``RecentWorkspaces/record(_:)`` stores it; nil when nothing is open.
@@ -337,7 +341,7 @@ public final class ProjectStore: ObservableObject {
     /// one.** The report's own property holds its empty value meanwhile, so
     /// nothing has to unwrap it, but a view showing it asks
     /// ``unavailableReason(_:)`` first. See ``EngineReport``.
-    @Published public internal(set) var unavailable: [EngineReport: String] = [:]
+    public internal(set) var unavailable: [EngineReport: String] { get { scope.unavailable } set { scope.unavailable = newValue } }
 
     /// Why `report` is unavailable, or nil when its last read succeeded.
     public func unavailableReason(_ report: EngineReport) -> String? {
@@ -348,6 +352,11 @@ public final class ProjectStore: ObservableObject {
     /// injects an engine failure through. Consulted by ``fetch(_:_:)``, so a
     /// test proves the call site goes through it rather than past it.
     var injectedFailures: [EngineReport: any Error] = [:]
+
+    /// Held by ``fetch(_:_:)`` before it reads, per report: the seam a test
+    /// slows one read down through, to open another workspace while it is in
+    /// flight (vbx-2k3f).
+    var answerGate: [EngineReport: @MainActor () async -> Void] = [:]
 
     /// Swallows an injected failure the way every call site did before
     /// vbx-twy — an empty report and nothing on record — so a snapshot can
@@ -373,15 +382,26 @@ public final class ProjectStore: ObservableObject {
     func fetch<Value>(
         _ report: EngineReport, _ call: () async throws -> Value
     ) async -> Value? {
+        // A read that was answered for a workspace since left records nothing
+        // and returns nil: its success or failure says nothing about the one
+        // now open. A caller still checks ``isCurrent(_:)`` before it
+        // publishes, because nil reads as "failed" to one that falls back to
+        // the empty value.
+        let generation = workspaceGeneration
+        // Suspends here in a test, so the workspace can change under a read
+        // that has started — the late answer ``isCurrent(_:)`` must refuse.
+        if let gate = answerGate[report] { await gate() }
         do {
             if let failure = injectedFailures[report] {
                 if swallowsInjectedFailures { return nil }
                 throw failure
             }
             let value = try await call()
+            guard isCurrent(generation) else { return nil }
             unavailable[report] = nil
             return value
         } catch {
+            guard isCurrent(generation) else { return nil }
             unavailable[report] = error.localizedDescription
             return nil
         }
@@ -463,7 +483,7 @@ public final class ProjectStore: ObservableObject {
     /// publishing, so an answer for the workspace being left is never shown
     /// against the one just opened. History has its own, which also moves
     /// on a reload.
-    private var workspaceGeneration = 0
+    private(set) var workspaceGeneration = 0
     /// A refresh asked for while a walk was running. The walk reads the
     /// repository once, so a commit that lands mid-walk is not in its report;
     /// the request is kept and the walk runs again when this one finishes,
@@ -489,14 +509,14 @@ public final class ProjectStore: ObservableObject {
     @Published public private(set) var timeTravelLoading = false
 
     // MARK: Static site export
-    @Published public private(set) var siteBundle: SiteBundle = .empty
-    @Published public private(set) var sitePreview: SitePreview = .empty
-    @Published public private(set) var siteDeployment: SiteDeployment = .empty
+    public private(set) var siteBundle: SiteBundle { get { scope.siteBundle } set { scope.siteBundle = newValue } }
+    public private(set) var sitePreview: SitePreview { get { scope.sitePreview } set { scope.sitePreview = newValue } }
+    public private(set) var siteDeployment: SiteDeployment { get { scope.siteDeployment } set { scope.siteDeployment = newValue } }
     @Published public private(set) var siteBusy = false
-    @Published public private(set) var siteError: String?
+    public private(set) var siteError: String? { get { scope.siteError } set { scope.siteError = newValue } }
 
     // MARK: Repositories
-    @Published public private(set) var repos: RepoList = .empty { didSet { invalidateDerived() } }
+    public private(set) var repos: RepoList { get { scope.repos } set { scope.repos = newValue; invalidateDerived() } }
     /// Repositories the list is narrowed to. Empty means all of them.
     @Published public var repoFilter: Set<String> = [] { didSet { invalidateDerived() } }
 
@@ -515,16 +535,16 @@ public final class ProjectStore: ObservableObject {
     /// Per window, like the mode and the preset beside it in the scope bar.
     @Published public var searchMinScore: Double? { didSet { invalidateDerived() } }
     @Published public private(set) var searchPresets: SearchPresetList = .empty
-    @Published public private(set) var searchResults: SearchResults = .empty { didSet { invalidateDerived() } }
+    public private(set) var searchResults: SearchResults { get { scope.searchResults } set { scope.searchResults = newValue; invalidateDerived() } }
     @Published public private(set) var searchInFlight = false
 
     // MARK: Sprints
-    @Published public private(set) var sprints: SprintList = .empty
-    @Published public private(set) var burndown: Burndown = .empty
-    @Published public private(set) var capacity: Capacity = .empty
-    @Published public private(set) var sprintError: String?
+    public private(set) var sprints: SprintList { get { scope.sprints } set { scope.sprints = newValue } }
+    public private(set) var burndown: Burndown { get { scope.burndown } set { scope.burndown = newValue } }
+    public private(set) var capacity: Capacity { get { scope.capacity } set { scope.capacity = newValue } }
+    public private(set) var sprintError: String? { get { scope.sprintError } set { scope.sprintError = newValue } }
     /// Which sprint the dashboard is showing. Empty means the active one.
-    @Published public var selectedSprintID: String = ""
+    public var selectedSprintID: String { get { scope.selectedSprintID } set { scope.selectedSprintID = newValue } }
     @Published public var capacityAgents: Int = 1
 
     // MARK: Recipes
@@ -536,16 +556,16 @@ public final class ProjectStore: ObservableObject {
     @Published public private(set) var recipeTruncated = false
 
     // MARK: Alerts
-    @Published public private(set) var alerts: AlertReport = .empty
+    public private(set) var alerts: AlertReport { get { scope.alerts } set { scope.alerts = newValue } }
     /// The alert report with no filter applied, kept beside `alerts`: the
     /// pickers' choices, the empty state and the announced set come from this.
-    @Published public private(set) var unfilteredAlerts: AlertReport = .empty
+    public private(set) var unfilteredAlerts: AlertReport { get { scope.unfilteredAlerts } set { scope.unfilteredAlerts = newValue } }
     /// Critical alerts already seen by the last good unfiltered read; nil
     /// before the first one.
-    private var announcedCriticalIDs: Set<String>?
+    private var announcedCriticalIDs: Set<String>? { get { scope.announcedCriticalIDs } set { scope.announcedCriticalIDs = newValue } }
     /// Replaces the system notification centre in tests.
     var alertDelivery: (([HealthAlert]) async -> Void)?
-    @Published public private(set) var baseline: BaselineInfo = .empty
+    public private(set) var baseline: BaselineInfo { get { scope.baseline } set { scope.baseline = newValue } }
     @Published public var alertSeverityFilter: AlertSeverity?
     @Published public var alertTypeFilter: String?
     @Published public var alertLabelFilter: String?
@@ -980,6 +1000,10 @@ public final class ProjectStore: ObservableObject {
         historyGeneration &+= 1
         workspaceGeneration &+= 1
         historyTask?.cancel()
+        // Every open, whether it then succeeds or fails: nothing the store
+        // held for the workspace being left describes this one, and a failed
+        // open leaves no workspace for it to describe.
+        replaceWorkspaceScope()
 
         do {
             // The app links a commit naming any of the workspace's br-minted
@@ -993,7 +1017,6 @@ public final class ProjectStore: ObservableObject {
             // filters — or nothing at all.
             if info.source != previousSource {
                 resetWorkspaceFilters()
-                resetWorkspaceScopedState()
                 // The report describes a repository, and this is a different
                 // one. Left in place it would be the previous workspace's
                 // commits shown against these beads — and for a workspace with
@@ -1007,12 +1030,6 @@ public final class ProjectStore: ObservableObject {
                 // (vbx-bcq). The scrubber reloads per source.
                 revisions = .empty
                 returnToNow()
-                // Every failure on record was a failure to read the
-                // workspace being left.
-                unavailable = [:]
-                // Verdicts name beads of the workspace being left.
-                triageVerdicts = [:]
-                triageFeedbackError = nil
             }
             try await refreshAll()
             // Positions name beads, and the previous workspace's beads do not
@@ -1062,17 +1079,7 @@ public final class ProjectStore: ObservableObject {
             self.edges = []
             // Nothing below belongs to a workspace that is now not open.
             resetWorkspaceFilters()
-            resetWorkspaceScopedState()
             resetHistory()
-            labelAnalysis = .empty
-            labelFlow = .empty
-            labelAttention = .empty
-            triage = .empty
-            alerts = .empty
-            unfilteredAlerts = .empty
-            announcedCriticalIDs = nil
-            baseline = .empty
-            repos = .empty
         }
     }
 
@@ -1396,18 +1403,40 @@ public final class ProjectStore: ObservableObject {
     }
 
     private func refreshAll() async throws {
-        issues = try await engine.issues()
-        metrics = try await engine.metrics()
-        applyReadiness(try await engine.readiness())
-        plan = try await engine.executionPlan()
-        edges = try await engine.graphEdges()
+        let generation = workspaceGeneration
+        // Each answer is checked before it is published: a reload still
+        // reading when another workspace opens must not write the old one's
+        // beads or reports over the new one's.
+        let freshIssues = try await engine.issues()
+        guard isCurrent(generation) else { return }
+        issues = freshIssues
+        let freshMetrics = try await engine.metrics()
+        guard isCurrent(generation) else { return }
+        metrics = freshMetrics
+        let freshReadiness = try await engine.readiness()
+        guard isCurrent(generation) else { return }
+        applyReadiness(freshReadiness)
+        let freshPlan = try await engine.executionPlan()
+        guard isCurrent(generation) else { return }
+        plan = freshPlan
+        let freshEdges = try await engine.graphEdges()
+        guard isCurrent(generation) else { return }
+        edges = freshEdges
         // Label analytics are advisory, so a failure here must not block the
         // load — but it is published, not swallowed: a failed report shown as
         // "No labels" is a claim about the workspace nobody made.
-        labelAnalysis = await fetch(.labelHealth) { try await engine.labelHealth() } ?? .empty
-        labelFlow = await fetch(.labelFlow) { try await engine.labelFlow() } ?? .empty
-        labelAttention = await fetch(.labelAttention) { try await engine.labelAttention() } ?? .empty
-        repos = await fetch(.repos) { try await engine.repos() } ?? .empty
+        let health = await fetch(.labelHealth) { try await engine.labelHealth() } ?? .empty
+        guard isCurrent(generation) else { return }
+        labelAnalysis = health
+        let flow = await fetch(.labelFlow) { try await engine.labelFlow() } ?? .empty
+        guard isCurrent(generation) else { return }
+        labelFlow = flow
+        let attention = await fetch(.labelAttention) { try await engine.labelAttention() } ?? .empty
+        guard isCurrent(generation) else { return }
+        labelAttention = attention
+        let freshRepos = await fetch(.repos) { try await engine.repos() } ?? .empty
+        guard isCurrent(generation) else { return }
+        repos = freshRepos
         // Spotlight is refreshed on every load so a deleted bead stops being
         // findable; the indexer removes what vanished, in the background.
         updateSpotlightIndex()
@@ -1415,8 +1444,10 @@ public final class ProjectStore: ObservableObject {
         // Alerts are cheap once the analysis exists, and they are the one
         // thing a user wants to see without asking.
         await refreshAlerts()
+        guard isCurrent(generation) else { return }
         // Triage depends on Phase-2 scores; it is refreshed again once they land.
-        await publishTriage(await fetch(.triage) { try await engine.triage() })
+        await publishTriage(await fetch(.triage) { try await engine.triage() }, generation: generation)
+        guard isCurrent(generation) else { return }
         rebuildUnblocksCache()
         reloadStamp &+= 1
         // Drop ids the reload removed, and fall back to the first row when
@@ -1444,17 +1475,23 @@ public final class ProjectStore: ObservableObject {
         guard isLoaded, !metrics.hasPhase2Values, !phase2InFlight else { return }
         phase2InFlight = true
         defer { phase2InFlight = false }
+        let generation = workspaceGeneration
         do {
             triageNeedsRefresh = true
-            metrics =
+            let full =
                 metrics.phase2Ready
                 ? try await engine.computeFullMetrics()
                 : try await engine.waitForPhase2()
-            applyReadiness(try await engine.readiness())
+            guard isCurrent(generation) else { return }
+            metrics = full
+            let freshReadiness = try await engine.readiness()
+            guard isCurrent(generation) else { return }
+            applyReadiness(freshReadiness)
             // Recommendations are scored from PageRank and betweenness, so
             // they are only meaningful once Phase 2 has landed.
             if triageNeedsRefresh {
-                await publishTriage(await fetch(.triage) { try await engine.triage() })
+                await publishTriage(
+                    await fetch(.triage) { try await engine.triage() }, generation: generation)
                 triageNeedsRefresh = false
             }
         } catch {
@@ -1471,7 +1508,10 @@ public final class ProjectStore: ObservableObject {
 
     public func loadSearchPresets() async {
         guard isLoaded, searchPresets.presets.isEmpty else { return }
-        searchPresets = await fetch(.searchPresets) { try await engine.searchPresets() } ?? .empty
+        let generation = workspaceGeneration
+        let fresh = await fetch(.searchPresets) { try await engine.searchPresets() } ?? .empty
+        guard isCurrent(generation) else { return }
+        searchPresets = fresh
     }
 
     /// Runs the engine-backed search for the current query text.
@@ -1516,7 +1556,7 @@ public final class ProjectStore: ObservableObject {
                     } ?? .empty
             }
             // An answer to a question that has since changed is not published.
-            if !searchRerunPending, generation == workspaceGeneration { searchResults = results }
+            if !searchRerunPending, isCurrent(generation) { searchResults = results }
         } while searchRerunPending
     }
 
@@ -1558,7 +1598,7 @@ public final class ProjectStore: ObservableObject {
         sprintError = nil
 
         let loaded = await fetch(.sprints) { try await engine.sprints() } ?? .empty
-        guard generation == workspaceGeneration else { return }
+        guard isCurrent(generation) else { return }
         sprints = loaded
         // No sprint file at all is a normal state for a workspace, not an
         // error, so it is reported by the empty list rather than a message.
@@ -1573,10 +1613,10 @@ public final class ProjectStore: ObservableObject {
         do {
             let target = selectedSprintID.isEmpty ? "current" : selectedSprintID
             let fresh = try await engine.burndown(sprintID: target)
-            guard generation == workspaceGeneration else { return }
+            guard isCurrent(generation) else { return }
             burndown = fresh
         } catch {
-            guard generation == workspaceGeneration else { return }
+            guard isCurrent(generation) else { return }
             // The commonest case by far: sprints exist but none spans today.
             burndown = .empty
             sprintError = error.localizedDescription
@@ -1589,7 +1629,7 @@ public final class ProjectStore: ObservableObject {
         guard isLoaded else { return }
         let generation = workspaceGeneration
         let fresh = await fetch(.capacity) { try await engine.capacity(agents: capacityAgents) } ?? .empty
-        guard generation == workspaceGeneration else { return }
+        guard isCurrent(generation) else { return }
         capacity = fresh
     }
 
@@ -1597,7 +1637,10 @@ public final class ProjectStore: ObservableObject {
 
     public func loadRecipes() async {
         guard isLoaded else { return }
-        recipes = await fetch(.recipes) { try await engine.recipes() } ?? .empty
+        let generation = workspaceGeneration
+        let fresh = await fetch(.recipes) { try await engine.recipes() } ?? .empty
+        guard isCurrent(generation) else { return }
+        recipes = fresh
     }
 
     /// Applies a recipe: filter, sort and view, together.
@@ -1675,20 +1718,24 @@ public final class ProjectStore: ObservableObject {
         alertLabelFilter = nil
     }
 
-    /// Everything else a workspace owns that is not a bead or a filter, put
-    /// back to what a fresh store holds: the sprint selection and what was
-    /// loaded for it, the engine search results and the site export wizard.
-    /// One place, so a new piece of per-workspace state has one list to join
-    /// instead of three (vbx-thv).
-    func resetWorkspaceScopedState() {
-        sprints = .empty
-        burndown = .empty
-        capacity = .empty
-        sprintError = nil
-        selectedSprintID = ""
-        searchResults = .empty
-        resetSiteExport()
+    /// Puts everything a workspace owns that is not a bead, a filter or the
+    /// history report back to what a fresh store holds, by replacing
+    /// ``WorkspaceScope`` wholesale — so a field added to it is covered
+    /// without being named here (vbx-2k3f). A running site preview is stopped
+    /// first: it serves the previous workspace's bundle.
+    func replaceWorkspaceScope() {
+        if scope.sitePreview.isRunning {
+            let path = scope.sitePreview.bundlePath
+            Task { [engine] in try? await engine.stopPreview(bundlePath: path) }
+        }
+        scope = WorkspaceScope()
     }
+
+    /// Whether an answer awaited under `generation` still belongs to the
+    /// workspace on screen. Every loader that awaits the engine takes
+    /// ``workspaceGeneration`` before it starts and publishes only if this
+    /// holds.
+    func isCurrent(_ generation: Int) -> Bool { generation == workspaceGeneration }
 
     /// Whether beads can be edited right now.
     ///
@@ -2112,7 +2159,8 @@ public final class ProjectStore: ObservableObject {
     /// Phase 2 lands, the old ranking was scored without the metrics it now
     /// needs, so it is as wrong as an empty one — and the panels say the
     /// ranking is unavailable instead of "Nothing is actionable right now".
-    private func publishTriage(_ fresh: Triage?) async {
+    private func publishTriage(_ fresh: Triage?, generation: Int) async {
+        guard isCurrent(generation) else { return }
         triage = fresh ?? .empty
         if let block = fresh?.feedback {
             triageFeedbackState = block
@@ -2123,8 +2171,9 @@ public final class ProjectStore: ObservableObject {
             triageFeedbackState = nil
             unavailable[.triageFeedback] = nil
         } else {
-            triageFeedbackState =
-                await fetch(.triageFeedback) { try await engine.triageFeedback() }?.feedback
+            let state = await fetch(.triageFeedback) { try await engine.triageFeedback() }?.feedback
+            guard isCurrent(generation) else { return }
+            triageFeedbackState = state
         }
     }
 
@@ -2143,12 +2192,15 @@ public final class ProjectStore: ObservableObject {
     /// and changes nothing else.
     public func recordTriageFeedback(_ verdict: TriageVerdict, for id: String) async {
         guard isLoaded else { return }
+        let generation = workspaceGeneration
         do {
             try await engine.recordTriageFeedback(id: id, verdict: verdict)
         } catch {
+            guard isCurrent(generation) else { return }
             triageFeedbackError = error.localizedDescription
             return
         }
+        guard isCurrent(generation) else { return }
         triageFeedbackError = nil
         triageVerdicts[id] = verdict
         await reload()
@@ -2158,12 +2210,15 @@ public final class ProjectStore: ObservableObject {
     /// reloads so the ranking returns to the default weights.
     public func resetTriageFeedback() async {
         guard isLoaded else { return }
+        let generation = workspaceGeneration
         do {
             try await engine.resetTriageFeedback()
         } catch {
+            guard isCurrent(generation) else { return }
             triageFeedbackError = error.localizedDescription
             return
         }
+        guard isCurrent(generation) else { return }
         triageFeedbackError = nil
         triageVerdicts = [:]
         await reload()
@@ -2213,7 +2268,7 @@ public final class ProjectStore: ObservableObject {
             }
         }
         let freshBaseline = await fetch(.baseline) { try await engine.baselineInfo() } ?? .empty
-        guard generation == workspaceGeneration else { return }
+        guard isCurrent(generation) else { return }
         alerts = filtered ?? .empty
         unfilteredAlerts = unfiltered ?? .empty
         baseline = freshBaseline
@@ -2248,8 +2303,11 @@ public final class ProjectStore: ObservableObject {
     /// Records the current graph as the point drift is measured from.
     public func saveBaseline(description: String) async {
         guard isLoaded else { return }
+        let generation = workspaceGeneration
         do {
-            baseline = try await engine.saveBaseline(description: description)
+            let saved = try await engine.saveBaseline(description: description)
+            guard isCurrent(generation) else { return }
+            baseline = saved
             // A new baseline changes every delta, so the alerts are recomputed
             // rather than left describing the previous one.
             await refreshAlerts()
@@ -2275,7 +2333,10 @@ public final class ProjectStore: ObservableObject {
             unavailable[.revisions] = nil
             return
         }
-        revisions = await fetch(.revisions) { try await engine.revisions() } ?? .empty
+        let generation = workspaceGeneration
+        let fresh = await fetch(.revisions) { try await engine.revisions() } ?? .empty
+        guard isCurrent(generation) else { return }
+        revisions = fresh
     }
 
     /// Compares the current bead set against `revision`.
@@ -2618,13 +2679,17 @@ public final class ProjectStore: ObservableObject {
         siteError = nil
         defer { siteBusy = false }
 
+        let generation = workspaceGeneration
         do {
-            siteBundle = try await engine.exportSite(
+            let bundle = try await engine.exportSite(
                 outputDir: directory.path, title: title,
                 interactiveGraph: interactiveGraph, githubWorkflow: githubWorkflow)
+            guard isCurrent(generation) else { return }
+            siteBundle = bundle
             // A new bundle invalidates any previous deployment result.
             siteDeployment = .empty
         } catch {
+            guard isCurrent(generation) else { return }
             siteError = error.localizedDescription
             siteBundle = .empty
         }
@@ -2635,9 +2700,13 @@ public final class ProjectStore: ObservableObject {
         guard siteBundle.isBuilt, !siteBusy else { return }
         siteBusy = true
         defer { siteBusy = false }
+        let generation = workspaceGeneration
         do {
-            sitePreview = try await engine.previewSite(bundlePath: siteBundle.outputDir)
+            let preview = try await engine.previewSite(bundlePath: siteBundle.outputDir)
+            guard isCurrent(generation) else { return }
+            sitePreview = preview
         } catch {
+            guard isCurrent(generation) else { return }
             siteError = error.localizedDescription
             sitePreview = .empty
         }
@@ -2667,11 +2736,15 @@ public final class ProjectStore: ObservableObject {
         siteError = nil
         defer { siteBusy = false }
 
+        let generation = workspaceGeneration
         do {
-            siteDeployment = try await engine.deployToGitHub(
+            let deployment = try await engine.deployToGitHub(
                 bundlePath: siteBundle.outputDir, repo: repo,
                 token: token, isPrivate: isPrivate)
+            guard isCurrent(generation) else { return }
+            siteDeployment = deployment
         } catch {
+            guard isCurrent(generation) else { return }
             siteError = error.localizedDescription
             siteDeployment = .empty
         }

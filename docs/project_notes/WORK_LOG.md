@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Workspace-scoped state is one value, and every loader checks the generation (vbx-2k3f)
+
+Finishes vbx-thv. `WorkspaceScope` (VBXAppCore) holds the label, triage, repository, alert, baseline, sprint, search
+result, site export and unavailable-report state; `ProjectStore` keeps one and every `open(path:)` replaces it
+wholesale, success or failure, so a new field cannot be forgotten. `resetWorkspaceScopedState()` and the open failure
+branch's hand-written list are gone. `fetch`, `refreshAll`, `computePhase2`, `publishTriage`, search presets, recipes,
+revisions, baseline, triage feedback and the site export steps now check `isCurrent(generation)` before publishing.
+Tests: `WorkspaceScopeTests` (a failed open leaves nothing; a late label-flow or triage answer is refused). History and
+time travel keep their own resets.
+
 ## 2026-12-18 — Assembled history report cached (vbx-eolw)
 
 Beside the extraction cache (vbx-avjt), the session now caches the assembled `HistoryReport` per artifact, the scope's
