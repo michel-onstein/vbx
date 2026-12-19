@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
@@ -41,7 +42,14 @@ type scopeRequest struct {
 	// Recipe is a recipe name or a .yaml/.yml path, resolved as bv resolves
 	// --recipe (resolveRecipe).
 	Recipe string `json:"recipe"`
+	// GraphRoot is bv v0.30.0's --graph-root, which scopes every robot command
+	// to the descendant subgraph of one bead. triage, next and graph take it
+	// through their own request fields, as they did before it was global.
+	GraphRoot string `json:"graph_root"`
 }
+
+// rooted reports whether the request names a --graph-root.
+func (sc scopeRequest) rooted() bool { return strings.TrimSpace(sc.GraphRoot) != "" }
 
 // robotView is the issue set a robot method answers over.
 type robotView struct {
@@ -65,8 +73,10 @@ type robotView struct {
 	asOf *asOfInfo
 }
 
-// scoped reports whether a label or a recipe narrowed the view.
-func (v robotView) scoped() bool { return v.scope.label != "" || v.scope.recipe != "" }
+// scoped reports whether a label, a recipe or a --graph-root narrowed the view.
+func (v robotView) scoped() bool {
+	return v.scope.label != "" || v.scope.recipe != "" || v.scope.graphRoot != ""
+}
 
 // wholeView is the session's whole analysis set, unscoped.
 func (s *Session) wholeView() robotView {
@@ -83,13 +93,16 @@ func (s *Session) view(sc scopeRequest) (robotView, error) {
 	if analyzer != nil {
 		v.dataHash = analyzer.DataHash()
 	}
-	if sc.Label == "" && sc.Recipe == "" {
+	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
 		return v, nil
 	}
 
 	scoped, candidates, err := s.scopeSelection(issues, s.readinessIndex(), stats, sc)
 	if err != nil {
 		return robotView{}, err
+	}
+	if sc.rooted() {
+		v.dataHash = rootedDataHash(issues, sc)
 	}
 
 	// The scoped analyzer is this call's alone; the methods that read its
@@ -106,7 +119,9 @@ func (s *Session) view(sc scopeRequest) (robotView, error) {
 			selected = append(selected, issue.ID)
 		}
 	}
-	v.scope = provenanceScope{label: sc.Label, recipe: sc.Recipe, candidates: selected}
+	v.scope = provenanceScope{
+		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), candidates: selected,
+	}
 	return v, nil
 }
 
@@ -135,6 +150,26 @@ func (s *Session) scopeSelection(
 		for _, id := range subgraph.CoreIssues {
 			candidates[id] = true
 		}
+	}
+
+	if sc.rooted() {
+		sub, found := rootedSubgraph(scoped, candidates, sc.GraphRoot)
+		if !found {
+			return nil, nil, errRootNotFound(strings.TrimSpace(sc.GraphRoot))
+		}
+		inRoot := make(map[string]bool, len(sub))
+		for _, issue := range sub {
+			inRoot[issue.ID] = true
+		}
+		// bv narrows the candidates to the subgraph, whatever the label made
+		// them.
+		narrowed := make(map[string]bool, len(inRoot))
+		for id := range inRoot {
+			if candidates == nil || candidates[id] {
+				narrowed[id] = true
+			}
+		}
+		scoped, candidates = sub, narrowed
 	}
 
 	if sc.Recipe != "" {
@@ -182,4 +217,57 @@ func (s *Session) scopedView(req []byte) (robotView, error) {
 // request that is absent or names no scope is the unscoped view.
 func parseScopeRequest(req []byte) (scopeRequest, error) {
 	return decode[scopeRequest](req)
+}
+
+// rootedSubgraph is the half of bv's scopeLoadedIssues that extracts a
+// --graph-root: the descendants of the root among the issues, found only when
+// the root is one of the candidates the label left (nil means all).
+func rootedSubgraph(issues []model.Issue, candidates map[string]bool, root string) ([]model.Issue, bool) {
+	root = strings.TrimSpace(root)
+	if candidates != nil && !candidates[root] {
+		return nil, false
+	}
+	return descendantSubgraph(issues, root)
+}
+
+// rootedDataHash is the data hash bv's envelope carries under a --graph-root:
+// the rooted subgraph's own, taken before any recipe narrows it further.
+func rootedDataHash(source []model.Issue, sc scopeRequest) string {
+	subgraph, _ := rootedSubgraph(
+		scopedLabelIssues(source, sc.Label), candidatesAfterLabel(source, sc.Label), sc.GraphRoot)
+	return analysis.ComputeDataHash(subgraph)
+}
+
+// isRootNotFound reports whether err is bv's "Root issue not found".
+func isRootNotFound(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), "Root issue not found")
+}
+
+// scopedLabelIssues is the issue set after the label step alone: the label's
+// subgraph, or the whole source without one.
+func scopedLabelIssues(source []model.Issue, label string) []model.Issue {
+	if label == "" {
+		return source
+	}
+	subgraph := analysis.ComputeLabelSubgraph(source, label)
+	out := make([]model.Issue, 0, len(subgraph.AllIssues))
+	for _, id := range subgraph.AllIssues {
+		if issue, ok := subgraph.IssueMap[id]; ok {
+			out = append(out, issue)
+		}
+	}
+	return out
+}
+
+// candidatesAfterLabel is the label's core beads, nil without a label.
+func candidatesAfterLabel(source []model.Issue, label string) map[string]bool {
+	if label == "" {
+		return nil
+	}
+	subgraph := analysis.ComputeLabelSubgraph(source, label)
+	out := make(map[string]bool, len(subgraph.CoreIssues))
+	for _, id := range subgraph.CoreIssues {
+		out[id] = true
+	}
+	return out
 }

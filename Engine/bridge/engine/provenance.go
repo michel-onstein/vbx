@@ -329,6 +329,9 @@ func asOfProvenance(dataHash string, scope provenanceScope) map[string]any {
 	if scope.recipe != "" {
 		named["recipe"] = scope.recipe
 	}
+	if scope.graphRoot != "" {
+		named["graph_root"] = scope.graphRoot
+	}
 	if len(scope.asOf.unsupported) > 0 {
 		named["unsupported"] = scope.asOf.unsupported
 	}

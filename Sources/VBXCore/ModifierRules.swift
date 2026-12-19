@@ -114,12 +114,6 @@ public enum ModifierRules {
             "graph-format", requires: ["robot-graph"], section: .graph,
             usage: "--graph-format json|dot|mermaid", help: "The export's format"),
         ModifierRule(
-            "graph-root",
-            requires: ["robot-graph", "robot-triage", "robot-triage-by-track", "robot-triage-by-label",
-                       "robot-next"],
-            section: .graph, usage: "--graph-root ID",
-            help: "The subgraph below a bead: what the graph exports, and what triage and next rank"),
-        ModifierRule(
             "graph-depth", requires: ["robot-graph"], section: .graph,
             usage: "--graph-depth N", help: "How deep below --graph-root (default 0, unlimited)"),
         ModifierRule(
@@ -225,6 +219,25 @@ public enum ModifierRules {
         ModifierRule(
             "robot-by-assignee", requires: ["robot-priority"], section: .priority,
             usage: "--robot-by-assignee A", help: "Only recommendations for the assignee's beads"),
+        // bv v0.30.0 appends this rule after the others, and only for a
+        // non-TUI invocation: --graph-root scopes every robot command below.
+        ModifierRule(
+            "graph-root",
+            requires: [
+                "robot-graph", "robot-triage", "robot-triage-by-track", "robot-triage-by-label",
+                "robot-next", "robot-plan", "robot-insights", "robot-priority", "robot-forecast",
+                "robot-capacity", "robot-burndown", "robot-sprint-list", "robot-sprint-show",
+                "robot-alerts", "robot-suggest", "robot-label-health", "robot-label-flow",
+                "robot-label-attention", "robot-blocker-chain", "robot-whatif", "robot-check-dep",
+                "robot-history", "bead-history", "robot-orphans", "robot-file-hotspots",
+                "robot-file-beads", "robot-file-relations", "robot-related", "robot-commit",
+                "robot-impact", "robot-impact-network", "robot-causality",
+                "robot-explain-correlation", "robot-cass", "save-baseline", "check-drift",
+                "robot-drift", "diff-since", "robot-diff", "search", "robot-search", "export",
+                "export-md", "export-graph", "export-pages", "pages", "priority-brief",
+                "agent-brief", "emit-script", "debug-render",
+            ], section: .graph, usage: "--graph-root ID",
+            help: "The subgraph below a bead, which every robot command then answers over"),
         ModifierRule(
             "search-mode", requires: ["search"], section: .search,
             usage: "--search-mode text|hybrid", help: "How results are ranked"),

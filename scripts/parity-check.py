@@ -416,6 +416,10 @@ HISTORY_SCOPES = (
     ["--recipe", "actionable"],
     ["--recipe", "high-impact"],
     ["--recipe", "actionable", "--label", "parser"],
+    # bv v0.30.0's --graph-root (vbx-987b.4.3): hist-1 roots hist-2, hist-3
+    # and hist-5, so hist-5 stays inside.
+    ["--graph-root", "hist-1"],
+    ["--graph-root", "hist-1", "--label", "parser"],
 )
 # The history-correlation commands over the history fixture (vbx-k7j): bv's
 # own correlator on both sides, vbx's answering its git calls from the object
@@ -495,7 +499,7 @@ HISTORY_BEAD_COMMANDS = {"robot-causality", "robot-related"}
 # first revision again under each scope.
 HISTORY_AS_OF_REVISIONS = ("HEAD~7", "main~3", "HEAD", "2026-08-05", "2026-08-12 10:00")
 HISTORY_AS_OF_SCOPES = (["--label", "parser"], ["--recipe", "actionable"],
-                        ["--label", "no-such-label"])
+                        ["--label", "no-such-label"], ["--graph-root", "hist-1"])
 # bv's --id-pattern over the history fixture (vbx-znj). hist-q7x is a
 # br-shaped id — a base36 token, no numeric suffix — which bv's built-in
 # patterns cannot see, and commit 14 names it without touching the beads
@@ -570,8 +574,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-plan", ["--suggest-confidence", "0.5"]),
         ("robot-plan", ["--suggest-bead", "vbx-3"]),
         ("robot-triage", ["--graph-format", "dot"]),
-        ("robot-plan", ["--graph-root", "vbx-3"]),
-        ("robot-insights", ["--graph-root", "vbx-3"]),
+        ("robot-metrics", ["--graph-root", "vbx-3"]),
         ("robot-triage", ["--graph-depth", "2"]),
         ("robot-next", ["--graph-depth", "2"]),
         ("robot-triage", ["--severity", "critical"]),
@@ -678,6 +681,8 @@ FORECAST_RUNS = (
     ("demo", ["all", "--forecast-agents", "2"]),
     ("demo", ["all", "--label", "engine"]),
     ("demo", ["all", "--label", "no-such-label"]),
+    ("demo", ["all", "--graph-root", "vbx-3"]),
+    ("demo", ["vbx-10", "--graph-root", "vbx-3", "--label", "engine"]),
     ("demo", ["all", "--forecast-label", "ui"]),
     ("demo", ["all", "--label", "engine", "--forecast-label", "ui"]),
     ("recipes", ["all", "--recipe", "actionable"]),
@@ -745,6 +750,27 @@ COMPARISONS = [
     for command, paths in SCOPED_RUNS
     for label in ("engine", "no-such-label")
 ] + [
+    # --graph-root scopes every robot command in bv v0.30.0 (vbx-987b.4.3):
+    # the answer is over the descendant subgraph of the root, through the same
+    # scopeLoadedIssues a label goes through. Over the demo, whose vbx-3 has
+    # descendants; the graph, triage and next are rooted by their own runs.
+    {"vbx": command, "bv": command, "name": f"{command} --graph-root vbx-3",
+     "vbx_args": ["--graph-root", "vbx-3"], "bv_args": ["--graph-root", "vbx-3"],
+     "only": {"demo"}, **paths}
+    for command, paths in SCOPED_RUNS
+    if command not in ("robot-graph", "robot-triage", "robot-next", "robot-metrics")
+] + [
+    # Rooted at a bead beside a label that holds it, and beside one that does
+    # not, which is bv's "Root issue not found".
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": {"demo"}, **how, **paths}
+    for command, paths in SCOPED_RUNS
+    if command in ("robot-plan", "robot-priority", "robot-alerts")
+    for args, how in (
+        (["--graph-root", "vbx-3", "--label", "engine"], {}),
+        (["--graph-root", "no-such-bead"], {"rejects": True}),
+    )
+] + [
     # Recipe-scoped runs (vbx-7d5). bv's --recipe is a global scope like
     # --label: the command answers over what the recipe selects, of the
     # label's beads when both are given, and the envelope names the recipe as
@@ -769,6 +795,8 @@ COMPARISONS = [
     for args, how in (
         (["--label", "graph"], {"only": {"demo"}}),
         (["--label", "no-such-label"], {"only": {"demo"}, "rejects": True}),
+        (["--graph-root", "vbx-3"], {"only": {"demo"}}),
+        (["--graph-root", "vbx-4"], {"only": {"demo"}, "rejects": True}),
         (["--recipe", "ui-open"], {"only": {"recipes"}}),
         (["--recipe", "hub-first.yml", "--label", "ui"], {"only": {"recipes"}}),
         (["--recipe", "hub-first.yml"], {"only": {"recipes"}, "rejects": True}),
@@ -796,6 +824,8 @@ COMPARISONS = [
         ["--label", "no-such-label"],
         ["--recipe", "actionable"],
         ["--recipe", "actionable", "--label", "burndown"],
+        ["--graph-root", "spr-6"],
+        ["--graph-root", "spr-6", "--label", "at-risk"],
     )
 ] + [
     # A recipe that does not resolve fails the command before it runs, as
