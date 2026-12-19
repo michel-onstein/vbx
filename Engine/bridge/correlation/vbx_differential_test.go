@@ -299,7 +299,7 @@ func compareWithBV(t *testing.T, dir, beadsPath string, issues []model.Issue, fo
 
 		// The artifact route vbx uses must assemble the same report.
 		c := NewCorrelator(dir, beadsPath)
-		art, err := c.ExtractArtifact(CorrelatorOptions{Limit: opts.Limit, Since: opts.Since, BeadID: opts.BeadID})
+		art, err := c.ExtractArtifact(ours, CorrelatorOptions{Limit: opts.Limit, Since: opts.Since, BeadID: opts.BeadID})
 		if err != nil {
 			t.Fatal(err)
 		}

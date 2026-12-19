@@ -5,6 +5,19 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — History, orphans and causality follow bv v0.27.0 (vbx-987b.1.4)
+
+bv v0.27.0 extracts a history artifact per bead id set (the explicit-id strategy recognises the ids it is told of),
+so `Correlator.ExtractArtifact` takes the beads and the session's extraction cache is keyed by them. History,
+orphans and the file/related/impact commands build their report over the scope's selected beads
+(`robotView.correlationIssues`); orphans detect over the whole set from the git root with the tracker directory
+excluded, narrow probable beads to the scope afterwards, honour `--robot-max-results` and carry the unscoped data
+hash. `--min-confidence` and `--robot-max-results` recount the stats (bv's `recomputeHistoryStatsFiltered`), a
+causality target outside the scope is "Bead not found", and a `--as-of` read applies no stored feedback. Tests in
+`history_v027_test.go`; `TestHistoryFixtureMatchesBV` and `TestRenamedBeadsFileMatchesBV` pass.
+
+---
+
 ## 2026-12-18 — Leaving time travel recomputes the marks; a failed travel is reported at the scrubber (vbx-dma)
 
 `returnToNow()` is now async and runs `refreshDirtyState()`, which had set the marks to unknown while travelling.
