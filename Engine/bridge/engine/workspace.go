@@ -278,6 +278,7 @@ func (s *Session) loadWorkspaceSession(configPath string) error {
 		return err
 	}
 	stderr = s.workspaceStderr(configPath, stderr)
+	s.stateIncompleteAuthority(records, workspaceClaimSafe(sources))
 
 	issues, readiness := visibleIssues(records), readinessAuthority(records, tombstoneIDs)
 	analyzer, stats := s.analyse(issues, readiness, nil)
@@ -306,6 +307,7 @@ func (s *Session) reloadWorkspace(configPath string) ([]byte, error) {
 		return nil, err
 	}
 	stderr = s.workspaceStderr(configPath, stderr)
+	s.stateIncompleteAuthority(records, workspaceClaimSafe(sources))
 
 	newHash := analysis.ComputeDataHash(readinessInput(records, tombstoneIDs))
 	s.mu.RLock()
@@ -445,4 +447,21 @@ func crossRepoEdges(issues []model.Issue, loads []repoLoad) []crossRepoEdge {
 		return edges[i].To < edges[j].To
 	})
 	return edges
+}
+
+// stateIncompleteAuthority is bv v0.30.0's overwrite of every bead's
+// read-only reason after a workspace load that is not claim-safe
+// (cmd/bv/main.go): whatever reason the per-repository binding found, a bead
+// of a partial load says the authority is incomplete, so each alert or action
+// read from it says one thing. Like bindOrigins, it is the live binding's: the
+// app's origin keeps its own explanation.
+func (s *Session) stateIncompleteAuthority(records []model.Issue, claimSafe bool) {
+	if claimSafe || !s.config.LiveTrackerActions {
+		return
+	}
+	for i := range records {
+		if records[i].Origin != nil {
+			records[i].Origin.ReadOnlyReason = incompleteAuthority
+		}
+	}
 }
