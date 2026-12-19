@@ -1397,8 +1397,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
-<td>The recipe + <code>--graph-root</code> fallback, readiness on burndown <code>at_risk</code> and <code>--sprint-show</code> (bv 0.30)</td>
-<td><strong>Not built:</strong> a root matched by a <code>--recipe</code>'s filters is not ported (vbx-ibc9); burndown <code>at_risk</code> and sprint-show beads carry no readiness annotation, and no fixture can see it (vbx-qnrz). Readiness, <code>--robot-not-ready-labels</code>, <code>--graph-root</code>, tracker actions and capacity on every other robot surface are built</td>
+<td>Readiness on burndown <code>at_risk</code> and <code>--sprint-show</code> (bv 0.30); the recipe + <code>--graph-root</code> fallback</td>
+<td><strong>Partly built:</strong> the fallback is built (vbx-ibc9): a recipe that selects nothing under a <code>--graph-root</code> keeps a root matching its status and domain filters and otherwise refuses with "Root issue not found". Burndown <code>at_risk</code> and sprint-show beads carry no readiness annotation, and no fixture can see it (vbx-qnrz). Readiness, <code>--robot-not-ready-labels</code>, <code>--graph-root</code>, tracker actions and capacity on every other robot surface are built</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>

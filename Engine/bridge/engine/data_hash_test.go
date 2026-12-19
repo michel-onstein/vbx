@@ -162,3 +162,27 @@ func TestOrphansUnderARecipeOrAsOfCarryTheUnscopedDataHash(t *testing.T) {
 		t.Errorf("orphans --as-of --label data_hash = %s, want the unscoped revision's %s", got.DataHash, past.DataHash)
 	}
 }
+
+// bv v0.30.0 keeps a --graph-root under a recipe that selected nothing only
+// where the root is one the recipe credits unblocks to, or matches the
+// recipe's status and domain filters; otherwise "Root issue not found". The
+// recipe here keeps closed beads of priority 3, which the demo's rooted
+// subgraphs hold none of: vbx-2 is closed, so it matches and answers empty,
+// and vbx-3 is in progress, so it is refused (vbx-ibc9).
+func TestGraphRootUnderARecipeThatSelectedNothingFallsBackToTheRootsOwnMatch(t *testing.T) {
+	s := openDemoFull(t)
+	path := filepath.Join(t.TempDir(), "closed-p3.yml")
+	if err := os.WriteFile(path, []byte(
+		"name: closed-p3\nfilters:\n  status: [closed]\n  priority: [3]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"plan", "priority", "alerts"} {
+		if _, err := s.Call(method, mustJSON(t, map[string]any{"recipe": path, "graph_root": "vbx-2"})); err != nil {
+			t.Errorf("%s: a root matching the recipe's filters is refused: %v", method, err)
+		}
+		_, err := s.Call(method, mustJSON(t, map[string]any{"recipe": path, "graph_root": "vbx-3"}))
+		if err == nil || !strings.Contains(err.Error(), "Root issue not found: vbx-3") {
+			t.Errorf("%s: error = %v, want bv's Root issue not found for a root the recipe does not match", method, err)
+		}
+	}
+}

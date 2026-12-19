@@ -200,6 +200,12 @@ RECIPE_FILES = {
         "name: hub-first\ndescription: The most central unfinished beads\n"
         "filters:\n  status: [open, in_progress, blocked]\n"
         "sort:\n  field: pagerank\n  direction: desc\nview:\n  max_items: 4\n",
+    # Closed beads of priority 3: the demo holds none, so under a --graph-root
+    # it selects nothing and bv falls back to matching the root against the
+    # recipe's status and domain filters (vbx-ibc9).
+    "closed-p3.yml":
+        "name: closed-p3\ndescription: Closed P3 beads\n"
+        "filters:\n  status: [closed]\n  priority: [3]\n",
 }
 
 # br's issues columns, in br's order. A beads.db built here has the column
@@ -785,6 +791,19 @@ COMPARISONS = [
     for args, how in (
         (["--graph-root", "vbx-3", "--label", "engine"], {}),
         (["--graph-root", "no-such-bead"], {"rejects": True}),
+    )
+] + [
+    # A recipe that selects nothing under a --graph-root (vbx-ibc9): bv keeps
+    # a root that matches the recipe's own status and domain filters (vbx-2,
+    # closed) and answers empty, and refuses one that does not (vbx-3, in
+    # progress) with "Root issue not found".
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": {"recipes"}, **how, **paths}
+    for command, paths in SCOPED_RUNS
+    if command in ("robot-plan", "robot-priority", "robot-alerts")
+    for args, how in (
+        (["--recipe", "closed-p3.yml", "--graph-root", "vbx-2"], {}),
+        (["--recipe", "closed-p3.yml", "--graph-root", "vbx-3"], {"rejects": True}),
     )
 ] + [
     # Recipe-scoped runs (vbx-7d5). bv's --recipe is a global scope like

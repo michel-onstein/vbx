@@ -188,9 +188,50 @@ func (s *Session) scopeSelection(
 		if err != nil {
 			return nil, nil, fmt.Errorf("recipe %s: %w", active.Name, err)
 		}
+		if sc.rooted() && len(applied) == 0 {
+			if err := recipeRootFallback(selection, active, strings.TrimSpace(sc.GraphRoot)); err != nil {
+				return nil, nil, err
+			}
+		}
 		scoped = applied
 	}
 	return scoped, candidates, nil
+}
+
+// recipeRootFallback is the end of bv's recipe step under a --graph-root, for
+// a recipe that selected nothing: bv keeps the root only where it is one the
+// recipe may credit unblocks to (a non-closed bead its domain filters admit,
+// unless its status list keeps only closed ones), or where the root matches
+// the recipe's status and domain filters (P29-2), which is how a closed-only
+// or domain-filtered recipe still answers, empty, on an epic root. Otherwise
+// bv's "Root issue not found". selection is the rooted subgraph the recipe ran
+// over.
+func recipeRootFallback(selection []model.Issue, active *recipe.Recipe, root string) error {
+	domain := recipe.FilterConfig{
+		Type: active.Filters.Type, Assignee: active.Filters.Assignee, Repo: active.Filters.Repo,
+		Tags: active.Filters.Tags, ExcludeTags: active.Filters.ExcludeTags, IDPrefix: active.Filters.IDPrefix,
+	}
+	admitted, err := recipe.Apply(selection, recipe.Metrics{}, &recipe.Recipe{Name: active.Name, Filters: domain}, robotNow())
+	if err != nil {
+		admitted = selection
+	}
+	if statusListAllowsNonClosed(active.Filters.Status) {
+		for _, issue := range admitted {
+			if issue.ID == root && !issue.Status.IsClosed() && !issue.Status.IsTombstone() {
+				return nil
+			}
+		}
+	}
+	domain.Status = active.Filters.Status
+	matched, err := recipe.Apply(selection, recipe.Metrics{}, &recipe.Recipe{Name: active.Name, Filters: domain}, robotNow())
+	if err == nil {
+		for _, issue := range matched {
+			if issue.ID == root {
+				return nil
+			}
+		}
+	}
+	return errRootNotFound(root)
 }
 
 // seedHash is the data hash a triage may seed its analyzer with: only the
