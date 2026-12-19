@@ -150,14 +150,17 @@ const (
 )
 
 // envelope is the one place the robot envelope is built. It encodes payload,
-// which must encode as a JSON object, and appends the envelope's keys to that
+// which must encode as a JSON object, and puts the envelope's keys in front of that
 // object's bytes: the payload's own values are spliced through as they were
 // encoded, never decoded and encoded again. dataHash is the one the caller's
 // view carries, so the envelope reads nothing from the session under a lock
 // of its own.
 //
-// The payload's keys keep the order the payload encoded them in, and the
-// envelope's follow, sorted by name.
+// The envelope's keys come first, in the order of bv's RobotEnvelope struct
+// (envelopeKeyOrder), and the payload's keys follow in the order the payload
+// encoded them in, as they do in bv, whose payload structs embed the envelope.
+// A key the payload already has — a value of its own, which the envelope never
+// overwrites — is lifted into its place in that order, with the payload's value.
 func (s *Session) envelope(payload any, dataHash string, scope provenanceScope, mode envelopeMode) ([]byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -171,8 +174,17 @@ func (s *Session) envelope(payload any, dataHash string, scope provenanceScope, 
 	return spliceKeys(raw, keys, mode == envelopeOverride)
 }
 
-// spliceKeys appends keys to the JSON object raw. A key raw already has is
-// left alone, unless replace is set: then raw's own generated_at and data_hash
+// envelopeKeyOrder is the order of bv's RobotEnvelope fields in cmd/bv/main.go,
+// which is the order bv's encoder writes them in. Keys vbx does not port
+// (version, source_authority, authority_hash) are simply never present.
+var envelopeKeyOrder = []string{
+	"generated_at", "data_hash", "output_format", "version", "source_path",
+	"source_kind", "as_of", "as_of_commit", "scope", "load_stats",
+	"source_authority", "authority_hash", "scope_hash",
+}
+
+// spliceKeys puts keys in front of the members of the JSON object raw. A key
+// raw already has keeps raw's value (lifted into the envelope's order), unless replace is set: then raw's own generated_at and data_hash
 // are dropped first so that keys' values stand.
 func spliceKeys(raw []byte, keys map[string]any, replace bool) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -208,7 +220,35 @@ func spliceKeys(raw []byte, keys map[string]any, replace bool) ([]byte, error) {
 			names = append(names, name)
 		}
 	}
+	// The payload's own envelope-named members are lifted into the envelope's
+	// order below, with their own bytes.
+	lifted := map[string]json.RawMessage{}
+	for _, name := range envelopeKeyOrder {
+		if !present[name] {
+			continue
+		}
+		for _, m := range members {
+			if m.key == name {
+				lifted[name] = m.value
+				names = append(names, name)
+				break
+			}
+		}
+	}
+	// bv's struct order first; a key bv's envelope has no field for follows,
+	// sorted, so the output never depends on map iteration.
 	sort.Strings(names)
+	rank := map[string]int{}
+	for i, name := range envelopeKeyOrder {
+		rank[name] = i + 1
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		ri, rj := rank[names[i]], rank[names[j]]
+		if ri == 0 || rj == 0 {
+			return ri != 0 && rj == 0
+		}
+		return ri < rj
+	})
 
 	var out bytes.Buffer
 	out.Grow(len(raw) + 256)
@@ -228,17 +268,26 @@ func spliceKeys(raw []byte, keys map[string]any, replace bool) ([]byte, error) {
 		out.Write(value)
 		return nil
 	}
-	for _, m := range members {
-		if err := write(m.key, m.value); err != nil {
-			return nil, err
-		}
-	}
 	for _, name := range names {
+		if value, ok := lifted[name]; ok {
+			if err := write(name, value); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		encoded, err := json.Marshal(keys[name])
 		if err != nil {
 			return nil, err
 		}
 		if err := write(name, encoded); err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range members {
+		if _, ok := lifted[m.key]; ok {
+			continue
+		}
+		if err := write(m.key, m.value); err != nil {
 			return nil, err
 		}
 	}

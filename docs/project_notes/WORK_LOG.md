@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Robot envelope keys lead, in bv's order (vbx-wlri)
+
+`spliceKeys` (provenance.go) now writes the envelope's keys first, in the order of bv's `RobotEnvelope`
+struct (`envelopeKeyOrder`), then the payload's own members in the order it encoded them, as bv's
+embedded envelope does. A value the payload already carries (`generated_at` and `data_hash` on suggest
+and label health, `data_hash` on the graph) keeps its bytes but moves into the envelope's slot. Still
+spliced, never re-encoded. `enginePayloadIsGoSpelling` asserts the real order again, and
+`envelopeKeysLeadInBVsOrder` checks `triage` and `graph_export` against the order bv v0.26.0 prints on
+`Fixtures/demo`. Known gap: the graph payload has no `generated_at` of its own, which bv does.
+
 ## 2026-12-18 — Every engine request decodes through one helper (vbx-o9e4)
 
 `decodeInto`, `decode[T]` and `decodeRequired[T]` (decode.go) replace the ~28 inline "empty means zero

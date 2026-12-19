@@ -689,14 +689,62 @@ func enginePayloadIsGoSpelling() async throws {
     // Go escapes no slash; JSONSerialization escaped every one in the path.
     #expect(text.contains(#""source_path":"/"#))
     #expect(!text.contains(#"\/"#))
-    // The envelope's keys are appended to the payload's bytes sorted by name
-    // (vbx-gv0u); a Swift dictionary's order is seeded per process, so this
-    // held only by chance before. The payload's own keys keep the order it
-    // encoded them in, so only the appended ones are compared.
-    let keys = ["output_format", "scope_hash", "source_kind"]
-    let offsets = keys.compactMap { text.range(of: "\"\($0)\":")?.lowerBound }
-    #expect(offsets.count == keys.count)
-    #expect(offsets == offsets.sorted())
+    // The envelope leads, in bv's struct order (vbx-wlri).
+    let keys = ["generated_at", "data_hash", "output_format", "source_path", "source_kind", "scope_hash"]
+    #expect(Array(topLevelKeys(of: Data(text.utf8)).prefix(keys.count)) == keys)
+}
+
+/// The keys of a JSON object's top level, in the order its bytes spell them.
+private func topLevelKeys(of data: Data) -> [String] {
+    var keys: [String] = []
+    var depth = 0
+    var inString = false
+    var escaped = false
+    var current = [UInt8]()
+    var stringStart = false
+    for byte in data {
+        if inString {
+            if escaped { escaped = false; current.append(byte); continue }
+            if byte == UInt8(ascii: "\\") { escaped = true; current.append(byte); continue }
+            if byte == UInt8(ascii: "\"") {
+                inString = false
+                if depth == 1 { stringStart = true }
+                continue
+            }
+            current.append(byte)
+            continue
+        }
+        switch byte {
+        case UInt8(ascii: "\""):
+            inString = true
+            current = []
+        case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+        case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
+        case UInt8(ascii: ":") where stringStart && depth == 1:
+            keys.append(String(decoding: current, as: UTF8.self))
+            stringStart = false
+        default: if byte != 32 { stringStart = false }
+        }
+    }
+    return keys
+}
+
+// bv v0.26.0 writes the envelope's fields first, in RobotEnvelope's struct
+// order, then the payload's; the keys below are what its --robot-triage and
+// --robot-graph print on Fixtures/demo, minus the ones vbx does not port
+// (version, source_authority, authority_hash — ADR-023) and, for the graph,
+// generated_at, which vbx's graph does not carry. vbx-wlri.
+@Test("The envelope's keys lead the payload in bv's order", arguments: ["triage", "graph_export"])
+func envelopeKeysLeadInBVsOrder(method: String) async throws {
+    let engine = BeadsEngine()
+    _ = try await engine.open(path: fixturePath)
+    defer { Task { await engine.close() } }
+
+    let keys = topLevelKeys(of: try await engine.rawJSON(method))
+    var bv = ["generated_at", "data_hash", "output_format", "source_path", "source_kind", "scope_hash"]
+    if method == "graph_export" { bv.removeFirst() }
+    #expect(Array(keys.prefix(bv.count)) == bv)
+    #expect(keys.count == Set(keys).count, "no key is written twice")
 }
 
 // vbx-rt3: recording a triage verdict is an engine call like any other, so it
