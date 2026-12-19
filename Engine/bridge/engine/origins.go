@@ -38,6 +38,16 @@ var attachLiveOrigins = loader.AttachIssueOrigins
 func (s *Session) bindOrigins(issues []model.Issue, source string, complete bool) {
 	if s.config.LiveTrackerActions {
 		attachLiveOrigins(issues, source, complete)
+		// bv v0.30.0 then states the incomplete authority over whatever
+		// reason the binding found (cmd/bv/main.go), so every bead and every
+		// alert or action read from it says one thing for a partial load.
+		if !complete {
+			for i := range issues {
+				if issues[i].Origin != nil {
+					issues[i].Origin.ReadOnlyReason = incompleteAuthority
+				}
+			}
+		}
 		return
 	}
 	bindAppOrigins(issues)

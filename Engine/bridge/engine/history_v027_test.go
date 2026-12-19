@@ -87,7 +87,7 @@ func TestOrphansCarryTheUnscopedDataHash(t *testing.T) {
 }
 
 // The orphan list keeps a candidate's probable beads to the scope's, drops
-// those under the score, stops at the maximum and re-derives the index.
+// those under the score or left with none, stops at the maximum and re-derives the index.
 func TestFilterOrphanReportNarrowsToTheScope(t *testing.T) {
 	candidate := func(sha string, score int, beads ...string) correlation.OrphanCandidate {
 		c := correlation.OrphanCandidate{ShortSHA: sha, SuspicionScore: score}
@@ -107,8 +107,8 @@ func TestFilterOrphanReportNarrowsToTheScope(t *testing.T) {
 
 	r := report()
 	filterOrphanReportByMinScore(r, 30, 0, map[string]bool{"in-1": true})
-	if len(r.Candidates) != 3 || r.Stats.CandidateCount != 3 {
-		t.Fatalf("candidates %d, want the three over the score", len(r.Candidates))
+	if len(r.Candidates) != 2 || r.Stats.CandidateCount != 2 {
+		t.Fatalf("candidates %d, want the two over the score with a bead in scope", len(r.Candidates))
 	}
 	if got := len(r.Candidates[0].ProbableBeads); got != 1 {
 		t.Errorf("the first candidate keeps %d probable beads, want the scope's one", got)
@@ -124,5 +124,41 @@ func TestFilterOrphanReportNarrowsToTheScope(t *testing.T) {
 	filterOrphanReportByMinScore(r, 30, 2, nil)
 	if len(r.Candidates) != 2 || r.Stats.AvgSuspicion != 70 {
 		t.Errorf("max 2: %d candidates, average %v", len(r.Candidates), r.Stats.AvgSuspicion)
+	}
+}
+
+// bv v0.30.0 scopes the orphan list: a commit whose probable beads are all
+// outside the scope leaves the counts, out-of-scope signals are stripped and
+// the score is recomputed, and the order follows the post-scope score.
+func TestFilterOrphanReportScopesSignalsAndCounts(t *testing.T) {
+	sig := func(bead string, w int) correlation.OrphanSignalHit {
+		return correlation.OrphanSignalHit{Signal: correlation.SignalOrphanFiles, Weight: w, BeadID: bead}
+	}
+	r := &correlation.OrphanReport{
+		Stats: correlation.OrphanReportStats{TotalCommits: 10, CorrelatedCount: 6, OrphanCount: 4},
+		Candidates: []correlation.OrphanCandidate{
+			{ShortSHA: "aaa", SuspicionScore: 90,
+				ProbableBeads: []correlation.ProbableBead{{BeadID: "in-1"}, {BeadID: "out-1"}},
+				Signals:       []correlation.OrphanSignalHit{sig("in-1", 40), sig("out-1", 50)}},
+			{ShortSHA: "bbb", SuspicionScore: 60,
+				ProbableBeads: []correlation.ProbableBead{{BeadID: "out-1"}},
+				Signals:       []correlation.OrphanSignalHit{sig("out-1", 60)}},
+			{ShortSHA: "ccc", SuspicionScore: 50,
+				ProbableBeads: []correlation.ProbableBead{{BeadID: "in-1"}},
+				Signals:       []correlation.OrphanSignalHit{sig("in-1", 50)}},
+		},
+	}
+	filterOrphanReportByMinScore(r, 30, 0, map[string]bool{"in-1": true})
+	if len(r.Candidates) != 2 || r.Candidates[0].ShortSHA != "ccc" || r.Candidates[1].ShortSHA != "aaa" {
+		t.Fatalf("order %v, want ccc (50) before aaa (rescored to 40)", r.Candidates)
+	}
+	if got := r.Candidates[1]; got.SuspicionScore != 40 || len(got.Signals) != 1 {
+		t.Errorf("aaa score %d with %d signals, want 40 with the in-scope one", got.SuspicionScore, len(got.Signals))
+	}
+	if r.Stats.OrphanCount != 3 || r.Stats.TotalCommits != 9 {
+		t.Errorf("counts %d of %d, want the out-of-scope commit gone", r.Stats.OrphanCount, r.Stats.TotalCommits)
+	}
+	if want := 3.0 / 9.0; r.Stats.OrphanRatio != want {
+		t.Errorf("ratio %v, want %v", r.Stats.OrphanRatio, want)
 	}
 }

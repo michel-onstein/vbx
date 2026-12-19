@@ -720,7 +720,9 @@ def test_triage_feedback_and_not_ready(parity) -> None:
               {bool(entry.get("vbx_args")) for entry in runs} == {True, False}
               and any(entry.get("env") and entry.get("vbx_args") for entry in runs),
               str(runs))
-    for entry in gated:
+    # The commands bv v0.30.0 added the flag to take their value in bv's
+    # spelling (--robot-related ID), so only these three share one argument list.
+    for entry in (e for e in gated if e["vbx"] in ("robot-triage", "robot-next", "robot-plan")):
         check(f"--{entry['name']} gives bv what it gives vbx",
               entry.get("bv_args") == entry.get("vbx_args"), str(entry))
 

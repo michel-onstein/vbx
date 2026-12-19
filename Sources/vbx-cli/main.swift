@@ -123,6 +123,13 @@ struct RobotCommand {
         var scope: [String: Any] = [:]
         if let label = options.label, !label.isEmpty { scope["label"] = label }
         if let recipe = options.recipe, !recipe.isEmpty { scope["recipe"] = recipe }
+        // bv v0.30.0's --graph-root scopes every command alongside the label.
+        // The graph, triage and next carry it in their own request.
+        if let root = options.graphRoot, !root.isEmpty, payload?["graph_root"] == nil,
+            payload?["root"] == nil
+        {
+            scope["graph_root"] = root
+        }
         if !scope.isEmpty {
             payload = (payload ?? [:]).merging(scope) { _, scope in scope }
         }
@@ -175,6 +182,9 @@ func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> Str
     }
     return nil
 }
+
+/// The engine's error for a `--graph-root` the scope does not hold.
+func isRootNotFound(_ message: String) -> Bool { message.hasPrefix("Root issue not found: ") }
 
 let robotCommands: [RobotCommand] = [
     // Triage and planning
@@ -264,13 +274,17 @@ let robotCommands: [RobotCommand] = [
         "robot-graph", method: "graph_export", summary: "Graph export",
         scope: .scoped,
         request: { options in
-            let request = options.fields(["graph-format", "graph-root", "graph-depth"])
+            let request = options.fields(["graph-format", "graph-root", "graph-depth", "robot-not-ready-labels"])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
         "robot-blocker-chain", method: "blocker_chain", summary: "Full blocker chain",
         scope: .scoped, bvErrorText: true,
-        request: { options in ["id": try options.require("id", for: "robot-blocker-chain")] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["id"] = try options.require("id", for: "robot-blocker-chain")
+            return request
+        }),
     RobotCommand(
         "robot-unblocks", method: "unblocks", summary: "What closing a bead unblocks",
         request: { options in ["id": try options.require("id", for: "robot-unblocks")] }),
@@ -281,7 +295,7 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped,
         request: { options in
             // ModifierRules refuses --robot-search without a query.
-            var request = options.fields(["search-mode", "search-preset", "search-limit"])
+            var request = options.fields(["search-mode", "search-preset", "search-limit", "robot-not-ready-labels"])
             request["query"] = options.query ?? ""
             if let value = options.searchMinScore { request["min_score"] = value }
             return request
@@ -304,7 +318,7 @@ let robotCommands: [RobotCommand] = [
         "robot-causality", method: "causality", summary: "One bead's causal chain",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request = options.fields(["history-limit", "history-since"])
+            var request = options.fields(["history-limit", "history-since", "robot-not-ready-labels"])
             request["id"] = try options.require("id", for: "robot-causality")
             return request
         }),
@@ -314,6 +328,7 @@ let robotCommands: [RobotCommand] = [
         request: { options in
             var request = options.fields([
                 "related-min-relevance", "related-max-results", "related-include-closed", "history-limit",
+                "robot-not-ready-labels",
             ])
             request["id"] = try options.require("id", for: "robot-related")
             return request
@@ -322,7 +337,7 @@ let robotCommands: [RobotCommand] = [
         "robot-impact-network", method: "impact_network", summary: "Bead impact network",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            options.fields(["id", "network-depth", "history-limit"])
+            options.fields(["id", "network-depth", "history-limit", "robot-not-ready-labels"])
         }),
     RobotCommand(
         "robot-orphans", method: "orphans", summary: "Commits no bead accounts for",
@@ -335,7 +350,7 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-beads", allowEmpty: true)
-            return options.fields(["file", "file-beads-limit", "history-limit"])
+            return options.fields(["file", "file-beads-limit", "history-limit", "robot-not-ready-labels"])
         }),
     RobotCommand(
         "robot-file-hotspots", method: "file_hotspots", summary: "Most-touched files",
@@ -355,7 +370,7 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped,
         request: { options in
             _ = try options.require("files", for: "robot-impact")
-            return options.fields(["files", "history-limit"])
+            return options.fields(["files", "history-limit", "robot-not-ready-labels"])
         }),
     // bv loads and scopes issues first, then reports the feedback file alone.
     RobotCommand(
@@ -371,7 +386,11 @@ let robotCommands: [RobotCommand] = [
         "robot-diff", method: "diff", summary: "Diff against a revision",
         scope: .scoped,
         // ModifierRules refuses --robot-diff without --diff-since.
-        request: { options in ["revision": options.diffSince ?? ""] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["revision"] = options.diffSince ?? ""
+            return request
+        }),
 
     // Sprints
     RobotCommand(
@@ -388,7 +407,7 @@ let robotCommands: [RobotCommand] = [
         "robot-capacity", method: "capacity", summary: "Capacity simulation",
         scope: .scoped,
         request: { options in
-            options.fields(["agents", "capacity-label"])
+            options.fields(["agents", "capacity-label", "robot-not-ready-labels"])
         }),
     // bv's --robot-forecast takes the bead id or `all` as its value; here it
     // is --id, as for every other command naming a bead.
@@ -396,7 +415,9 @@ let robotCommands: [RobotCommand] = [
         "robot-forecast", method: "forecast", summary: "ETA forecasts, one bead or all",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request = options.fields(["forecast-agents", "forecast-label", "forecast-sprint"])
+            var request = options.fields([
+                "forecast-agents", "forecast-label", "forecast-sprint", "robot-not-ready-labels",
+            ])
             request["target"] = try options.require("id", for: "robot-forecast")
             return request
         }),
@@ -1228,6 +1249,11 @@ func run() async -> Int32 {
 
         emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
         return status
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
+        // scope with the `Error: ` prefix its handlers' own errors lack.
+        complain("Error: \(message)")
+        return 1
     } catch EngineError.callFailed(_, let message) where command.bvErrorText {
         complain(message)
         return 1

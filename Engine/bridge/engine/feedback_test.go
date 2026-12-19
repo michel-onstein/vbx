@@ -181,10 +181,12 @@ func TestNextAndPriorityUseFeedbackWeights(t *testing.T) {
 		} `json:"recommendations"`
 	}
 	priority := call[priorityShape](t, s, "priority", nil)
-	// bv 0.27.0: fb-5 0.5286, fb-1 0.4574, fb-6 0.4074.
-	if len(priority.Recommendations) != 3 || priority.Recommendations[0].IssueID != "fb-5" ||
-		!near(priority.Recommendations[0].ImpactScore, 0.5286) {
-		t.Errorf("priority = %+v, want bv's fb-5 first at 0.5286", priority.Recommendations)
+	// bv v0.30.0 changed priority's polarity (escalation against demotion,
+	// joint blockers): it recommends only fb-1, at 0.4574. v0.27.0 listed fb-5
+	// 0.5286, fb-1 0.4574 and fb-6 0.4074; that ranking is no longer bv's.
+	if len(priority.Recommendations) != 1 || priority.Recommendations[0].IssueID != "fb-1" ||
+		!near(priority.Recommendations[0].ImpactScore, 0.4574) {
+		t.Errorf("priority = %+v, want bv v0.30.0's fb-1 alone at 0.4574", priority.Recommendations)
 	}
 
 	// The weights held for that one computation: the session's analyzer is

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Status** | Living document — the Phase column is the *plan*, not the build state |
-| **Date** | 2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1), on bv 0.28.0 2026-12-19 (vbx-987b.2), on bv 0.29.1 2026-12-19 (vbx-987b.3) |
+| **Date** | 2026-08-20; bv 0.21–0.25 capabilities mapped 2026-10-01 (vbx-htg); engine on bv 0.27.0 2026-12-19 (vbx-987b.1), on bv 0.28.0 2026-12-19 (vbx-987b.2), on bv 0.29.1 2026-12-19 (vbx-987b.3), on bv 0.30.0 2026-12-19 (vbx-987b.4) |
 | **Build state** | See "Implementation status" below, and the root `README.md` |
 
 Companion to the [vbx Design Document](VBX_DESIGN.md). Every capability of `bv` is listed
@@ -24,7 +24,7 @@ baselines, the sprint dashboard, multi-repository workspaces, App Intents, the
 `vbx://` URL scheme, Spotlight indexing, the tutorial, and `vbx-cli` speaking
 the robot protocol with TOON output.
 
-**Except the bv 0.21–0.25 additions.** The engine runs on bv v0.29.1, and the
+**Except the bv 0.21–0.25 additions.** The engine runs on bv v0.30.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with `suggested_action` and `labels`
 (engine, `vbx-cli` and the Alerts panel, vbx-fc7), `defer_until` in readiness
@@ -379,6 +379,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-not-ready-labels` (+ `BV_ROBOT_NOT_READY_LABELS`), `--robot-max-results`, `--robot-min-confidence` | ✓ (not-ready labels on triage, `--robot-next` and `--robot-plan`, as in bv; the other two read by `--robot-priority`) | Corresponding UI controls | 6 |
 | `--robot-include-inactive`, `--robot-history-timeout-ms`, `--brief` (bv 0.27) | **Not built:** `vbx-cli` does not parse them (`--brief` compacts `--robot-triage` to its decision fields; `--robot-include-inactive` adds parked, blocked and container-epic diagnostics; the timeout bounds the history prologue, which vbx caps at a fixed 10 s). Recorded by vbx-987b.1.9; filed as vbx-tk8c | `vbx-cli` | 6 |
 | `--robot-check-dep`, batch `--robot-whatif`, `--diff-since` beside an export, label health's `cooccurrence` and `subgraph_*` (bv 0.29) | **Not built:** `vbx-cli` does not parse `--robot-check-dep` or `--robot-whatif`, refuses `--diff-since` beside an export, and returns label health's `results` alone. Filed as vbx-6e7q | `vbx-cli` | 6 |
+| `--robot-commit`, the recipe + `--graph-root` fallback, readiness on burndown `at_risk` and `--sprint-show` (bv 0.30) | **Not built:** `vbx-cli` does not parse `--robot-commit` (vbx-x857); a root matched by a `--recipe`'s filters is not ported (vbx-ibc9); burndown `at_risk` and sprint-show beads carry no readiness annotation, and no fixture can see it (vbx-qnrz). Readiness, `--robot-not-ready-labels`, `--graph-root`, tracker actions and capacity on every other robot surface are built | `vbx-cli` | 6 |
 | `--feedback-accept ID`, `--feedback-ignore ID`, `--feedback-reset`, `--feedback-show` (not robot commands: bv prints prose and writes `.beads/feedback.json`) | ✓ (vbx-rt3; two at once is a usage error where bv picks one; answered before workspace discovery and `--workspace`, over the folder's own `.beads`, as bv does — vbx-v1t, ADR-026) | Triage panel: Accept / Not now per recommendation, feedback count line, Reset (vbx-442) | 6 |
 | TOON token-optimised encoding | ✓ | — | 6 |
 | Data hash + config echoed in every payload | ✓ | Status bar shows the hash | 6 |

@@ -76,6 +76,10 @@ type historyRequest struct {
 	RelatedMinRelevance  *int `json:"related_min_relevance"`
 	RelatedMaxResults    *int `json:"related_max_results"`
 	RelatedIncludeClosed bool `json:"related_include_closed"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which marks the beads a history report
+	// names as not ready and withholds their claim (bv v0.30.0).
+	NotReadyLabels string `json:"not_ready_labels"`
 	// OrphansMinScore is --orphans-min-score (default 30).
 	OrphansMinScore *int `json:"orphans_min_score"`
 	// MaxResults is --robot-max-results, which orphans honours (0: all).
@@ -631,6 +635,11 @@ func (s *Session) causality(req []byte) ([]byte, error) {
 	if result == nil {
 		return nil, fmt.Errorf("Bead not found: %s", r.ID)
 	}
+	if result.Chain != nil {
+		if claimable, notReady, actions, ok := s.readinessAnnotator(v, r.NotReadyLabels)(result.Chain.BeadID); ok {
+			result.Chain.Claimable, result.Chain.NotReady, result.Chain.Actions = claimable, notReady, actions
+		}
+	}
 	return s.envelope(result, report.DataHash, v.scope, envelopeOverride)
 }
 
@@ -659,6 +668,18 @@ func (s *Session) relatedWork(req []byte) ([]byte, error) {
 	if result == nil {
 		return nil, fmt.Errorf("Bead not found in history: %s", r.ID)
 	}
+	if result.TotalRelated > 0 {
+		annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+		for _, items := range [][]correlation.RelatedWorkBead{
+			result.FileOverlap, result.CommitOverlap, result.DependencyCluster, result.Concurrent,
+		} {
+			for i := range items {
+				if claimable, notReady, actions, ok := annotate(items[i].BeadID); ok {
+					items[i].Claimable, items[i].NotReady, items[i].Actions = claimable, notReady, actions
+				}
+			}
+		}
+	}
 	return s.envelope(result, report.DataHash, v.scope, envelopeOverride)
 }
 
@@ -675,6 +696,15 @@ func (s *Session) impactNetwork(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	network := correlation.NewNetworkBuilderWithIssues(report, v.issues).BuildAt(robotNow())
+	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+	for id, node := range network.Nodes {
+		if node == nil {
+			continue
+		}
+		if claimable, notReady, actions, ok := annotate(id); ok {
+			node.Claimable, node.NotReady, node.Actions = claimable, notReady, actions
+		}
+	}
 	beadID := r.ID
 	if beadID == "all" {
 		beadID = ""
@@ -713,6 +743,20 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 			issues = v.asOf.issues
 		}
 	}
+	// bv v0.30.0: an explicit scope resolving to no beads short-circuits to an
+	// empty report — no commits walked, no orphans, no candidates.
+	if candidates != nil && len(candidates) == 0 {
+		empty := correlation.OrphanReport{Candidates: []correlation.OrphanCandidate{}}
+		return s.envelope(struct {
+			GitRange   string                        `json:"git_range"`
+			Window     correlation.OrphanWindow      `json:"window"`
+			Stats      correlation.OrphanReportStats `json:"stats"`
+			Candidates []correlation.OrphanCandidate `json:"candidates"`
+			ByBead     map[string][]string           `json:"by_bead,omitempty"`
+			UsageHints []string                      `json:"usage_hints"`
+		}{empty.GitRange, empty.Window, empty.Stats, empty.Candidates, nil, empty.UsageHints},
+			v.envelopeDataHash(), v.scope, envelopeFull)
+	}
 	scopeOpts := v.options(correlation.CorrelatorOptions{Limit: limit})
 	report, place, err := s.historyReport(issues, scopeOpts, r.Refresh, false)
 	if err != nil {
@@ -742,14 +786,21 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 	_, patterns := s.historyIDPatterns()
 	var orphanReport *correlation.OrphanReport
 	withIDPatterns(patterns, func() {
-		orphanReport, err = correlation.NewOrphanDetectorAt(report, gitRoot, robotNow()).
-			WithStoreDirs(storeDirs...).
-			DetectOrphans(correlation.ExtractOptions{Limit: limit, Revision: v.asOfCommit()})
+		detector := correlation.NewOrphanDetectorAt(report, gitRoot, robotNow()).
+			WithStoreDirs(storeDirs...)
+		if candidates != nil {
+			detector.WithScopeFilter(candidates)
+		}
+		orphanReport, err = detector.DetectOrphans(correlation.ExtractOptions{Limit: limit, Revision: v.asOfCommit()})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("detecting orphans: %w", err)
 	}
 	filterOrphanReportByMinScore(orphanReport, intOr(r.OrphansMinScore, 30), intOr(r.MaxResults, 0), candidates)
+	for i := range orphanReport.Candidates {
+		s.annotateOrphanProbableBeads(
+			orphanReport.Candidates[i].SHA, orphanReport.Candidates[i].ProbableBeads, v.asOf != nil)
+	}
 	return s.envelope(struct {
 		GitRange   string                        `json:"git_range"`
 		Window     correlation.OrphanWindow      `json:"window"`
@@ -761,31 +812,74 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 		orphanReport.ByBead, orphanReport.UsageHints}, orphanReport.DataHash, v.scope, envelopeFull)
 }
 
-// filterOrphanReportByMinScore is bv's filterOrphanReportWithScope:
-// candidates' probable beads narrow to the scope's candidates, those under
-// the score are dropped, the list stops at maxResults (0: no limit), and the
-// per-bead index and the averages follow.
+// filterOrphanReportByMinScore is bv v0.30.0's filterOrphanReportWithScope.
+// Under a scope, a candidate whose probable beads all fall outside it is
+// dropped (and leaves the orphan counts), its signals for out-of-scope beads
+// are stripped and its score recomputed from those that remain. Candidates
+// under the score are dropped, the rest are re-sorted by the post-scope score,
+// the list stops at maxResults (0: no limit), and the per-bead index, ratio
+// and averages follow.
 func filterOrphanReportByMinScore(orphanReport *correlation.OrphanReport, minScore, maxResults int, candidateIDs map[string]bool) {
 	filtered := make([]correlation.OrphanCandidate, 0, len(orphanReport.Candidates))
-	byBead := make(map[string][]string)
-	totalSuspicion := 0
-	for _, candidate := range orphanReport.Candidates {
-		if candidateIDs != nil && len(candidate.ProbableBeads) > 0 {
-			scoped := make([]correlation.ProbableBead, 0, len(candidate.ProbableBeads))
-			for _, pb := range candidate.ProbableBeads {
-				if candidateIDs[pb.BeadID] {
-					scoped = append(scoped, pb)
-				}
+	dropFromCounts := func() {
+		if orphanReport.Stats.OrphanCount > 0 {
+			orphanReport.Stats.OrphanCount--
+			if orphanReport.Stats.TotalCommits > orphanReport.Stats.CorrelatedCount {
+				orphanReport.Stats.TotalCommits--
 			}
-			candidate.ProbableBeads = scoped
+		}
+	}
+	for _, candidate := range orphanReport.Candidates {
+		if candidateIDs != nil {
+			if candidate.ExcludedByScope {
+				dropFromCounts()
+				continue
+			}
+			if len(candidate.ProbableBeads) > 0 {
+				scoped := make([]correlation.ProbableBead, 0, len(candidate.ProbableBeads))
+				for _, pb := range candidate.ProbableBeads {
+					if candidateIDs[pb.BeadID] {
+						scoped = append(scoped, pb)
+					}
+				}
+				if len(scoped) == 0 {
+					dropFromCounts()
+					continue
+				}
+				candidate.ProbableBeads = scoped
+			}
+			if len(candidate.Signals) > 0 {
+				kept := make([]correlation.OrphanSignalHit, 0, len(candidate.Signals))
+				for _, sig := range candidate.Signals {
+					if sig.BeadID != "" && !candidateIDs[sig.BeadID] {
+						continue
+					}
+					kept = append(kept, sig)
+				}
+				candidate.Signals = kept
+				candidate.SuspicionScore = correlation.ComputeOrphanSuspicionScore(kept)
+			}
 		}
 		if candidate.SuspicionScore < minScore {
 			continue
 		}
-		if maxResults > 0 && len(filtered) >= maxResults {
-			break
-		}
 		filtered = append(filtered, candidate)
+	}
+	sort.Slice(filtered, func(i, j int) bool {
+		if filtered[i].SuspicionScore != filtered[j].SuspicionScore {
+			return filtered[i].SuspicionScore > filtered[j].SuspicionScore
+		}
+		if !filtered[i].Timestamp.Equal(filtered[j].Timestamp) {
+			return filtered[i].Timestamp.After(filtered[j].Timestamp)
+		}
+		return filtered[i].SHA < filtered[j].SHA
+	})
+	if maxResults > 0 && len(filtered) > maxResults {
+		filtered = filtered[:maxResults]
+	}
+	byBead := make(map[string][]string)
+	totalSuspicion := 0
+	for _, candidate := range filtered {
 		totalSuspicion += candidate.SuspicionScore
 		for _, bead := range candidate.ProbableBeads {
 			byBead[bead.BeadID] = append(byBead[bead.BeadID], candidate.ShortSHA)
@@ -794,6 +888,10 @@ func filterOrphanReportByMinScore(orphanReport *correlation.OrphanReport, minSco
 	orphanReport.Candidates = filtered
 	orphanReport.ByBead = byBead
 	orphanReport.Stats.CandidateCount = len(filtered)
+	orphanReport.Stats.OrphanRatio = 0
+	if orphanReport.Stats.TotalCommits > 0 {
+		orphanReport.Stats.OrphanRatio = float64(orphanReport.Stats.OrphanCount) / float64(orphanReport.Stats.TotalCommits)
+	}
 	orphanReport.Stats.AvgSuspicion = 0
 	if len(filtered) > 0 {
 		orphanReport.Stats.AvgSuspicion = float64(totalSuspicion) / float64(len(filtered))
@@ -829,6 +927,14 @@ func (s *Session) fileBeads(req []byte) ([]byte, error) {
 	}
 	if len(result.ClosedBeads) > closedLimit {
 		result.ClosedBeads = result.ClosedBeads[:closedLimit]
+	}
+	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+	for _, refs := range [][]correlation.BeadReference{result.OpenBeads, result.ClosedBeads} {
+		for i := range refs {
+			if claimable, notReady, actions, ok := annotate(refs[i].BeadID); ok {
+				refs[i].Claimable, refs[i].NotReady, refs[i].Actions = claimable, notReady, actions
+			}
+		}
 	}
 	return s.envelope(struct {
 		FilePath    string                      `json:"file_path"`
@@ -898,6 +1004,13 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	impact := correlation.NewFileLookup(report).ImpactAnalysisAt(files, robotNow())
+	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
+	for i := range impact.AffectedBeads {
+		bead := &impact.AffectedBeads[i]
+		if claimable, notReady, actions, ok := annotate(bead.BeadID); ok {
+			bead.Claimable, bead.NotReady, bead.Actions = claimable, notReady, actions
+		}
+	}
 	return s.envelope(struct {
 		Files         []string                   `json:"files"`
 		RiskLevel     string                     `json:"risk_level"`

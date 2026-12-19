@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/baseline"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/drift"
 )
@@ -173,6 +174,14 @@ var noBaselineScopeSkip = drift.SkippedCheck{
 // dependent module cannot import, and vbx reads exactly one source; the alert
 // is therefore never raised. See BUGS.md, 2026-12-19.
 func (s *Session) computeDrift(sc scopeRequest, strict bool) (*driftRun, error) {
+	return s.computeDriftNarrowed(sc, strict, nil)
+}
+
+// computeDriftNarrowed is computeDrift with one more step: narrow, when
+// non-nil, adjusts the graph scope before the drift is measured. Triage's
+// --graph-root uses it to narrow the candidates to the root's subtree, as
+// bv's handleRobotTriage narrows ctx.CandidateIDs before it attaches alerts.
+func (s *Session) computeDriftNarrowed(sc scopeRequest, strict bool, narrow func(graphScope) graphScope) (*driftRun, error) {
 	dir := s.projectDir()
 	if dir == "" {
 		return nil, errNoProjectDir
@@ -189,6 +198,9 @@ func (s *Session) computeDrift(sc scopeRequest, strict bool) (*driftRun, error) 
 	g, err := s.graphScopeOf(issues, readiness, stats, sc)
 	if err != nil {
 		return nil, err
+	}
+	if narrow != nil {
+		g = narrow(g)
 	}
 	analyzer := g.analyzer(readiness)
 	graphStats := analyzer.Analyze()
@@ -232,10 +244,42 @@ func (s *Session) computeDrift(sc scopeRequest, strict bool) (*driftRun, error) 
 		return nil, fmt.Errorf("preparing drift: issue rows do not match the scoped analyzer")
 	}
 	run.result = calculator.Calculate()
+	if view, err := s.view(sc); err == nil {
+		gateDriftAlertActions(run.result, view.asOf != nil, s.claimsProven())
+	}
 	if scopeMismatch {
 		run.result.SkippedChecks = append(run.result.SkippedChecks, noBaselineScopeSkip)
 	}
 	return run, nil
+}
+
+// gateDriftAlertActions is bv v0.30.0's function of the same name
+// (cmd/bv/robot_registry.go): it withholds the verified tracker commands
+// attached to drift alerts, with the reason, when the data is a historical
+// snapshot or its claim authority is unproven. A snapshot is read-only for
+// every alert that carries or implies a command; unproven authority withholds
+// the mutating alert types only.
+func gateDriftAlertActions(res *drift.Result, historical, claimsProven bool) {
+	if res == nil || len(res.Alerts) == 0 || (!historical && claimsProven) {
+		return
+	}
+	for i := range res.Alerts {
+		al := &res.Alerts[i]
+		if historical {
+			if al.Action != nil || al.ActionCommand != "" || drift.IsMutatingAlertType(al.Type) ||
+				al.Type == drift.AlertStaleIssue || al.Type == drift.AlertAbandonedClaim {
+				al.Action = nil
+				al.ActionCommand = ""
+				al.ActionUnavailableReason = "historical snapshot is read-only"
+			}
+			continue
+		}
+		if drift.IsMutatingAlertType(al.Type) {
+			al.Action = nil
+			al.ActionCommand = ""
+			al.ActionUnavailableReason = "source authority is incomplete or stale"
+		}
+	}
 }
 
 // valueOr dereferences a baseline scope, the zero scope when nil.
@@ -466,4 +510,74 @@ func (s *Session) baselineInfo() ([]byte, error) {
 		"summary":        saved.Summary(),
 		"stats":          saved.Stats,
 	})
+}
+
+// mergeDriftAlerts is bv v0.30.0's attachDriftAlertsToTriage
+// (cmd/bv/robot_registry.go): it appends the full drift alerts — stale_issue,
+// blocking_cascade, high_impact_unblock and the rest — to the alerts triage
+// already carries, skipping a velocity_drop triage has, an abandoned_claim it
+// already names, and any alert it holds word for word.
+func mergeDriftAlerts(triage *analysis.TriageResult, drifted []drift.Alert) {
+	if len(drifted) == 0 {
+		return
+	}
+	seenExact := make(map[string]bool, len(triage.Alerts))
+	seenTypeIssue := make(map[string]bool, len(triage.Alerts))
+	hasType := make(map[string]bool, len(triage.Alerts))
+	exactKey := func(a analysis.Alert) string {
+		return a.Type + "\x00" + a.IssueID + "\x00" + strings.Join(a.IssueIDs, ",") + "\x00" + a.Message
+	}
+	for _, existing := range triage.Alerts {
+		hasType[existing.Type] = true
+		if existing.IssueID != "" {
+			seenTypeIssue[existing.Type+"\x00"+existing.IssueID] = true
+		}
+		for _, id := range existing.IssueIDs {
+			if id != "" {
+				seenTypeIssue[existing.Type+"\x00"+id] = true
+			}
+		}
+		seenExact[exactKey(existing)] = true
+	}
+	for _, da := range drifted {
+		alertType := string(da.Type)
+		if da.Type == drift.AlertVelocityDrop && hasType["velocity_drop"] {
+			continue
+		}
+		if da.Type == drift.AlertAbandonedClaim && seenTypeIssue[alertType+"\x00"+da.IssueID] {
+			continue
+		}
+		mapped := analysis.Alert{
+			Type:                    alertType,
+			Severity:                string(da.Severity),
+			Message:                 da.Message,
+			IssueID:                 da.IssueID,
+			SuggestedAction:         da.SuggestedAction,
+			Action:                  da.Action,
+			ActionCommand:           da.ActionCommand,
+			ActionUnavailableReason: da.ActionUnavailableReason,
+		}
+		if da.RelatedIssueID != "" {
+			if da.IssueID != "" {
+				mapped.IssueIDs = []string{da.IssueID, da.RelatedIssueID}
+			} else {
+				mapped.IssueIDs = []string{da.RelatedIssueID}
+			}
+		}
+		key := exactKey(mapped)
+		if seenExact[key] {
+			continue
+		}
+		seenExact[key] = true
+		if da.IssueID != "" {
+			seenTypeIssue[alertType+"\x00"+da.IssueID] = true
+		}
+		for _, id := range mapped.IssueIDs {
+			if id != "" {
+				seenTypeIssue[alertType+"\x00"+id] = true
+			}
+		}
+		hasType[alertType] = true
+		triage.Alerts = append(triage.Alerts, mapped)
+	}
 }

@@ -284,3 +284,57 @@ func openSprints(t *testing.T) *Session {
 	t.Cleanup(s.Close)
 	return s
 }
+
+// bv v0.30.0's --graph-root scopes every robot command, not five (vbx-987b.4.3):
+// scopeLoadedIssues roots the issues at the bead's descendants, the envelope
+// names the root and hashes the subgraph, and a root outside the scope is an
+// error. Expected values are bv v0.30.0's over the demo at readinessClock.
+func TestGraphRootScopesEveryCommand(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openDemoFull(t)
+
+	type planned struct {
+		scopeEnvelope
+		Tracks []struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		} `json:"tracks"`
+	}
+	ids := func(p planned) []string {
+		var out []string
+		for _, track := range p.Tracks {
+			for _, item := range track.Items {
+				out = append(out, item.ID)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	rooted := call[planned](t, s, "plan", map[string]any{"graph_root": "vbx-3"})
+	if rooted.Scope == nil || rooted.Scope.GraphRoot != "vbx-3" {
+		t.Errorf("plan --graph-root vbx-3 scope = %+v, want graph_root vbx-3", rooted.Scope)
+	}
+	whole := call[planned](t, s, "plan", nil)
+	got, all := ids(rooted), ids(whole)
+	if len(got) == 0 || len(got) >= len(all) || slices.Contains(got, "vbx-12") {
+		t.Errorf("plan --graph-root vbx-3 planned %v of %v, want the descendants of vbx-3 alone", got, all)
+	}
+	if rooted.DataHash == whole.DataHash || rooted.ScopeHash == whole.ScopeHash {
+		t.Errorf("a rooted envelope kept the unscoped hashes: %+v", rooted.scopeEnvelope)
+	}
+
+	// A label that does not hold the root, and a bead that is not there, leave
+	// the root out of scope for every command.
+	for _, method := range []string{"plan", "label_health", "suggest", "alerts", "forecast", "capacity"} {
+		for _, req := range []string{
+			`{"graph_root":"vbx-3","label":"ui","target":"all"}`,
+			`{"graph_root":"no-such-bead","target":"all"}`,
+		} {
+			_, err := s.Call(method, []byte(req))
+			if err == nil || !strings.HasPrefix(err.Error(), "Root issue not found: ") {
+				t.Errorf("%s %s: %v, want bv's root not found", method, req, err)
+			}
+		}
+	}
+}

@@ -217,8 +217,8 @@ func TestGitHubClientSurfacesTheAPIMessage(t *testing.T) {
 }
 
 // vbx-q83: bv 0.26's --export-graph gives the interactive graph the git
-// history when the workspace is itself a checkout, and not under a pinned
-// clock. The payload carries `history_stats` only when it had a history.
+// history when the workspace is itself a checkout (v0.30.0: under a pinned
+// clock too). The payload carries `history_stats` only when it had a history.
 func TestExportSiteGraphCarriesHistoryLikeBV(t *testing.T) {
 	export := func(t *testing.T, epoch string) string {
 		t.Setenv("SOURCE_DATE_EPOCH", epoch)
@@ -244,8 +244,9 @@ func TestExportSiteGraphCarriesHistoryLikeBV(t *testing.T) {
 	if html := export(t, ""); !strings.Contains(html, "history_stats") {
 		t.Error("graph.html has no history_stats in a checkout; bv gives the graph its history")
 	}
-	if html := export(t, "1788000000"); strings.Contains(html, "history_stats") {
-		t.Error("graph.html carries history under a pinned clock; bv skips the walk there")
+	// bv v0.30.0 no longer skips the walk under a pinned clock.
+	if html := export(t, "1788000000"); !strings.Contains(html, "history_stats") {
+		t.Error("graph.html has no history_stats under a pinned clock; bv v0.30.0 gives the graph its history there too")
 	}
 }
 
