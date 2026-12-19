@@ -453,12 +453,15 @@ func parseSearchMinScore(_ raw: String) throws -> Double? {
 
 /// The engine request for an export. Only the modifiers that were given are
 /// sent, so a recipe's `export:` defaults apply to the rest — bv's
-/// `ReportOverrides`. `--export-md` forces Markdown whatever `--export-format`
-/// says, as it does in bv.
+/// `ReportOverrides`. `--export-md` forces Markdown unless `--export-format`
+/// names a format, as in bv v0.27.0.
 func exportRequest(_ options: Options, path: String) -> [String: Any] {
-    var request = options.fields(["export-format", "export-include-graph", "export-template"])
+    var request = options.fields([
+        "export-format", "export-include-graph", "export-template", "trust-hooks", "hook-env",
+    ])
     request["path"] = path
-    if options.exportMarkdownPath != nil { request["format"] = "markdown" }
+    // bv's older flag forces Markdown only when no format was named.
+    if options.exportMarkdownPath != nil, request["format"] == nil { request["format"] = "markdown" }
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
     return request
@@ -467,38 +470,55 @@ func exportRequest(_ options: Options, path: String) -> [String: Any] {
 /// Runs `--export` / `--export-md`: renders the report, writes it, and prints
 /// bv's two progress lines. Failures print the engine's message bare on
 /// stderr, which is bv's own text for the same failure.
+///
+/// bv's order is kept: the pre-export hooks (and their trust check) run
+/// before the "Exporting" line, the post-export hooks after it, and a hook
+/// failure is a stderr line and exit 1 with no "Done!".
 func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
     struct Reply: Decodable {
         let issueCount: Int
         let labelMatches: Int?
-        let hookOutput: String?
-        let hookFailed: Bool?
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        let path: String?
         private enum CodingKeys: String, CodingKey {
             case issueCount = "issue_count"
             case labelMatches = "label_matches"
-            case hookOutput = "hook_output"
-            case hookFailed = "hook_failed"
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+            case path
         }
     }
     do {
         let data = try await engine.rawJSON(
             "export_report", request: exportRequest(options, path: path))
         let reply = try JSONDecoder().decode(Reply.self, from: data)
+        // Through print, as emit is: a direct write would bypass print's
+        // buffer and land out of order on a pipe.
+        if let output = reply.hookPreOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        // A pre-export hook that failed wrote nothing: bv stops before its
+        // "Exporting" line.
+        if let error = reply.hookError, (reply.path ?? "").isEmpty {
+            complain(error)
+            return 1
+        }
         if reply.labelMatches == 0, let label = options.label {
             // bv's warning, word for word: an unknown label exports an empty
             // report rather than failing.
             complain("Warning: No issues found with label \"\(label)\"")
         }
         emit("Exporting \(reply.issueCount) issues to \(path)...")
-        // bv's hook lines, the summary and any failure, already formatted by
-        // bv's own code in the engine. All of it is stdout, as in bv, and a
-        // failed hook is bv's exit 1 with no "Done!".
-        // Through print, as emit is: a direct write would bypass print's
-        // buffer and land before the "Exporting" line on a pipe.
-        if let output = reply.hookOutput, !output.isEmpty {
+        if let output = reply.hookPostOutput, !output.isEmpty {
             print(output, terminator: "")
         }
-        if reply.hookFailed == true { return 1 }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
         emit("Done!")
         return 0
     } catch EngineError.callFailed(_, let message) {
@@ -698,7 +718,9 @@ func parseArguments() throws -> Options {
                 case .optionalBool:
                     options.values[name] = inline == nil ? .bool(true) : try spec.parse(inline!)
                 case .repeated:
-                    options.values[name] = .list(options.idPatterns + [try value(arg)])
+                    var collected: [String] = []
+                    if case .list(let earlier)? = options.values[name] { collected = earlier }
+                    options.values[name] = .list(collected + [try value(arg)])
                 default: options.values[name] = try spec.parse(try value(arg))
                 }
             } catch let failure as FlagFailure {

@@ -64,6 +64,20 @@ func modifierAccepted(modifier: String, command: String) {
     #expect(ModifierRules.violation(given: [modifier], isActive: active(command: command)) == nil)
 }
 
+// bv v0.27.0 (vbx-987b.1.5): a hook's approval is meaningful only beside an
+// export, and the rule lists bv's seven commands in bv's order.
+@Test("--trust-hooks and --hook-env are refused alone and accepted beside an export")
+func hookTrustModifiers() {
+    #expect(ModifierRules.rule("trust-hooks")?.message
+        == "--trust-hooks requires one of --export, --export-md, --export-pages, --export-graph, "
+        + "--priority-brief, --agent-brief or --pages")
+    for modifier in ["trust-hooks", "hook-env"] {
+        #expect(ModifierRules.violation(given: [modifier], isActive: active(command: nil)) != nil)
+        #expect(ModifierRules.violation(
+            given: [modifier], isActive: active(command: nil, also: ["export"])) == nil)
+    }
+}
+
 @Test("bv's --bead-history is active as --robot-history with an id")
 func beadHistoryCounts() {
     #expect(ModifierRules.violation(

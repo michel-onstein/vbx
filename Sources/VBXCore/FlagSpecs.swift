@@ -139,6 +139,8 @@ public enum FlagSpecs {
         FlagSpec("export-format", .string, request: "format"),
         FlagSpec("export-template", .string, request: "template"),
         FlagSpec("export-include-graph", .optionalBool, request: "include_graph"),
+        FlagSpec("trust-hooks", .string, request: "trust_hooks"),
+        FlagSpec("hook-env", .repeated, request: "hook_env"),
         FlagSpec("no-hooks", .flag, usage: "--no-hooks",
             help: [
                 "Skip .bv/hooks.yaml; by default its pre- and",

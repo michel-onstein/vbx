@@ -103,3 +103,13 @@ func helpFromTable() {
     #expect(FlagSpecs.helpLines(["no-hooks"]).count == 3)
     #expect(FlagSpecs.helpLines(["no-hooks"])[1].hasPrefix(String(repeating: " ", count: 23)))
 }
+
+// bv v0.27.0 (vbx-987b.1.5): the hook approval reaches the engine under its
+// own request keys, and --hook-env may be given more than once.
+@Test("--trust-hooks and --hook-env are declared once, with their request keys")
+func hookTrustFlags() {
+    #expect(FlagSpecs.spec(named: "trust-hooks")?.requestKey == "trust_hooks")
+    #expect(FlagSpecs.spec(named: "trust-hooks")?.kind == .string)
+    #expect(FlagSpecs.spec(named: "hook-env")?.requestKey == "hook_env")
+    #expect(FlagSpecs.spec(named: "hook-env")?.kind == .repeated)
+}

@@ -554,6 +554,8 @@ GRAPH_ROOT_REJECTS = tuple(
 # spells it differently on each side.
 MODIFIER_REJECTS = tuple(
     (command, args, args) for command, args in (
+        ("robot-triage", ["--trust-hooks", "sha256:0"]),
+        ("robot-triage", ["--hook-env", "PARITY_SECRET_TOKEN"]),
         ("robot-triage", ["--export-format", "json"]),
         ("robot-triage", ["--export-include-graph"]),
         ("robot-triage", ["--export-template", "report.md"]),
@@ -1244,6 +1246,7 @@ EXPORT_COMPARISONS = [
         ["--export-format", "json"],
         ["--export-format", "csv"],
         ["--export-format", "mermaid"],
+        ["--export-format", "html"],
         ["--export-include-graph=false"],
         ["--export-format", "json", "--export-include-graph=false"],
         ["--export-format", "csv", "--export-include-graph=false"],
@@ -1265,10 +1268,10 @@ EXPORT_COMPARISONS = [
         ["--export-template", "{missing}"],
     )
 ] + [
-    # bv's older flag, which forces Markdown whatever --export-format says.
+    # bv's older flag, which forces Markdown unless --export-format names one.
     {"name": f"export-md {' '.join(args)}".strip(), "args": args, "flag": "--export-md",
      "only": EXPORT_ONLY | EXPORT_DROPPED if args in EXPORT_OVER_DROPPED else EXPORT_ONLY}
-    for args in ([], ["--export-format", "json"])
+    for args in ([], ["--export-format", "json"], ["--export-format", "html"])
 ]
 
 
@@ -1350,6 +1353,7 @@ _HOOK_WITNESS = (
 )
 _HOOK_ENV_BLOCK = ("      env:\n        GREETING: \"hello ${BV_ISSUE_COUNT}\"\n"
                    "        REGRANTED: \"${PARITY_SECRET_TOKEN}\"\n")
+TRUSTED_HOOKS = "{trusted-hooks}"
 HOOK_CONFIGS = {
     # Both phases succeed; the pre hook sees no report, the post hook sees it.
     "pass": ("hooks:\n  pre-export:\n    - name: before\n      command: "
@@ -1378,11 +1382,16 @@ HOOK_COMPARISONS = [
     {"name": f"export hooks:{config} {' '.join(args)}".strip(), "config": config,
      "args": args, "only": {"demo"}}
     for config in HOOK_CONFIGS
-    for args in ([], ["--no-hooks"])
+    # bv v0.27.0 runs a hook only for the digest `--hooks-info` printed:
+    # TRUSTED_HOOKS expands to it (and a --hook-env for the ambient token),
+    # no argument is the refusal, --no-hooks skips them.
+    for args in ([TRUSTED_HOOKS], [], ["--no-hooks"])
 ] + [
     {"name": f"{flag.removeprefix('--')} hooks:pass {' '.join(args)}".strip(), "config": "pass",
      "flag": flag, "args": args, "only": {"demo"}}
-    for flag, args in (("--export", ["--export-format", "json"]), ("--export-md", []))
+    for flag, args in (("--export", [TRUSTED_HOOKS, "--export-format", "json"]),
+                       ("--export-md", [TRUSTED_HOOKS]),
+                       ("--export-md", [TRUSTED_HOOKS, "--export-format", "json"]))
 ]
 
 
@@ -1394,6 +1403,24 @@ def build_hook_workspace(source: Path, destination: Path, config: str) -> Path:
     (destination / ".bv").mkdir()
     (destination / ".bv" / "hooks.yaml").write_text(HOOK_CONFIGS[config])
     return destination
+
+
+def expand_trusted_hooks(args: list[str], bv: str, workspace: Path) -> list[str]:
+    """`args` with TRUSTED_HOOKS replaced by the --trust-hooks and --hook-env
+    arguments for the workspace's hooks: the digest is the reference bv's
+    `--hooks-info`, which names no absolute path, so one digest serves both
+    binaries. A config bv cannot even load has none, and runs without."""
+    if TRUSTED_HOOKS not in args:
+        return args
+    status, stdout, _ = run(bv, ["--hooks-info"], workspace, HOOK_ENV)
+    digest = ""
+    if status == 0:
+        try:
+            digest = json.loads(stdout).get("digest", "")
+        except json.JSONDecodeError:
+            pass
+    grant = ["--trust-hooks", digest, "--hook-env", next(iter(HOOK_ENV))] if digest else []
+    return [part for arg in args for part in (grant if arg == TRUSTED_HOOKS else [arg])]
 
 
 def run_hooked_export(binary: str, flag: str, args: list[str], workspace: Path,
@@ -2333,8 +2360,9 @@ def compare_hook(entry: dict, vbx: str, bv: str, workspace: Path,
     with tempfile.TemporaryDirectory(prefix="vbx-parity-hooks-") as scratch:
         hooked = build_hook_workspace(workspace, Path(scratch) / "workspace", entry["config"])
         out_dir = Path(scratch) / "out"
-        vbx_run = run_hooked_export(vbx, flag, entry["args"], hooked, out_dir)
-        bv_run = run_hooked_export(bv, flag, entry["args"], hooked, out_dir)
+        args = expand_trusted_hooks(entry["args"], bv, hooked)
+        vbx_run = run_hooked_export(vbx, flag, args, hooked, out_dir)
+        bv_run = run_hooked_export(bv, flag, args, hooked, out_dir)
     return hook_differences(vbx_run, bv_run), []
 
 

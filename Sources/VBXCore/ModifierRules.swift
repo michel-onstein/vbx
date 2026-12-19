@@ -68,8 +68,22 @@ public enum ModifierRules {
     /// any rule is consulted.
     public static let all: [ModifierRule] = [
         ModifierRule(
+            "trust-hooks", requires: [
+                "export", "export-md", "export-pages", "export-graph", "priority-brief", "agent-brief",
+                "pages",
+            ], section: .export,
+            usage: "--trust-hooks DIGEST",
+            help: "Run .bv/hooks.yaml only if its approval digest is DIGEST (bv --hooks-info prints it)"),
+        ModifierRule(
+            "hook-env", requires: [
+                "export", "export-md", "export-pages", "export-graph", "priority-brief", "agent-brief",
+                "pages",
+            ], section: .export,
+            usage: "--hook-env NAME",
+            help: "Let an approved hook read the environment variable NAME (repeatable)"),
+        ModifierRule(
             "export-format", requires: ["export", "export-md"], section: .export,
-            usage: "--export-format markdown|json|csv|mermaid", help: "The report's format"),
+            usage: "--export-format markdown|html|json|csv|mermaid", help: "The report's format"),
         ModifierRule(
             "export-include-graph", requires: ["export", "export-md"], section: .export,
             usage: "--export-include-graph[=false]",

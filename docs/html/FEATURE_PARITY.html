@@ -1417,7 +1417,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>7</td>
 </tr>
 <tr>
-<td><code>--export</code> with <code>--export-format</code> (markdown, json, csv or mermaid), <code>--export-template</code>, <code>--export-include-graph</code>, recipe export defaults (bv 0.25, <code>export.GenerateReport</code>)</td>
+<td><code>--export</code> with <code>--export-format</code> (markdown, html, json, csv or mermaid), <code>--export-template</code> (a recipe's template runs only when named explicitly; <code>--export-template=</code> disables it, bv v0.27.0), <code>--export-include-graph</code>, recipe export defaults (bv 0.25, <code>export.GenerateReport</code>)</td>
 <td>✓ <code>vbx-cli</code> with bv's flags, <code>--recipe</code> and <code>--label</code>; the engine's <code>export_report</code>; File → Export Report sheet (format, graph, template). Byte-identical to bv in <code>parity-check.py</code>, except the JSON report's <code>source_authority</code> (§9) (vbx-im9)</td>
 <td>Engine + Native</td>
 <td>—</td>
@@ -1478,7 +1478,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Hooks around export phases (<code>.bv/hooks.yaml</code>, <code>--no-hooks</code>)</td>
-<td>✓ <code>vbx-cli --export</code> / <code>--export-md</code> run bv's own <code>pkg/hooks</code> around the write — pre-export before it (a failure aborts, exit 1), post-export after it (<code>on_error: fail</code> exits 1 after the summary), bv's <code>BV_*</code> environment with credential-bearing variables scrubbed — and <code>--no-hooks</code> skips them. Output, exit status, file and each hook's effects match bv in <code>parity-check.py</code> (vbx-uos). <strong>Security:</strong> a hook is a command the repository configures, run through <code>sh -c</code> with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass <code>--no-hooks</code> there. The app runs none (§9)</td>
+<td>✓ <code>vbx-cli --export</code> / <code>--export-md</code> run bv's own <code>pkg/hooks</code> around the write — pre-export before it (a failure aborts, exit 1), post-export after it (<code>on_error: fail</code> exits 1 after the summary), bv's <code>BV_*</code> environment with credential-bearing variables scrubbed — and <code>--no-hooks</code> skips them. Since bv v0.27.0 a hook runs only for the digest the user reviewed: <code>--trust-hooks DIGEST</code> (and <code>--hook-env NAME</code> for each ambient variable a hook may read), refused before anything runs or is written otherwise, and an unreadable <code>hooks.yaml</code> is an error, not a warning. <code>bv --hooks-info</code>, which prints the digest, is not ported — take it from bv. Output, exit status, file and each hook's effects match bv in <code>parity-check.py</code> (vbx-uos, vbx-987b.1.5). <strong>Security:</strong> a hook is a command the repository configures, run through <code>sh -c</code> with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass <code>--no-hooks</code> there. The app runs none (§9)</td>
 <td>Engine + Native</td>
 <td>—</td>
 </tr>

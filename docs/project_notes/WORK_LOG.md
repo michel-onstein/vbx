@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — Export, hooks trust and export confinement match bv v0.27.0 (vbx-987b.1.5)
+
+`export_report` authorises and loads hooks before any analysis (`hooks.RunHooks`): hooks run only for the digest passed
+as `trust_hooks` (`--trust-hooks`, with `--hook-env` as `hook_env`), an untrusted or unreadable `hooks.yaml` refuses the
+export with bv's text before anything runs or is written, and a recipe's template needs an explicit template
+(`--export-template=PATH`, or `=` to disable). The `html` format is accepted. The reply splits hook output into
+`hook_pre_output` (printed before "Exporting"), `hook_post_output` and `hook_error` (stderr, exit 1), as bv orders
+them; `--export-md` forces Markdown only when no `--export-format` is named. `FlagSpecs` gained `trust-hooks` and
+`hook-env` (a repeatable flag no longer assumes `--id-pattern`), `ModifierRules` bv's two hook rules, and the parity
+harness runs each hook config trusted (digest from `bv --hooks-info`), untrusted and `--no-hooks`. Tests:
+`report_hooks_test.go`, `report_test.go`, `ModifierRuleTests`, `FlagSpecsTests`. `bv --hooks-info` is not ported.
+
 ## 2026-12-19 — Active-subgraph metrics match bv v0.27.0 (vbx-987b.1.3)
 
 Capacity reports Graham's bounds (`critical_path_minutes`, `velocity_minutes_per_day`, `graham_min_days`,
