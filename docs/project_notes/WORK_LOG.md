@@ -16,7 +16,12 @@ hash. `--min-confidence` and `--robot-max-results` recount the stats (bv's `reco
 causality target outside the scope is "Bead not found", and a `--as-of` read applies no stored feedback. Tests in
 `history_v027_test.go`; `TestHistoryFixtureMatchesBV` and `TestRenamedBeadsFileMatchesBV` pass.
 
----
+## 2026-12-19 — Alerts, drift and diff match bv v0.27.0 (vbx-987b.1.7)
+
+`--robot-alerts`, `--robot-drift` and `--robot-diff` read bv 0.27's scope (the graph a recipe selected from, only the
+selection reported), drift answers in bv's envelope with `skipped_checks` and the alert filters, a baseline is saved
+and compared per scope, and a diff's from side carries the revision's committer time and `to_revision`. Area bead of
+the v0.27.0 bump on `wip/vbx-987b.1-bv-027`; see BUGS.md, 2026-12-19.
 
 ## 2026-12-18 — Leaving time travel recomputes the marks; a failed travel is reported at the scrubber (vbx-dma)
 

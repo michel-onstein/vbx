@@ -22,8 +22,11 @@ func alertKeys(result alertsShape) []string {
 // label, so on the demo `engine`, `ui` and an unknown label all returned the
 // 18 unfiltered alerts. bv 0.25.2's --alert-label keeps only the alerts that
 // name the label, and its global --label scopes the issue set the alerts are
-// computed over; both apply together. Every expectation below is bv 0.25.2
-// --robot-alerts over Fixtures/demo at SOURCE_DATE_EPOCH=1788000000.
+// computed over; both apply together. Every expectation below is bv 0.27.0
+// --robot-alerts over Fixtures/demo at SOURCE_DATE_EPOCH=1788000000. Since bv
+// 0.27 an alert is raised only for a candidate — the label's own beads, not
+// their dependency neighbours — so a label view lists fewer stale beads than
+// bv 0.25.2 did (vbx-987b.1.7).
 func TestAlertLabelsMatchBV(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "1788000000")
 	s := openDemo(t)
@@ -47,17 +50,15 @@ func TestAlertLabelsMatchBV(t *testing.T) {
 			[]string{"abandoned_claim/vbx-3", "blocking_cascade/vbx-3", "high_impact_unblock/vbx-3"},
 			stale("vbx-10", "vbx-16", "vbx-3")...)},
 		{"alert-label ui", map[string]any{"alert_label": "ui"},
-			stale("vbx-13", "vbx-17", "vbx-18", "vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8", "vbx-9")},
+			stale("vbx-13", "vbx-18", "vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8", "vbx-9")},
 		{"alert-label unknown", map[string]any{"alert_label": "no-such-label"}, nil},
 		{"label engine", map[string]any{"label": "engine"}, append(
 			[]string{"abandoned_claim/vbx-3"},
-			stale("vbx-10", "vbx-11", "vbx-12", "vbx-16", "vbx-3", "vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8")...)},
-		{"label ui", map[string]any{"label": "ui"}, append(
-			[]string{"abandoned_claim/vbx-3"},
-			stale("vbx-12", "vbx-13", "vbx-17", "vbx-18", "vbx-3", "vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8", "vbx-9")...)},
+			stale("vbx-10", "vbx-16", "vbx-3")...)},
+		{"label ui", map[string]any{"label": "ui"},
+			stale("vbx-13", "vbx-18", "vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8", "vbx-9")},
 		{"label unknown", map[string]any{"label": "no-such-label"}, nil},
-		{"label engine, alert-label ui", map[string]any{"label": "engine", "alert_label": "ui"},
-			stale("vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8")},
+		{"label engine, alert-label ui", map[string]any{"label": "engine", "alert_label": "ui"}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

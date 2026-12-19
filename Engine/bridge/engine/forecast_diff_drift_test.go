@@ -3,10 +3,12 @@ package engine
 import (
 	"encoding/json"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/baseline"
+	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 )
 
 // vbx-9gl: --robot-forecast, --robot-diff and --robot-drift answer over bv
@@ -149,6 +151,8 @@ type robotDiffShape struct {
 	Diff             struct {
 		FromTimestamp string `json:"from_timestamp"`
 		ToTimestamp   string `json:"to_timestamp"`
+		FromRevision  string `json:"from_revision"`
+		ToRevision    string `json:"to_revision"`
 		NewIssues     []struct {
 			ID string `json:"id"`
 		} `json:"new_issues"`
@@ -192,10 +196,16 @@ func TestDiffScopesBothSidesAlike(t *testing.T) {
 			diffIDs(whole.Diff.RemovedIssues), diffIDs(whole.Diff.NewIssues),
 			diffIDs(whole.Diff.ClosedIssues), whole.Badges)
 	}
-	// bv's snapshots: no from-time, the pinned clock as the to-time.
-	if whole.Diff.FromTimestamp != "0001-01-01T00:00:00Z" ||
+	// bv 0.27's snapshots: the revision's committer time as the from-time
+	// (bv 0.26 stamped none, so it read 0001-01-01), the pinned clock as the
+	// to-time (vbx-987b.1.7).
+	if whole.Diff.FromTimestamp != "2026-01-01T10:00:00Z" ||
 		whole.Diff.ToTimestamp != "2026-08-29T10:40:00Z" {
 		t.Errorf("diff timestamps %s -> %s", whole.Diff.FromTimestamp, whole.Diff.ToTimestamp)
+	}
+	if whole.Diff.ToRevision != "HEAD" || whole.Diff.FromRevision != whole.ResolvedRevision {
+		t.Errorf("diff revisions %s -> %s, want %s -> HEAD",
+			whole.Diff.FromRevision, whole.Diff.ToRevision, whole.ResolvedRevision)
 	}
 	if whole.Scope != nil || whole.ScopeHash == "" || whole.DataHash != whole.ToDataHash {
 		t.Errorf("unscoped diff envelope = %+v, to_data_hash %s", whole.scopeEnvelope, whole.ToDataHash)
@@ -212,10 +222,11 @@ func TestDiffScopesBothSidesAlike(t *testing.T) {
 			diffIDs(parser.Diff.NewIssues), diffIDs(parser.Diff.RemovedIssues),
 			diffIDs(parser.Diff.ClosedIssues))
 	}
-	// from_data_hash, to_data_hash and the envelope's hash are all the
-	// unscoped ones since bv v0.27.0; only the scope is named and hashed.
+	// bv 0.27 hashes the revision before any selection, as it does the
+	// current beads: from_data_hash is the unscoped one under every scope,
+	// and the scope is named and hashed.
 	if parser.FromDataHash != whole.FromDataHash {
-		t.Errorf("diff --label parser from_data_hash = %s, want the unscoped revision's %s",
+		t.Errorf("diff --label parser hashed the scoped revision: %s, want %s",
 			parser.FromDataHash, whole.FromDataHash)
 	}
 	if parser.Scope == nil || parser.Scope.Label != "parser" || parser.ToDataHash != whole.ToDataHash ||
@@ -250,6 +261,7 @@ type robotDriftShape struct {
 	HasDrift bool `json:"has_drift"`
 	ExitCode int  `json:"exit_code"`
 	Summary  struct {
+		Total    int `json:"total"`
 		Critical int `json:"critical"`
 		Warning  int `json:"warning"`
 		Info     int `json:"info"`
@@ -257,10 +269,19 @@ type robotDriftShape struct {
 	Alerts []struct {
 		Type string `json:"type"`
 	} `json:"alerts"`
-	Baseline map[string]any `json:"baseline"`
-	// Present only if an envelope leaked in: bv's drift has none.
+	Baseline      map[string]any `json:"baseline"`
+	SkippedChecks []struct {
+		Type string `json:"type"`
+	} `json:"skipped_checks"`
 	DataHash  *string `json:"data_hash"`
 	ScopeHash *string `json:"scope_hash"`
+}
+
+// baselineDeltaTypes are the alerts compared against a saved baseline, which
+// bv skips when the baseline's scope is not the one asked for.
+var baselineDeltaTypes = map[string]bool{
+	"new_cycle": true, "density_growth": true, "node_count_change": true, "edge_count_change": true,
+	"scope_creep": true, "blocked_increase": true, "actionable_change": true, "pagerank_change": true,
 }
 
 func TestDriftIsBvsCheckDrift(t *testing.T) {
@@ -280,27 +301,38 @@ func TestDriftIsBvsCheckDrift(t *testing.T) {
 
 	call[baselineShape](t, s, "baseline_save", map[string]any{"description": "now"})
 	same := call[robotDriftShape](t, s, "drift", nil)
-	// Against an identical baseline nothing drifts. --robot-alerts adds the
-	// issue-derived checks — this fixture's beads are months stale — but bv's
-	// --check-drift attaches no issues, so none of those fire here.
-	if same.HasDrift || same.ExitCode != 0 || len(same.Alerts) != 0 {
-		t.Errorf("drift against itself = %+v", same)
+	// Against an identical baseline no baseline delta fires. bv 0.27's
+	// --check-drift attaches the issues, so the issue-derived checks run as
+	// they do for --robot-alerts: this fixture's beads are months stale, and
+	// those alerts are all there is.
+	for _, alert := range same.Alerts {
+		if baselineDeltaTypes[alert.Type] {
+			t.Errorf("drift against itself raised %s", alert.Type)
+		}
+	}
+	if same.Summary.Total != len(same.Alerts) {
+		t.Errorf("drift summary total %d for %d alerts", same.Summary.Total, len(same.Alerts))
 	}
 	if same.DataHash == nil || same.ScopeHash == nil {
-		t.Error("drift carries no robot envelope; bv v0.27.0's has one")
+		t.Error("drift carries no robot envelope; bv 0.27's does")
 	}
 	if _, ok := same.Baseline["created_at"]; !ok {
 		t.Errorf("drift baseline = %v, want its created_at", same.Baseline)
 	}
 
-	// Under an unknown label the scope is empty, so every count fell.
+	// The baseline was saved over the whole workspace, so under a label its
+	// aggregate deltas are skipped, and the skip is named (bv 0.27).
 	scoped := call[robotDriftShape](t, s, "drift", map[string]any{"label": "no-such-label"})
-	types := map[string]bool{}
 	for _, alert := range scoped.Alerts {
-		types[alert.Type] = true
+		if baselineDeltaTypes[alert.Type] {
+			t.Errorf("drift --label no-such-label compared a whole-workspace baseline: %s", alert.Type)
+		}
 	}
-	if !scoped.HasDrift || !types["node_count_change"] {
-		t.Errorf("drift --label no-such-label = %+v", scoped)
+	if len(scoped.SkippedChecks) != 1 || scoped.SkippedChecks[0].Type != "baseline_scope_mismatch" {
+		t.Errorf("drift --label no-such-label skipped %+v, want baseline_scope_mismatch", scoped.SkippedChecks)
+	}
+	if len(same.SkippedChecks) != 0 {
+		t.Errorf("drift over the baseline's own scope skipped %+v", same.SkippedChecks)
 	}
 	// bv's exit code: 1 for critical drift, 2 for a warning, else 0.
 	want := 0
@@ -315,11 +347,14 @@ func TestDriftIsBvsCheckDrift(t *testing.T) {
 	}
 }
 
-// Regression (vbx-e9j): bv 0.26's --check-drift gives its fresh analyzer the
-// source's readiness and the scope's candidates, so under --label only the
-// labelled beads count as actionable. vbx's port kept bv 0.25's bare analyzer,
-// where the label's neighbours counted too. Here --label ui pulls in p-2,
-// which blocks ui-1: actionable is ui-2 alone, not ui-2 and p-2.
+// Regression (vbx-e9j, vbx-987b.1.7): bv's drift analyses the scope's graph
+// with the source's readiness and the scope's candidates, so under --label only
+// the labelled beads count as actionable. vbx's port kept bv 0.25's bare
+// analyzer, where the label's neighbours counted too. Here --label ui pulls in
+// p-2, which blocks ui-1: actionable is ui-2 alone, not ui-2 and p-2.
+//
+// bv 0.27 compares a baseline only with the scope it was saved under; the
+// counts are checked where they are measured.
 func TestDriftCountsOnlyTheScopesCandidatesAsActionable(t *testing.T) {
 	setClock(t, readinessClock)
 	s, err := Open(OpenConfig{Path: scopedHistoryRepo(t), SkipPhase2: true})
@@ -327,29 +362,108 @@ func TestDriftCountsOnlyTheScopesCandidatesAsActionable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	call[baselineShape](t, s, "baseline_save", map[string]any{"description": "whole"})
 
-	type driftAlerts struct {
-		Alerts []struct {
-			Type          string  `json:"type"`
-			BaselineValue float64 `json:"baseline_value"`
-			CurrentValue  float64 `json:"current_value"`
-		} `json:"alerts"`
+	issues, _, stats := s.snapshot()
+	readiness := s.readinessIndex()
+	whole, err := s.graphScopeOf(issues, readiness, stats, scopeRequest{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	scoped := call[driftAlerts](t, s, "drift", map[string]any{"label": "ui"})
-	found := false
-	for _, alert := range scoped.Alerts {
-		if alert.Type != "actionable_change" {
-			continue
-		}
-		found = true
-		if alert.BaselineValue != 2 || alert.CurrentValue != 1 {
-			t.Errorf("actionable_change %v -> %v, want 2 -> 1 (ui-2 alone)",
-				alert.BaselineValue, alert.CurrentValue)
-		}
+	ui, err := s.graphScopeOf(issues, readiness, stats, scopeRequest{Label: "ui"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !found {
-		t.Errorf("drift --label ui raised no actionable_change: %+v", scoped.Alerts)
+	measure := func(g graphScope) baselineStatsShape {
+		an := g.analyzer(readiness)
+		st := an.Analyze()
+		m := measureScope(g, an, &st)
+		return baselineStatsShape{m.stats.ActionableCount, m.stats.NodeCount, m.stats.BlockedCount}
+	}
+	if got := measure(whole); got.actionable != 2 {
+		t.Errorf("whole workspace: actionable %d, want 2 (p-2 and ui-2)", got.actionable)
+	}
+	got := measure(ui)
+	if got.actionable != 1 || got.nodes != 2 || got.blocked != 1 {
+		t.Errorf("--label ui: actionable %d, nodes %d, blocked %d; want 1, 2, 1 (ui-2 alone, ui-1 blocked, p-2 only context)",
+			got.actionable, got.nodes, got.blocked)
+	}
+}
+
+type baselineStatsShape struct{ actionable, nodes, blocked int }
+
+// Regression (vbx-987b.1.7): bv 0.27 analyses a recipe's selection over the
+// topology it selected from and lets only the selection be reported. vbx
+// analysed the selection alone, so a blocked dependent the recipe filtered out
+// vanished from the graph: --recipe actionable over ui-1 (blocked by p-2) lost
+// the blocker's edge, and every count and the diff's metric deltas moved.
+func TestRecipeScopeKeepsTheGraphAndNarrowsTheCandidates(t *testing.T) {
+	setClock(t, readinessClock)
+	s, err := Open(OpenConfig{Path: scopedHistoryRepo(t), SkipPhase2: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+
+	issues, _, stats := s.snapshot()
+	g, err := s.graphScopeOf(issues, s.readinessIndex(), stats, scopeRequest{Recipe: "actionable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(list []model.Issue) string {
+		out := make([]string, 0, len(list))
+		for _, issue := range list {
+			out = append(out, issue.ID)
+		}
+		sort.Strings(out)
+		return strings.Join(out, ",")
+	}
+	if got := ids(g.issues); got != "p-1,p-2,ui-1,ui-2" {
+		t.Errorf("graph = %s, want the topology the recipe selected from", got)
+	}
+	picked := make([]string, 0, len(g.candidates))
+	for id := range g.candidates {
+		picked = append(picked, id)
+	}
+	sort.Strings(picked)
+	if strings.Contains(strings.Join(picked, ","), "ui-1") || len(picked) == 0 {
+		t.Errorf("candidates = %v, want the actionable beads without blocked ui-1", picked)
+	}
+	if !g.unblock["ui-1"] {
+		t.Errorf("unblock scope %v does not admit the blocked dependent ui-1", g.unblock)
+	}
+}
+
+// Regression (vbx-987b.1.7): the alerts and drift filters take --robot-max-results
+// after the other filters, and drift recomputes its verdict from what is left.
+func TestAlertAndDriftFiltersAndMaxResults(t *testing.T) {
+	setClock(t, readinessClock)
+	dir := newFixtureWorkspace(t)
+	s, err := Open(OpenConfig{Path: dir})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(s.Close)
+	call[baselineShape](t, s, "baseline_save", map[string]any{"description": "now"})
+
+	all := call[robotDriftShape](t, s, "alerts", nil)
+	if len(all.Alerts) < 2 {
+		t.Skipf("fixture raises %d alerts; need two to cut", len(all.Alerts))
+	}
+	cut := call[robotDriftShape](t, s, "alerts", map[string]any{"max_results": 1})
+	if len(cut.Alerts) != 1 || cut.Summary.Total != 1 {
+		t.Errorf("alerts --robot-max-results 1: %d alerts, total %d", len(cut.Alerts), cut.Summary.Total)
+	}
+
+	drifted := call[robotDriftShape](t, s, "drift", map[string]any{"max_results": 1})
+	if len(drifted.Alerts) != 1 || drifted.Summary.Total != 1 {
+		t.Fatalf("drift --robot-max-results 1: %d alerts, total %d", len(drifted.Alerts), drifted.Summary.Total)
+	}
+	if drifted.Summary.Critical+drifted.Summary.Warning+drifted.Summary.Info != 1 {
+		t.Errorf("drift counts %+v do not follow the one alert kept", drifted.Summary)
+	}
+	none := call[robotDriftShape](t, s, "drift", map[string]any{"type": "no_such_type"})
+	if len(none.Alerts) != 0 || none.HasDrift || none.ExitCode != 0 {
+		t.Errorf("drift --alert-type no_such_type = %+v, want a clean verdict", none)
 	}
 }
 

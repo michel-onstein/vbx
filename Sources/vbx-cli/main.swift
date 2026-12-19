@@ -219,14 +219,22 @@ let robotCommands: [RobotCommand] = [
         "robot-alerts", method: "alerts", summary: "Drift and health alerts",
         scope: .scoped,
         request: { options in
-            let request = options.fields(["severity", "alert-type", "alert-label"])
+            let request = options.fields(
+                ["severity", "alert-type", "alert-label", "robot-max-results"])
             return request.isEmpty ? nil : request
         }),
-    // bv's --check-drift --robot-drift: no envelope, and the process exits
-    // with the verdict's code — 1 critical, 2 warning — as bv's does.
+    // bv's --check-drift --robot-drift: the robot envelope, and the process
+    // exits with the verdict's code — 1 critical, 2 warning — as bv's does.
+    // The alert filters and --robot-max-results act on the alerts, and the
+    // verdict follows what is left.
     RobotCommand(
         "robot-drift", method: "drift", summary: "Drift against the saved baseline",
-        scope: .scoped, bvErrorText: true, exitsWithPayloadCode: true),
+        scope: .scoped, bvErrorText: true, exitsWithPayloadCode: true,
+        request: { options in
+            let request = options.fields(
+                ["severity", "alert-type", "alert-label", "robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand("robot-baseline", method: "baseline_info", summary: "The saved baseline"),
     // bv's --save-baseline DESCRIPTION: writes .bv/baseline.json and prints
     // bv's prose. bv saves the scoped issues; vbx saves the whole workspace,
