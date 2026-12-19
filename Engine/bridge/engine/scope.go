@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
@@ -182,12 +181,5 @@ func (s *Session) scopedView(req []byte) (robotView, error) {
 // parseScopeRequest decodes the scope of a method that takes nothing else. A
 // request that is absent or names no scope is the unscoped view.
 func parseScopeRequest(req []byte) (scopeRequest, error) {
-	var r scopeRequest
-	if len(req) == 0 {
-		return r, nil
-	}
-	if err := json.Unmarshal(req, &r); err != nil {
-		return r, err
-	}
-	return r, nil
+	return decode[scopeRequest](req)
 }

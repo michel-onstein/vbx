@@ -473,7 +473,7 @@ func (s *Session) toonPayload(req []byte) ([]byte, error) {
 		// encodeTOONStamped.
 		OutputFormat string `json:"output_format"`
 	}
-	if err := json.Unmarshal(req, &wrapper); err != nil {
+	if err := decodeInto(req, &wrapper); err != nil {
 		return nil, err
 	}
 	if len(wrapper.Value) == 0 {

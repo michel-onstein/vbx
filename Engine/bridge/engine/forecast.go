@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -49,10 +48,8 @@ type forecastSummary struct {
 
 func (s *Session) forecast(req []byte) ([]byte, error) {
 	var r forecastRequest
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 	if r.Target == "" {
 		return nil, fmt.Errorf("forecast requires a \"target\": a bead id or \"all\"")

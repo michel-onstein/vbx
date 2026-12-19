@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Every engine request decodes through one helper (vbx-o9e4)
+
+`decodeInto`, `decode[T]` and `decodeRequired[T]` (decode.go) replace the ~28 inline "empty means zero
+value, else Unmarshal" copies across the engine. An absent request is the zero value, a malformed one is
+always a `malformed request: …` error — so `insights` no longer discards the decode error and
+`recipe_resolve` / `recipe_delete` no longer call bad JSON "requires a name". Unknown keys are
+**tolerated by decision**: vbx-cli and the app are separate senders and an engine a version apart from one
+must keep working; the cost, a misspelt option running with its default, is documented on `decodeInto`.
+Tested in `decode_test.go`.
+
 ## 2026-12-18 — One envelope helper, spliced not re-encoded (vbx-gv0u)
 
 `withProvenance`, `withEnvelope`, `mergeTopLevel` and `overlayEnvelope` are one `Session.envelope(payload,

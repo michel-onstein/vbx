@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -32,10 +31,8 @@ func (s *Session) suggest(req []byte) ([]byte, error) {
 		Bead          string  `json:"bead"`
 		scopeRequest
 	}
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 
 	config := analysis.DefaultSuggestAllConfig()
@@ -83,10 +80,8 @@ func (s *Session) priority(req []byte) ([]byte, error) {
 		// computed over.
 		scopeRequest
 	}
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 
 	v, err := s.view(r.scopeRequest)
@@ -443,8 +438,8 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 		Limit int `json:"limit"`
 		scopeRequest
 	}
-	if len(req) > 0 {
-		_ = json.Unmarshal(req, &r)
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 	limit := r.Limit
 	if limit <= 0 {
@@ -553,10 +548,8 @@ func (s *Session) graphExport(req []byte) ([]byte, error) {
 		Depth  int    `json:"depth"`
 		scopeRequest
 	}
-	if len(req) > 0 {
-		if err := json.Unmarshal(req, &r); err != nil {
-			return nil, err
-		}
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
 	}
 
 	// The label is a scope (scope.go), never passed to the exporter: the view
