@@ -7,6 +7,17 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.32.17 — 2026-12-19
+
+### Fixes
+
+- perf(history): cache the assembled history report and triage's converted copy (vbx-eolw)
+- perf(history): lazy diff and history lists, sort linked commits once (vbx-uek8)
+- fix(engine): robot envelope keys lead the payload, in bv's order (vbx-wlri)
+- perf(search): count-only query path for the sidebar, sort keys extracted once (vbx-zaqk)
+- refactor(store): fold the four bead edit paths into one guarded write (vbx-vx1)
+- refactor(engine): decode every request through one typed helper (vbx-o9e4)
+
 ## 0.32.16 — 2026-12-19
 
 ### Fixes
