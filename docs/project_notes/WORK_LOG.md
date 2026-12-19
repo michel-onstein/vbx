@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-18 — Count-only query path for the sidebar (vbx-zaqk)
+
+`IssueQuery.count(in:actionable:)` counts displayed rows without the sort; the sidebar's four filter counts use it
+(a test holds it equal to `apply(...).count`). Sorts extract each element's key once instead of twice per comparison,
+and the label filter no longer builds a `Set` per bead. Not done: a per-load lowercased search key for
+`fuzzyScore` (needs a cache owned by the store); left for a follow-up.
+
 ## 2026-12-18 — One guarded write path for bead edits (vbx-vx1)
 
 `setPriority` (single and multiple), `setLabel` and `setTitle` are thin calls into

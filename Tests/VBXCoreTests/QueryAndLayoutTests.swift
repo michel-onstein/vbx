@@ -272,3 +272,29 @@ func emptyMetricsHaveNoValues() {
     // Degree lookups are Phase 1 and legitimately return 0 for an unknown id.
     #expect(metrics.blocks("nope") == 0)
 }
+
+@Test("count(in:) equals apply(to:).count for every filter, label and search")
+func countAgreesWithApply() {
+    let beads = sample()
+    let actionable: Set<String> = ["a", "b"]
+    for filter in IssueFilter.allCases {
+        for labels: Set<String> in [[], ["core"], ["docs", "ui"]] {
+            for search in ["", "alpha", "zzz"] {
+                let q = IssueQuery(filter: filter, searchText: search, labels: labels)
+                #expect(
+                    q.count(in: beads, actionable: actionable)
+                        == q.apply(to: beads, actionable: actionable).count)
+            }
+        }
+    }
+}
+
+@Test("Title sort is case-insensitive with an id tie-break, keys extracted once")
+func titleSortOrder() {
+    let beads = [
+        Issue(id: "2", title: "banana"), Issue(id: "1", title: "Banana"),
+        Issue(id: "3", title: "apple"),
+    ]
+    let q = IssueQuery(filter: .all, sort: .titleAscending)
+    #expect(q.apply(to: beads).map(\.id) == ["3", "1", "2"])
+}
