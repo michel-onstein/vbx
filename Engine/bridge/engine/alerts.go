@@ -232,10 +232,42 @@ func (s *Session) computeDrift(sc scopeRequest, strict bool) (*driftRun, error) 
 		return nil, fmt.Errorf("preparing drift: issue rows do not match the scoped analyzer")
 	}
 	run.result = calculator.Calculate()
+	if view, err := s.view(sc); err == nil {
+		gateDriftAlertActions(run.result, view.asOf != nil, s.claimsProven())
+	}
 	if scopeMismatch {
 		run.result.SkippedChecks = append(run.result.SkippedChecks, noBaselineScopeSkip)
 	}
 	return run, nil
+}
+
+// gateDriftAlertActions is bv v0.30.0's function of the same name
+// (cmd/bv/robot_registry.go): it withholds the verified tracker commands
+// attached to drift alerts, with the reason, when the data is a historical
+// snapshot or its claim authority is unproven. A snapshot is read-only for
+// every alert that carries or implies a command; unproven authority withholds
+// the mutating alert types only.
+func gateDriftAlertActions(res *drift.Result, historical, claimsProven bool) {
+	if res == nil || len(res.Alerts) == 0 || (!historical && claimsProven) {
+		return
+	}
+	for i := range res.Alerts {
+		al := &res.Alerts[i]
+		if historical {
+			if al.Action != nil || al.ActionCommand != "" || drift.IsMutatingAlertType(al.Type) ||
+				al.Type == drift.AlertStaleIssue || al.Type == drift.AlertAbandonedClaim {
+				al.Action = nil
+				al.ActionCommand = ""
+				al.ActionUnavailableReason = "historical snapshot is read-only"
+			}
+			continue
+		}
+		if drift.IsMutatingAlertType(al.Type) {
+			al.Action = nil
+			al.ActionCommand = ""
+			al.ActionUnavailableReason = "source authority is incomplete or stale"
+		}
+	}
 }
 
 // valueOr dereferences a baseline scope, the zero scope when nil.
