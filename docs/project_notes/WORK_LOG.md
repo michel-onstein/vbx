@@ -12,6 +12,16 @@ every line before drawing. `ProjectStore.linkedCommits` holds `history.allCommit
 published instead of on every body read. Tests: a 10k-line diff lays out under 3 s; `linkedCommits` matches
 `allCommits`.
 
+## 2026-12-18 — Robot envelope keys lead, in bv's order (vbx-wlri)
+
+`spliceKeys` (provenance.go) now writes the envelope's keys first, in the order of bv's `RobotEnvelope`
+struct (`envelopeKeyOrder`), then the payload's own members in the order it encoded them, as bv's
+embedded envelope does. A value the payload already carries (`generated_at` and `data_hash` on suggest
+and label health, `data_hash` on the graph) keeps its bytes but moves into the envelope's slot. Still
+spliced, never re-encoded. `enginePayloadIsGoSpelling` asserts the real order again, and
+`envelopeKeysLeadInBVsOrder` checks `triage` and `graph_export` against the order bv v0.26.0 prints on
+`Fixtures/demo`. Known gap: the graph payload has no `generated_at` of its own, which bv does.
+
 ## 2026-12-18 — Count-only query path for the sidebar (vbx-zaqk)
 
 `IssueQuery.count(in:actionable:)` counts displayed rows without the sort; the sidebar's four filter counts use it

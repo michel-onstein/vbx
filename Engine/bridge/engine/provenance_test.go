@@ -196,22 +196,31 @@ func TestProvenanceLeavesThePayloadsOwnKeys(t *testing.T) {
 	}
 }
 
-// The envelope is spliced onto the payload's own bytes: the payload's keys keep
-// their encoded order and values, and the envelope's follow, sorted.
-func TestEnvelopeSplicesAfterThePayloadsKeys(t *testing.T) {
+// The envelope's keys lead, in the order of bv's RobotEnvelope struct, and the
+// payload's own bytes follow untouched (vbx-wlri).
+func TestEnvelopeLeadsInBVsOrderThenThePayloadsKeys(t *testing.T) {
 	s := openDemo(t)
 	payload := struct {
 		Zeta  string  `json:"zeta"`
 		Alpha float64 `json:"alpha"`
 		Path  string  `json:"path"`
 	}{"z", 0.1, "a/b"}
-	raw, err := s.envelope(payload, "hash", provenanceScope{}, envelopeFull)
+	raw, err := s.envelope(payload, "hash", provenanceScope{label: "x"}, envelopeFull)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"zeta":"z","alpha":0.1,"path":"a/b",`
-	if !strings.HasPrefix(string(raw), want) {
-		t.Errorf("envelope %s does not start with the payload's own bytes %s", raw, want)
+	text := string(raw)
+	tail := `"zeta":"z","alpha":0.1,"path":"a/b"}`
+	if !strings.HasSuffix(text, tail) {
+		t.Errorf("envelope %s does not end with the payload's own bytes %s", raw, tail)
+	}
+	last := -1
+	for _, key := range []string{"generated_at", "data_hash", "output_format", "source_path", "source_kind", "scope", "scope_hash", "zeta"} {
+		at := strings.Index(text, `"`+key+`":`)
+		if at < 0 || at < last {
+			t.Fatalf("key %q is missing or out of bv's order in %s", key, raw)
+		}
+		last = at
 	}
 	var got map[string]any
 	if err := json.Unmarshal(raw, &got); err != nil {
@@ -219,6 +228,17 @@ func TestEnvelopeSplicesAfterThePayloadsKeys(t *testing.T) {
 	}
 	if got["data_hash"] != "hash" || got["generated_at"] == nil || got["output_format"] != "json" {
 		t.Errorf("envelope keys missing: %v", got)
+	}
+
+	// A value the payload carries itself keeps its bytes but takes the
+	// envelope's place, as bv's embedded envelope would put it.
+	own := `{"zeta":1,"data_hash":"mine","alpha":2}`
+	lifted, err := spliceKeys([]byte(own), map[string]any{"output_format": "json", "generated_at": "t"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"generated_at":"t","data_hash":"mine","output_format":"json","zeta":1,"alpha":2}`; string(lifted) != want {
+		t.Errorf("spliceKeys = %s, want %s", lifted, want)
 	}
 }
 
