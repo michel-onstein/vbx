@@ -13,16 +13,19 @@ func vbxPreferSnapshotPath(*Extractor) bool { return true }
 
 // HistoryArtifact is everything a history report takes from git: the
 // lifecycle events, each strategy's correlations and the walked window. It
-// depends only on the repository's HEAD and the options, never on the bead
-// set, which is why bv caches it separately — and why vbx can assemble a
-// report for any scope from one extraction.
+// depends on the repository's HEAD, the options and — since bv v0.27.0 — the
+// set of bead ids, because the explicit-id strategy recognises exactly the
+// ids it is told of. It does not depend on a bead's title or status, so one
+// extraction serves every report over the same ids.
 type HistoryArtifact = historyArtifact
 
-// ExtractArtifact walks the history once — bv's extractHistoryArtifact.
+// ExtractArtifact walks the history once — bv's extractHistoryArtifactForBeads,
+// for the beads the report will be assembled over (their ids steer the
+// explicit-id strategy).
 // opts.CausalityBeadID is honoured, as in bv; ExtractCausalHistory gets the
 // same evidence without repeating the walk.
-func (c *Correlator) ExtractArtifact(opts CorrelatorOptions) (*HistoryArtifact, error) {
-	return c.extractHistoryArtifact(opts)
+func (c *Correlator) ExtractArtifact(beads []BeadInfo, opts CorrelatorOptions) (*HistoryArtifact, error) {
+	return c.extractHistoryArtifactForBeads(beads, opts)
 }
 
 // ExtractCausalHistory reads the full committed record of one bead, the part

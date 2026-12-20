@@ -129,7 +129,12 @@ public enum FlagSpecs {
         FlagSpec("recipe", .string, request: "recipe", usage: "--recipe NAME|FILE",
             help: ["What a recipe selects — a name, or a .yaml/.yml path"]),
         FlagSpec("as-of", .string, aliases: ["--revision"]),
-        FlagSpec("diff-since", .string),
+        FlagSpec("diff-since", .string, usage: "--diff-since REV",
+            help: [
+                "With --export or --export-md (markdown, html or json),",
+                "add bv's \"Changes since REV\" summary; with --robot-diff,",
+                "the revision to diff against",
+            ]),
 
         // Reports.
         FlagSpec("export", .string, usage: "--export FILE",
@@ -139,6 +144,8 @@ public enum FlagSpecs {
         FlagSpec("export-format", .string, request: "format"),
         FlagSpec("export-template", .string, request: "template"),
         FlagSpec("export-include-graph", .optionalBool, request: "include_graph"),
+        FlagSpec("trust-hooks", .string, request: "trust_hooks"),
+        FlagSpec("hook-env", .repeated, request: "hook_env"),
         FlagSpec("no-hooks", .flag, usage: "--no-hooks",
             help: [
                 "Skip .bv/hooks.yaml; by default its pre- and",
@@ -174,6 +181,9 @@ public enum FlagSpecs {
 
         // Priority and triage; spelled like commands, so matched as flags.
         FlagSpec("robot-not-ready-labels", .string, request: "not_ready_labels"),
+        FlagSpec("brief", .flag, request: "brief"),
+        FlagSpec("robot-include-inactive", .flag, request: "include_inactive"),
+        FlagSpec("robot-history-timeout-ms", .int, request: "history_timeout_ms"),
         FlagSpec("robot-by-label", .string, request: "by_label"),
         FlagSpec("robot-by-assignee", .string, request: "by_assignee"),
         FlagSpec("robot-max-results", .int, request: "max_results"),
@@ -253,23 +263,22 @@ public enum FlagSpecs {
 
     // MARK: Value parsing
 
-    /// cobra's line for a flag value pflag could not parse.
-    private static func parseMessage(_ raw: String, flag: String, call: String, reason: String) -> String {
-        "invalid argument \"\(raw)\" for \"\(flag)\" flag: strconv.\(call): parsing \"\(raw)\": \(reason)"
+    /// cobra's line for a flag value pflag could not parse. pflag 1.1 (bv
+    /// v0.27.0) no longer passes `strconv`'s error through: each type says
+    /// what it wanted — "must be an integer", "must be a number", "must be
+    /// true or false" — whatever the parse failure was, overflow included.
+    private static func parseMessage(_ raw: String, flag: String, reason: String) -> String {
+        "invalid argument \"\(raw)\" for \"\(flag)\" flag: \(reason)"
     }
 
     /// An integer flag's value, refused when it is not one. bv's flags are
     /// pflag `Int`s, so its parse failure is cobra's: the line below, on
     /// stderr, and **exit 1** — not the 2 of an argument vbx-cli itself
-    /// rejects. The text is Go's `strconv.ParseInt` error.
+    /// rejects. The text is pflag's `Int` error.
     public static func intValue(_ raw: String, flag: String) throws -> Int {
         guard let value = Int(raw) else {
-            let digits = raw.drop { $0 == "-" || $0 == "+" }
-            let overflow = !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
             throw FlagFailure(
-                message: parseMessage(
-                    raw, flag: flag, call: "ParseInt",
-                    reason: overflow ? "value out of range" : "invalid syntax"),
+                message: parseMessage(raw, flag: flag, reason: "must be an integer"),
                 status: 1, bare: true)
         }
         return value
@@ -281,18 +290,18 @@ public enum FlagSpecs {
     public static func doubleValue(_ raw: String, flag: String) throws -> Double {
         guard let value = Double(raw) else {
             throw FlagFailure(
-                message: parseMessage(raw, flag: flag, call: "ParseFloat", reason: "invalid syntax"),
+                message: parseMessage(raw, flag: flag, reason: "must be a number"),
                 status: 1, bare: true)
         }
         return value
     }
 
     /// A boolean flag's `--flag=value` (pflag `Bool`), refused as ``intValue``
-    /// refuses an integer, with Go's `ParseBool` text.
+    /// refuses an integer, with pflag's `Bool` text.
     public static func boolValue(_ raw: String, flag: String) throws -> Bool {
         guard let value = parseGoBool(raw) else {
             throw FlagFailure(
-                message: parseMessage(raw, flag: flag, call: "ParseBool", reason: "invalid syntax"),
+                message: parseMessage(raw, flag: flag, reason: "must be true or false"),
                 status: 1, bare: true)
         }
         return value

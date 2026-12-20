@@ -50,6 +50,9 @@ type searchRequest struct {
 	// text similarity, applied before the lexical boost and hybrid ranking.
 	// An exact-id hit obeys it too. Absent means no threshold.
 	MinScore *float64 `json:"min_score"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels): a bead carrying one is never claimable.
+	NotReadyLabels string `json:"not_ready_labels"`
 	// The scope is bv's global --label and --recipe: only the beads it
 	// selects are eligible results, while the index and the hybrid metrics
 	// stay the whole workspace's.
@@ -190,7 +193,9 @@ func (s *Session) searchIssues(req []byte) ([]byte, error) {
 	}
 
 	if mode == "text" {
-		payload["results"] = textResults(results, limit, titles)
+		found := textResults(results, limit, titles)
+		s.annotateSearchResults(found, issues, v, r)
+		payload["results"] = found
 		return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 	}
 
@@ -210,6 +215,7 @@ func (s *Session) searchIssues(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.annotateSearchResults(scored, issues, v, r)
 	payload["results"] = scored
 	payload["ranking_time"] = rankingTime
 	payload["preset"] = preset
@@ -354,6 +360,113 @@ func hybridResults(
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+// annotateSearchResults gives each result its bead's fields and readiness, as
+// bv v0.30.0's --robot-search does: status, priority, type, labels, assignee
+// and source repository, whether the bead is actionable or claimable, and the
+// authority-gated actions that go with it. The engine owns every verdict here;
+// none is computed from the labels in Swift.
+//
+// A bead is claimable only when claims are proven, no not-ready label marks
+// it, it is not an epic or a parent with open children, it has no assignee
+// and the readiness index agrees. A bead the search could not find still
+// carries its (zero) priority and both flags false, as bv's row does.
+func (s *Session) annotateSearchResults(
+	entries []map[string]any, issues []model.Issue, v robotView, r searchRequest,
+) {
+	byID := make(map[string]model.Issue, len(issues))
+	for _, issue := range issues {
+		byID[issue.ID] = issue
+	}
+	readiness := s.readinessWithLabels(r.NotReadyLabels)
+	targets := notReadyLabels(r.NotReadyLabels)
+	now := robotNow()
+	claimsProven := s.claimsProven()
+
+	var parents map[string]bool
+	an := v.analyzer
+	if v.scoped() {
+		if g, err := s.graphScopeFor(r.scopeRequest); err == nil {
+			an = g.analyzer(s.readinessIndex())
+		}
+	}
+	if an != nil {
+		parents = an.ParentsWithOpenChildren()
+	}
+
+	for _, entry := range entries {
+		id, _ := entry["issue_id"].(string)
+		issue, ok := byID[id]
+		if !ok {
+			entry["priority"] = 0
+			entry["is_actionable"] = false
+			entry["claimable"] = false
+			continue
+		}
+		entry["status"] = string(issue.Status)
+		entry["priority"] = issue.Priority
+		if issue.IssueType != "" {
+			entry["issue_type"] = string(issue.IssueType)
+		}
+		if len(issue.Labels) > 0 {
+			entry["labels"] = append([]string(nil), issue.Labels...)
+		}
+		if issue.Assignee != "" {
+			entry["assignee"] = issue.Assignee
+		}
+		if issue.SourceRepo != "" {
+			entry["source_repo"] = issue.SourceRepo
+		}
+		notReady := hasAnyLabel(issue.Labels, targets)
+		if notReady {
+			entry["not_ready"] = true
+		}
+		actionable, claimable := false, false
+		if readiness != nil {
+			actionable = readiness.Ready(id, now)
+			claimable = claimsProven && !notReady &&
+				issue.IssueType != model.TypeEpic &&
+				strings.TrimSpace(issue.Assignee) == "" &&
+				!parents[id] &&
+				readiness.Claimable(id, now)
+		}
+		entry["is_actionable"] = actionable
+		var actions model.IssueActions
+		if !claimsProven {
+			claimable = false
+			actions = issue.Actions(false)
+			actions.Claim = nil
+			actions.UnavailableReason = incompleteAuthority
+		} else {
+			actions = issue.Actions(claimable)
+			if notReady && (actions.UnavailableReason == "" ||
+				actions.UnavailableReason == "snapshot does not establish claim readiness") {
+				actions.UnavailableReason = "marked not-ready by label"
+			}
+		}
+		entry["claimable"] = claimable
+		if actions.Show != nil || actions.Claim != nil || actions.UnavailableReason != "" {
+			entry["actions"] = &actions
+		}
+	}
+}
+
+// hasAnyLabel reports whether a bead carries one of the labels, matched
+// case-insensitively and blind to surrounding space.
+func hasAnyLabel(labels, targets []string) bool {
+	for _, label := range labels {
+		name := strings.ToLower(strings.TrimSpace(label))
+		if name == "" {
+			continue
+		}
+		for _, target := range targets {
+			if name == strings.ToLower(strings.TrimSpace(target)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // validateMinScore applies bv's range: a finite number from -1 to 1, the

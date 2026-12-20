@@ -88,7 +88,10 @@ struct BRIDHistoryTests {
         await store.close()
     }
 
-    @Test("Without an issue_prefix nothing is registered, and bv's patterns miss the id")
+    // bv v0.27.0 links the ids of the beads a report holds without a pattern, so a
+    // commit naming a br id links with no issue_prefix at all (it did not under
+    // v0.26.0, where bv's numeric-suffix patterns missed it).
+    @Test("Without an issue_prefix nothing is registered, and bv's own matcher still links the id")
     func noPrefixNoLink() async throws {
         let directory = try brIDRepository(issuePrefix: nil)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -98,7 +101,8 @@ struct BRIDHistoryTests {
         await store.loadHistory()
 
         #expect(store.historyError == nil, "\(store.historyError ?? "")")
-        #expect(store.commits(for: "vbx-8ou").isEmpty)
+        #expect(store.commits(for: "vbx-8ou").map(\.message) == ["Grow the cache for vbx-8ou"])
+        #expect(store.commits(for: "vbx-8ou").first?.method == .explicitID)
         await store.close()
     }
 

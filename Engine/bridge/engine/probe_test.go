@@ -44,20 +44,48 @@ func TestProbeAcceptsADataFile(t *testing.T) {
 	}
 }
 
-func TestProbeRefusesAFolderBelowOneWithBeads(t *testing.T) {
+// bv v0.27.0 resolves the canonical root from a subdirectory: a folder below
+// one holding `.beads` is that workspace, and Open reads the same beads Probe
+// offered. (bv v0.26.0 refused it.)
+func TestProbeAcceptsAFolderBelowOneWithBeads(t *testing.T) {
 	dir := newFixtureWorkspace(t)
 	nested := filepath.Join(dir, "src", "deep")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	// Discovery does not walk upwards: bv checks `<path>/.beads` and, for a
-	// linked checkout, the main repository — nothing else. So a folder below
-	// the workspace root cannot be opened, and the panel must refuse it. The
-	// alternative is offering a folder that then fails to load.
+	result := Probe(nested)
+	if !result.CanOpen {
+		t.Fatalf("refused a folder below the workspace root: %+v", result)
+	}
+	if want := filepath.Join(dir, ".beads", "issues.jsonl"); !sameResolvedWorkspaceFilePath(result.Source, want) {
+		t.Errorf("source is %q, want %q", result.Source, want)
+	}
+
+	session, err := Open(OpenConfig{Path: nested, SkipPhase2: true})
+	if err != nil {
+		t.Fatalf("Open refused what Probe offered: %v", err)
+	}
+	session.Close()
+}
+
+// The climb stops at a git checkout: a folder inside a repository that has no
+// `.beads` of its own never leaks into one above the repository. Probe and Open
+// agree on the refusal.
+func TestProbeRefusesAFolderBelowOneWithBeads(t *testing.T) {
+	dir := newFixtureWorkspace(t)
+	repo := filepath.Join(dir, "checkout")
+	nested := filepath.Join(repo, "src", "deep")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	result := Probe(nested)
 	if result.CanOpen {
-		t.Fatalf("accepted a folder below the workspace root: %+v", result)
+		t.Fatalf("accepted a folder below a repository boundary: %+v", result)
 	}
 
 	session, err := Open(OpenConfig{Path: nested, SkipPhase2: true})

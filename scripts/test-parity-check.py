@@ -347,7 +347,13 @@ def test_baseline_save(parity) -> None:
             "#!/bin/sh\nmkdir -p .bv\necho '{\"created_at\": \"now\", \"version\": 1}'"
             " > .bv/baseline.json\n"
             f"echo \"Baseline saved to $PWD/.bv/baseline.json\"\necho '{created}'\n"
-            "printf '\\nTop PageRank:\\n  b: 0.5000\\n  a: 0.5000\\n  c: 0.9000\\n'\n")
+            "printf '\\nTop PageRank:\\n  b: 0.5000\\n  a: 0.5000\\n  c: 0.9000\\n'\n"
+            # bv v0.27.0 added more "Top …:" sections, each ranked on its own
+            # and each tie left in Go's map order: a sort that treated the whole
+            # summary as one list would interleave them, and one that expected a
+            # single section crashed on the second (vbx-987b.1.1).
+            "printf '\\nTop Betweenness:\\n  z: 0.1000\\n  y: 0.7000\\n'\n"
+            "printf '\\nTop Hubs:\\n  q: 0.2000\\n  p: 0.2000\\n'\n")
         printer.chmod(0o755)
         status, out, _, written = parity.run_baseline_save(
             str(printer), [], workspace, Path(scratch) / "copy")
@@ -357,7 +363,10 @@ def test_baseline_save(parity) -> None:
           out.startswith("Baseline saved to <copy>/.bv/baseline.json\n"
                          "Baseline created: <now>\n"), out)
     check("the summary's leaders are in value then id order",
-          out.endswith("Top PageRank:\n  c: 0.9000\n  a: 0.5000\n  b: 0.5000\n"), out)
+          "Top PageRank:\n  c: 0.9000\n  a: 0.5000\n  b: 0.5000\n" in out, out)
+    check("each \"Top …:\" list is sorted on its own, in bv v0.27.0's new sections too",
+          out.endswith("Top Betweenness:\n  y: 0.7000\n  z: 0.1000\n"
+                       "\nTop Hubs:\n  p: 0.2000\n  q: 0.2000\n"), out)
 
 
 def test_bv_zero_times_are_dropped_only_when_zero(parity) -> None:
@@ -697,7 +706,9 @@ def test_triage_feedback_and_not_ready(parity) -> None:
     # lift into.
     triage = [entry for entry in parity.COMPARISONS
               if entry["vbx"] == "robot-triage" and entry.get("compare") is not False
-              and not entry.get("rejects") and "vbx_refuses" not in entry]
+              and not entry.get("rejects") and "vbx_refuses" not in entry
+              # --brief drops the feedback block, and bv's with it.
+              and "--brief" not in entry.get("vbx_args", ())]
     check("every triage run compares bv's feedback block",
           all("feedback" in entry.get("bv_lift", ()) for entry in triage),
           str([entry.get("name", entry["vbx"]) for entry in triage]))
@@ -711,7 +722,9 @@ def test_triage_feedback_and_not_ready(parity) -> None:
               {bool(entry.get("vbx_args")) for entry in runs} == {True, False}
               and any(entry.get("env") and entry.get("vbx_args") for entry in runs),
               str(runs))
-    for entry in gated:
+    # The commands bv v0.30.0 added the flag to take their value in bv's
+    # spelling (--robot-related ID), so only these three share one argument list.
+    for entry in (e for e in gated if e["vbx"] in ("robot-triage", "robot-next", "robot-plan")):
         check(f"--{entry['name']} gives bv what it gives vbx",
               entry.get("bv_args") == entry.get("vbx_args"), str(entry))
 
@@ -1224,7 +1237,7 @@ def test_modifier_rules(parity) -> None:
     print("\nvbx-cli's modifier rules are bv's, and each is compared refused (vbx-uao)")
     rules = cli_modifier_rules()
     check("the CLI's rule table was read", len(rules) > 30
-          and ("history-limit", ["robot-history", "bead-history", "robot-causality"]) in rules,
+          and ("history-since", ["robot-history", "bead-history", "robot-causality", "robot-commit"]) in rules,
           str(rules))
 
     bv = bv_modifier_rules()
@@ -1262,7 +1275,7 @@ def test_modifier_rules(parity) -> None:
           all(f"{command} {' '.join(bv_args)}".strip() in names
               for command, _, bv_args in parity.MODIFIER_REJECTS))
     check("the refusal the bead reported is one of them",
-          "robot-orphans --history-limit 3" in names)
+          "robot-plan --history-limit 3" in names)
     accepted = {entry.get("name") or "" for entry in parity.COMPARISONS
                 if not entry.get("rejects")}
     wanted = {"robot-causality hist-3 --history-limit 5", "robot-history --history-limit 5",

@@ -200,6 +200,20 @@ RECIPE_FILES = {
         "name: hub-first\ndescription: The most central unfinished beads\n"
         "filters:\n  status: [open, in_progress, blocked]\n"
         "sort:\n  field: pagerank\n  direction: desc\nview:\n  max_items: 4\n",
+    # Closed beads of priority 3: the demo holds none, so under a --graph-root
+    # it selects nothing and bv falls back to matching the root against the
+    # recipe's status and domain filters (vbx-ibc9).
+    "closed-p3.yml":
+        "name: closed-p3\ndescription: Closed P3 beads\n"
+        "filters:\n  status: [closed]\n  priority: [3]\n",
+    # Domain filters on type, assignee and repo, which the beads a pick is
+    # credited with unblocking must honour too (vbx-n8pu): only vbx-3 is
+    # michel's and unfinished, so bv credits it with what it unblocks among
+    # michel's beads alone.
+    "mine.yml":
+        "name: mine\ndescription: Michel's unfinished features and tasks\n"
+        "filters:\n  status: [open, in_progress]\n  type: [feature, task]\n"
+        "  assignee: [michel]\n  repo: [vbx]\n",
 }
 
 # br's issues columns, in br's order. A beads.db built here has the column
@@ -362,7 +376,12 @@ PLAN_PATHS = {"bv_path": "plan", "bv_lift": ENVELOPE_KEYS}
 # skipped checks and usage hints. The alerts, their counts and the envelope
 # are what the two share.
 ALERTS_PATHS = {"keys": ("alerts", "summary", *ENVELOPE_KEYS)}
-LABEL_HEALTH_PATHS = {"bv_path": "results", "bv_lift": ENVELOPE_KEYS}
+# bv v0.29.0 put the co-occurrence matrix and, under --label, the label's
+# subgraph PageRank and critical path beside `results`; vbx carries them at
+# the payload's top level with the rest.
+LABEL_HEALTH_PATHS = {"bv_path": "results",
+                      "bv_lift": ("cooccurrence", "subgraph_pagerank", "subgraph_critical_path",
+                                  *ENVELOPE_KEYS)}
 LABEL_FLOW_PATHS = {"bv_path": "flow", "bv_lift": ENVELOPE_KEYS}
 # bv projects a ranked subset of the attention scores, cut at
 # --attention-limit; vbx returns them all. The count and the envelope are
@@ -401,6 +420,7 @@ RECIPE_SCOPES = (
     ["--recipe", "high-impact"],
     ["--recipe", "ui-open"],
     ["--recipe", "hub-first.yml"],
+    ["--recipe", "mine.yml"],
     ["--recipe", "actionable", "--label", "engine"],
     ["--recipe", "hub-first.yml", "--label", "ui"],
     ["--recipe", "ui-open", "--label", "no-such-label"],
@@ -416,6 +436,10 @@ HISTORY_SCOPES = (
     ["--recipe", "actionable"],
     ["--recipe", "high-impact"],
     ["--recipe", "actionable", "--label", "parser"],
+    # bv v0.30.0's --graph-root (vbx-987b.4.3): hist-1 roots hist-2, hist-3
+    # and hist-5, so hist-5 stays inside.
+    ["--graph-root", "hist-1"],
+    ["--graph-root", "hist-1", "--label", "parser"],
 )
 # The history-correlation commands over the history fixture (vbx-k7j): bv's
 # own correlator on both sides, vbx's answering its git calls from the object
@@ -426,6 +450,8 @@ HISTORY_SCOPES = (
 # reads `\s` as a literal s, so a record written `"id": "x"` — as this
 # fixture's Python writer writes it — is never found and the history is
 # empty; vbx always takes the snapshot extraction bv uses above 64 KB.
+# Commits in the history fixture (HISTORY_COMMITS, asserted where it is built).
+HISTORY_COMMIT_COUNT = 15
 HISTORY_RUNS = (
     ("robot-history", [], []),
     ("robot-history", ["--min-confidence", "0.8"], ["--min-confidence", "0.8"]),
@@ -443,6 +469,19 @@ HISTORY_RUNS = (
     ("robot-impact-network", ["--id", "hist-1", "--network-depth", "3"],
      ["hist-1", "--network-depth", "3"]),
     ("robot-orphans", [], []),
+    # bv v0.27.0 lets --history-limit modify every command that walks history
+    # (its cliModifierFlagRules); v0.26 refused it beside these.
+    ("robot-orphans", ["--history-limit", "3"], ["--history-limit", "3"]),
+    ("robot-file-beads", ["--file", "src/parser.go", "--history-limit", "3"],
+     ["src/parser.go", "--history-limit", "3"]),
+    ("robot-file-hotspots", ["--history-limit", "3"], ["--history-limit", "3"]),
+    ("robot-file-relations", ["--file", "src/parser.go", "--history-limit", "3"],
+     ["src/parser.go", "--history-limit", "3"]),
+    ("robot-impact", ["--files", "src/parser.go", "--history-limit", "3"],
+     ["src/parser.go", "--history-limit", "3"]),
+    ("robot-related", ["--id", "hist-1", "--history-limit", "3"], ["hist-1", "--history-limit", "3"]),
+    ("robot-impact-network", ["--id", "hist-1", "--history-limit", "3"],
+     ["hist-1", "--history-limit", "3"]),
     ("robot-orphans", ["--orphans-min-score", "0"], ["--orphans-min-score", "0"]),
     ("robot-file-beads", ["--file", "src/parser.go"], ["src/parser.go"]),
     ("robot-file-beads", ["--file", "src/parser.go", "--file-beads-limit", "0"],
@@ -482,7 +521,7 @@ HISTORY_BEAD_COMMANDS = {"robot-causality", "robot-related"}
 # first revision again under each scope.
 HISTORY_AS_OF_REVISIONS = ("HEAD~7", "main~3", "HEAD", "2026-08-05", "2026-08-12 10:00")
 HISTORY_AS_OF_SCOPES = (["--label", "parser"], ["--recipe", "actionable"],
-                        ["--label", "no-such-label"])
+                        ["--label", "no-such-label"], ["--graph-root", "hist-1"])
 # bv's --id-pattern over the history fixture (vbx-znj). hist-q7x is a
 # br-shaped id — a base36 token, no numeric suffix — which bv's built-in
 # patterns cannot see, and commit 14 names it without touching the beads
@@ -525,6 +564,12 @@ HISTORY_REJECTS = tuple(
     for command in ("robot-causality", "robot-related", "robot-impact-network")
     for bead, scope in (("no-such-bead", []), ("hist-1", ["--recipe", "actionable"]))
 )
+# --graph-root naming no bead: bv v0.27.0 refuses it with "Root issue not
+# found: <id>" on stderr and exit 1, for triage and next alike.
+GRAPH_ROOT_REJECTS = tuple(
+    (command, ["--graph-root", "no-such-bead"], ["--graph-root", "no-such-bead"])
+    for command in ("robot-triage", "robot-next")
+)
 # bv's modifier rules (vbx-uao): each modifier vbx-cli accepts, beside a
 # command it does not modify, is refused by both before anything is loaded —
 # bv's "--x requires ..." line and exit 1. One per rule in vbx-cli's
@@ -535,6 +580,8 @@ HISTORY_REJECTS = tuple(
 # spells it differently on each side.
 MODIFIER_REJECTS = tuple(
     (command, args, args) for command, args in (
+        ("robot-triage", ["--trust-hooks", "sha256:0"]),
+        ("robot-triage", ["--hook-env", "PARITY_SECRET_TOKEN"]),
         ("robot-triage", ["--export-format", "json"]),
         ("robot-triage", ["--export-include-graph"]),
         ("robot-triage", ["--export-template", "report.md"]),
@@ -549,17 +596,21 @@ MODIFIER_REJECTS = tuple(
         ("robot-plan", ["--suggest-confidence", "0.5"]),
         ("robot-plan", ["--suggest-bead", "vbx-3"]),
         ("robot-triage", ["--graph-format", "dot"]),
-        ("robot-plan", ["--graph-root", "vbx-3"]),
-        ("robot-insights", ["--graph-root", "vbx-3"]),
+        ("robot-metrics", ["--graph-root", "vbx-3"]),
         ("robot-triage", ["--graph-depth", "2"]),
         ("robot-next", ["--graph-depth", "2"]),
         ("robot-triage", ["--severity", "critical"]),
         ("robot-triage", ["--alert-type", "stale_issue"]),
         ("robot-triage", ["--alert-label", "engine"]),
         ("robot-orphans", ["--history-since", "2026-08-06"]),
-        ("robot-orphans", ["--history-limit", "3"]),
-        ("robot-plan", ["--robot-not-ready-labels", "needs-design"]),
+        ("robot-plan", ["--history-limit", "3"]),
+        ("robot-priority", ["--robot-not-ready-labels", "needs-design"]),
         ("robot-priority", ["--min-confidence", "0.5"]),
+        # bv v0.27.0's three robot flags (vbx-tk8c), each beside a command it
+        # does not modify.
+        ("robot-next", ["--brief"]),
+        ("robot-plan", ["--robot-include-inactive"]),
+        ("robot-priority", ["--robot-history-timeout-ms", "5"]),
         ("robot-file-hotspots", ["--orphans-min-score", "0"]),
         ("robot-file-hotspots", ["--file-beads-limit", "2"]),
         ("robot-orphans", ["--hotspots-limit", "2"]),
@@ -573,6 +624,8 @@ MODIFIER_REJECTS = tuple(
         ("robot-capacity", ["--forecast-sprint", "spr-sprint-2"]),
         ("robot-capacity", ["--forecast-agents", "2"]),
         ("robot-triage", ["--agents", "2"]),
+        ("robot-graph", ["--robot-max-results", "2"]),
+        ("robot-triage", ["--robot-min-confidence", "0.5"]),
         ("robot-triage", ["--robot-by-label", "engine"]),
         ("robot-triage", ["--robot-by-assignee", "ada"]),
         ("robot-orphans", ["--history-limit", "3", "--history-since", "2026-08-06"]),
@@ -589,14 +642,14 @@ MODIFIER_REJECTS = tuple(
     )
 ) + (
     ("robot-forecast", ["--id", "all", "--capacity-label", "ui"], ["all", "--capacity-label", "ui"]),
-    ("robot-file-beads", ["--file", "src/parser.go", "--history-limit", "5"],
-     ["src/parser.go", "--history-limit", "5"]),
+    ("robot-file-beads", ["--file", "src/parser.go", "--history-since", "2026-08-06"],
+     ["src/parser.go", "--history-since", "2026-08-06"]),
     ("robot-related", ["--id", "hist-1", "--history-since", "2026-08-06"],
      ["hist-1", "--history-since", "2026-08-06"]),
     ("robot-causality", ["--id", "hist-1", "--min-confidence", "0.5"],
      ["hist-1", "--min-confidence", "0.5"]),
-    ("robot-impact", ["--files", "src/parser.go", "--history-limit", "5"],
-     ["src/parser.go", "--history-limit", "5"]),
+    ("robot-impact", ["--files", "src/parser.go", "--history-since", "2026-08-06"],
+     ["src/parser.go", "--history-since", "2026-08-06"]),
 )
 # vbx-cli refuses --as-of and --diff-since beside a command that does not read
 # them (vbx-xthd), where bv honours them everywhere: a deliberate divergence,
@@ -625,13 +678,18 @@ MODIFIER_RUNS = (
     # (vbx-pfy), and --graph-root beside triage and next, which it also roots.
     ("robot-suggest", ["--suggest-bead", "vbx-6"], {}),
     ("robot-suggest", ["--suggest-bead", "no-such-bead"], {}),
+    # bv v0.29.0 caps a plan's items across its tracks.
+    ("robot-plan", ["--robot-max-results", "2"], PLAN_PATHS),
+    # bv v0.29.0's label health cuts its labels and the co-occurrence rows at
+    # --robot-max-results, and under --label adds the subgraph's keystones.
+    ("robot-label-health", ["--robot-max-results", "1"], LABEL_HEALTH_PATHS),
+    ("robot-label-health", ["--label", "engine", "--robot-max-results", "1"], LABEL_HEALTH_PATHS),
     ("robot-graph", ["--graph-root", "vbx-3"], {}),
     ("robot-graph", ["--graph-root", "vbx-3", "--graph-depth", "1"], {}),
     ("robot-graph", ["--graph-root", "vbx-3", "--graph-format", "mermaid"], {}),
     ("robot-graph", ["--graph-format", "DOT"], {}),
     ("robot-graph", ["--graph-depth", "1"], {}),
     ("robot-triage", ["--graph-root", "vbx-3"], TRIAGE_PATHS),
-    ("robot-triage", ["--graph-root", "no-such-bead"], TRIAGE_PATHS),
     ("robot-next", ["--graph-root", "vbx-3"], {}),
     # pflag's `--flag=value` spelling for every flag (vbx-k5ng): a string, a
     # numeric and a boolean one.
@@ -654,6 +712,8 @@ FORECAST_RUNS = (
     ("demo", ["all", "--forecast-agents", "2"]),
     ("demo", ["all", "--label", "engine"]),
     ("demo", ["all", "--label", "no-such-label"]),
+    ("demo", ["all", "--graph-root", "vbx-3"]),
+    ("demo", ["vbx-10", "--graph-root", "vbx-3", "--label", "engine"]),
     ("demo", ["all", "--forecast-label", "ui"]),
     ("demo", ["all", "--label", "engine", "--forecast-label", "ui"]),
     ("recipes", ["all", "--recipe", "actionable"]),
@@ -721,6 +781,40 @@ COMPARISONS = [
     for command, paths in SCOPED_RUNS
     for label in ("engine", "no-such-label")
 ] + [
+    # --graph-root scopes every robot command in bv v0.30.0 (vbx-987b.4.3):
+    # the answer is over the descendant subgraph of the root, through the same
+    # scopeLoadedIssues a label goes through. Over the demo, whose vbx-3 has
+    # descendants; the graph, triage and next are rooted by their own runs.
+    {"vbx": command, "bv": command, "name": f"{command} --graph-root vbx-3",
+     "vbx_args": ["--graph-root", "vbx-3"], "bv_args": ["--graph-root", "vbx-3"],
+     "only": {"demo"}, **paths}
+    for command, paths in SCOPED_RUNS
+    if command not in ("robot-graph", "robot-triage", "robot-next", "robot-metrics")
+] + [
+    # Rooted at a bead beside a label that holds it, and beside one that does
+    # not, which is bv's "Root issue not found".
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": {"demo"}, **how, **paths}
+    for command, paths in SCOPED_RUNS
+    if command in ("robot-plan", "robot-priority", "robot-alerts")
+    for args, how in (
+        (["--graph-root", "vbx-3", "--label", "engine"], {}),
+        (["--graph-root", "no-such-bead"], {"rejects": True}),
+    )
+] + [
+    # A recipe that selects nothing under a --graph-root (vbx-ibc9): bv keeps
+    # a root that matches the recipe's own status and domain filters (vbx-2,
+    # closed) and answers empty, and refuses one that does not (vbx-3, in
+    # progress) with "Root issue not found".
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": {"recipes"}, **how, **paths}
+    for command, paths in SCOPED_RUNS
+    if command in ("robot-plan", "robot-priority", "robot-alerts")
+    for args, how in (
+        (["--recipe", "closed-p3.yml", "--graph-root", "vbx-2"], {}),
+        (["--recipe", "closed-p3.yml", "--graph-root", "vbx-3"], {"rejects": True}),
+    )
+] + [
     # Recipe-scoped runs (vbx-7d5). bv's --recipe is a global scope like
     # --label: the command answers over what the recipe selects, of the
     # label's beads when both are given, and the envelope names the recipe as
@@ -745,10 +839,66 @@ COMPARISONS = [
     for args, how in (
         (["--label", "graph"], {"only": {"demo"}}),
         (["--label", "no-such-label"], {"only": {"demo"}, "rejects": True}),
+        (["--graph-root", "vbx-3"], {"only": {"demo"}}),
+        (["--graph-root", "vbx-4"], {"only": {"demo"}, "rejects": True}),
         (["--recipe", "ui-open"], {"only": {"recipes"}}),
         (["--recipe", "hub-first.yml", "--label", "ui"], {"only": {"recipes"}}),
         (["--recipe", "hub-first.yml"], {"only": {"recipes"}, "rejects": True}),
         (["--recipe", "actionable"], {"only": {"recipes"}, "rejects": True}),
+    )
+] + [
+    # bv v0.29.0's what-if (vbx-6e7q): one bead's result under `result`, a
+    # batch's under `batch_result`, both of which vbx returns beside the
+    # envelope. bv takes the ids as the flag's value, vbx-cli through --id.
+    {"vbx": "robot-whatif", "bv": "robot-whatif", "name": f"robot-whatif {ids} {' '.join(args)}",
+     "vbx_args": ["--id", ids, *args], "bv_args": [ids, *args],
+     "bv_path": "batch_result" if "," in ids else "result", "bv_lift": ENVELOPE_KEYS, **how}
+    for ids, args, how in (
+        ("vbx-3", [], {"only": {"demo"}}),
+        ("vbx-3,vbx-4", [], {"only": {"demo"}}),
+        ("vbx-3,vbx-4,vbx-3", [], {"only": {"demo"}}),
+        ("vbx-3,vbx-10", ["--label", "engine"], {"only": {"demo"}}),
+        ("vbx-3,vbx-4", ["--label", "engine"], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3,vbx-4", ["--robot-not-ready-labels", "engine"], {"only": {"demo"}}),
+        ("vbx-3", ["--graph-root", "vbx-3"], {"only": {"demo"}}),
+        ("vbx-3", ["--label", "no-such-label"], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3,vbx-12,vbx-14", ["--recipe", "actionable"], {"only": {"recipes"}}),
+        ("vbx-3,vbx-10", ["--recipe", "ui-open"], {"only": {"recipes"}, "rejects": True}),
+        ("vbx-6,vbx-7", ["--recipe", "hub-first.yml"], {"only": {"recipes"}, "rejects": True}),
+        ("vbx-3", ["--recipe", "actionable", "--label", "engine"], {"only": {"recipes"}}),
+        ("no-such-bead", [], {"only": {"demo"}, "rejects": True}),
+        ("", [], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3,no-such-bead", [], {"only": {"demo"}, "rejects": True}),
+        # bv v0.30.0's readiness: a waits-for and a parent-child gate, and the
+        # claim fields over a tracker br can write.
+        ("rdy-15", [], {"only": {"readiness"}}),
+        ("rdy-1,rdy-15,rdy-12", [], {"only": {"readiness"}}),
+    )
+] + [
+    # bv v0.29.0's dependency check (vbx-6e7q), edge by edge with the safe
+    # edges before each applied: a cycle, a safe edge, a compound cycle, an
+    # existing edge, a self-edge, an unknown id, removals, and the scope's
+    # rule that one end is a candidate.
+    {"vbx": "robot-check-dep", "bv": "robot-check-dep", "name": f"robot-check-dep {edges} {' '.join(args)}",
+     "vbx_args": ["--id", edges, *args], "bv_args": [edges, *args], **how}
+    for edges, args, how in (
+        ("vbx-3:vbx-4", [], {"only": {"demo"}}),
+        ("vbx-1:vbx-18,vbx-18:vbx-12,vbx-12:vbx-1", [], {"only": {"demo"}}),
+        ("vbx-4:vbx-3,vbx-3:vbx-3,vbx-3:no-such-bead", [], {"only": {"demo"}}),
+        ("remove:vbx-4:vbx-3,REMOVE:vbx-3:vbx-4", [], {"only": {"demo"}}),
+        ("vbx-12:vbx-3", ["--label", "engine"], {"only": {"demo"}}),
+        ("vbx-12:vbx-18", ["--label", "engine"], {"only": {"demo"}}),
+        ("vbx-3:vbx-4", ["--graph-root", "vbx-3"], {"only": {"demo"}}),
+        ("vbx-3:vbx-4", ["--label", "no-such-label"], {"only": {"demo"}}),
+        ("vbx-12:vbx-3,vbx-6:vbx-7", ["--recipe", "ui-open"], {"only": {"recipes"}}),
+        ("remove:vbx-4:vbx-3", ["--recipe", "hub-first.yml"], {"only": {"recipes"}}),
+        ("vbx-1:vbx-18", ["--recipe", "actionable", "--label", "engine"], {"only": {"recipes"}}),
+        # Readiness through a tombstoned blocker and a parent's ready child,
+        # and the br command a writable tracker is offered.
+        ("rdy-5:rdy-6,rdy-6:rdy-11,rdy-12:rdy-5,rdy-15:rdy-14", [], {"only": {"readiness"}}),
+        ("remove:rdy-14:rdy-15,remove:rdy-11:rdy-10,remove:rdy-5:rdy-6", [], {"only": {"readiness"}}),
+        ("", [], {"only": {"demo"}, "rejects": True}),
+        ("vbx-3", [], {"only": {"demo"}, "rejects": True}),
     )
 ] + [
     # The sprint commands under each scope (vbx-shz), over the sprints
@@ -772,6 +922,8 @@ COMPARISONS = [
         ["--label", "no-such-label"],
         ["--recipe", "actionable"],
         ["--recipe", "actionable", "--label", "burndown"],
+        ["--graph-root", "spr-6"],
+        ["--graph-root", "spr-6", "--label", "at-risk"],
     )
 ] + [
     # A recipe that does not resolve fails the command before it runs, as
@@ -983,13 +1135,15 @@ COMPARISONS = [
     )
 ] + [
     # bv's opt-in not-ready label-class keeps a bead out of the claimable top
-    # picks of triage and --robot-next, from the flag or, failing that, the
-    # environment (vbx-5ba). Over the feedback fixture, whose fb-6 is a
+    # picks of triage and --robot-next, and since bv v0.29.0 marks a plan's
+    # item not_ready, from the flag or, failing that, the environment
+    # (vbx-5ba). Over the feedback fixture, whose fb-6 is a
     # high-ranked bead labelled needs-design. The last run sets both, and the
     # flag must win.
     {"vbx": command, "bv": command, "name": f"{command} {spelling}", "only": {"feedback"},
      **paths, **how}
-    for command, paths in (("robot-triage", TRIAGE_PATHS), ("robot-next", {}))
+    for command, paths in (("robot-triage", TRIAGE_PATHS), ("robot-next", {}),
+                           ("robot-plan", PLAN_PATHS))
     for spelling, how in (
         (f"--robot-not-ready-labels {NOT_READY}",
          {"vbx_args": ["--robot-not-ready-labels", NOT_READY],
@@ -1000,6 +1154,63 @@ COMPARISONS = [
          {"vbx_args": ["--robot-not-ready-labels", "control"],
           "bv_args": ["--robot-not-ready-labels", "control"],
           "env": {"BV_ROBOT_NOT_READY_LABELS": NOT_READY}}),
+    )
+] + [
+    # bv v0.30.0 lets the flag modify ~25 commands, and each one's claimable
+    # and not_ready then honour the labels (vbx-987b.4.4). Over the feedback
+    # fixture, where fb-6 carries the label.
+    {"vbx": command, "bv": command, "name": f"{command} --robot-not-ready-labels {NOT_READY}",
+     "vbx_args": [*vbx_args, "--robot-not-ready-labels", NOT_READY],
+     "bv_args": [*bv_args, "--robot-not-ready-labels", NOT_READY], "only": {fixture}, **paths}
+    for command, vbx_args, bv_args, fixture, paths in (
+        ("robot-label-flow", [], [], "feedback", LABEL_FLOW_PATHS),
+        ("robot-graph", [], [], "feedback", {}),
+        ("robot-alerts", [], [], "feedback", ALERTS_PATHS),
+        ("robot-capacity", [], [], "feedback", {}),
+        ("robot-forecast", ["--id", "all"], ["all"], "feedback", {}),
+        ("robot-impact-network", ["--id", "all"], ["all"], "feedback", {}),
+        ("robot-burndown", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints", {}),
+        ("robot-sprint-show", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints",
+         {"bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO}),
+        # bv v0.30.0 marks at-risk beads not_ready; spr-9 carries the label
+        # (vbx-qnrz). The sprint-show payloads differ in shape, so the at-risk
+        # list is the part compared.
+        ("robot-sprint-show", ["--id", "spr-sprint-2"], ["spr-sprint-2"], "sprints",
+         {"bv_path": "at_risk", "vbx_path": "at_risk", "name": f"robot-sprint-show --robot-not-ready-labels {NOT_READY} (at_risk)"}),
+        ("robot-blocker-chain", ["--id", BLOCKER_CHAIN], [BLOCKER_CHAIN], "demo",
+         {"bv_path": "result", "bv_lift": ENVELOPE_KEYS}),
+        ("robot-file-beads", ["--file", "src/parser.go"], ["src/parser.go"], "history", {}),
+        ("robot-impact", ["--files", "src/parser.go"], ["src/parser.go"], "history", {}),
+        ("robot-related", ["--id", "hist-1"], ["hist-1"], "history", {}),
+        ("robot-causality", ["--id", "hist-1"], ["hist-1"], "history", {}),
+        ("robot-search", ["--search", "design"], ["--search", "design"], "feedback",
+         {"keys": SEARCH_KEYS}),
+    )
+] + [
+    # bv v0.27.0's three robot flags (vbx-tk8c): --brief compacts triage to its
+    # decision fields (bv's payload is flat beside its envelope, as vbx's is);
+    # --robot-include-inactive adds the parked, blocked and container-epic
+    # diagnostics the readiness fixture holds; and a history budget leaves the
+    # ranking alone whatever it is, so long as the walk finishes.
+    {"vbx": "robot-triage", "bv": "robot-triage", "name": f"robot-triage {spelling}",
+     "vbx_args": args, "bv_args": args, **how}
+    for spelling, args, how in (
+        ("--brief", ["--brief"], {"bv_lift": ENVELOPE_KEYS}),
+        ("--brief --robot-include-inactive", ["--brief", "--robot-include-inactive"],
+         {"bv_lift": ENVELOPE_KEYS}),
+        ("--robot-include-inactive", ["--robot-include-inactive"], TRIAGE_PATHS),
+        ("--robot-history-timeout-ms 60000", ["--robot-history-timeout-ms", "60000"], TRIAGE_PATHS),
+        ("--robot-history-timeout-ms 0", ["--robot-history-timeout-ms", "0"], TRIAGE_PATHS),
+    )
+] + [
+    {"vbx": command, "bv": command, "name": f"{command} --robot-include-inactive",
+     "vbx_args": [*vbx_args, "--robot-include-inactive"],
+     "bv_args": [*bv_args, "--robot-include-inactive"], **paths}
+    for command, vbx_args, bv_args, paths in (
+        ("robot-priority", [], [], {"bv_path": "recommendations", "vbx_path": "recommendations"}),
+        ("robot-insights", [], [], {"bv_path": "full_stats", "vbx_path": "full_stats"}),
+        ("robot-capacity", [], [], {}),
+        ("robot-forecast", ["--id", "all"], ["all"], {}),
     )
 ] + [
     # --robot-diff over the history fixture (vbx-9gl): since bv 0.26 both
@@ -1054,6 +1265,35 @@ COMPARISONS = [
      "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history", "history (beads.db only)"}}
     for command, vbx_args, bv_args in HISTORY_RUNS
 ] + [
+    # bv v0.30.0's --robot-commit (vbx-x857): the beads a commit is linked to,
+    # each with reject_command and ignore_command, an orphan's candidates
+    # with only a confirm_command, and a commit outside the walked window
+    # correlated directly. bv takes the revision as the flag's value, vbx-cli
+    # through --id; HEAD~n names every commit of the fixture, whose dates
+    # are fixed, and a short sha and a branch name are revisions too.
+    {"vbx": "robot-commit", "bv": "robot-commit",
+     "name": f"robot-commit {revision} {' '.join(args)}".strip(),
+     "vbx_args": ["--id", revision, *args], "bv_args": [revision, *args],
+     "only": {"history"}, **how}
+    for revision, args, how in (
+        *[(f"HEAD~{n}", [], {}) for n in range(HISTORY_COMMIT_COUNT)],
+        ("HEAD", ["--history-limit", "3"], {}),
+        ("HEAD~9", ["--history-limit", "3"], {}),
+        ("HEAD~12", ["--history-limit", "1"], {}),
+        ("main", [], {}),
+        ("HEAD~5", ["--min-confidence", "0.99"], {}),
+        ("HEAD~5", ["--robot-min-confidence", "0.99"], {}),
+        ("HEAD~5", ["--robot-max-results", "1"], {}),
+        ("HEAD~3", ["--robot-max-results", "1"], {}),
+        ("HEAD~5", ["--label", "parser"], {}),
+        ("HEAD~5", ["--label", "no-such-label"], {}),
+        ("HEAD~5", ["--recipe", "actionable"], {}),
+        ("HEAD~5", ["--recipe", "actionable", "--label", "parser"], {}),
+        ("HEAD~5", ["--robot-not-ready-labels", "parser"], {}),
+        ("HEAD~5", ["--history-since", "2026-08-06"], {}),
+        ("no-such-commit", [], {"rejects": True}),
+    )
+] + [
     # And under every scope: the report is built from the scope's beads.
     {"vbx": command, "bv": command, "name": f"{command} {' '.join([*bv_args, *scope])}".strip(),
      "vbx_args": [*vbx_args, *scope], "bv_args": [*bv_args, *scope], "only": {"history"},
@@ -1077,6 +1317,10 @@ COMPARISONS = [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"history"}}
     for command, vbx_args, bv_args in HISTORY_REJECTS
+] + [
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
+     "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"demo"}}
+    for command, vbx_args, bv_args in GRAPH_ROOT_REJECTS
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history"},
@@ -1220,6 +1464,7 @@ EXPORT_COMPARISONS = [
         ["--export-format", "json"],
         ["--export-format", "csv"],
         ["--export-format", "mermaid"],
+        ["--export-format", "html"],
         ["--export-include-graph=false"],
         ["--export-format", "json", "--export-include-graph=false"],
         ["--export-format", "csv", "--export-include-graph=false"],
@@ -1241,10 +1486,50 @@ EXPORT_COMPARISONS = [
         ["--export-template", "{missing}"],
     )
 ] + [
-    # bv's older flag, which forces Markdown whatever --export-format says.
+    # bv's older flag, which forces Markdown unless --export-format names one.
     {"name": f"export-md {' '.join(args)}".strip(), "args": args, "flag": "--export-md",
      "only": EXPORT_ONLY | EXPORT_DROPPED if args in EXPORT_OVER_DROPPED else EXPORT_ONLY}
-    for args in ([], ["--export-format", "json"])
+    for args in ([], ["--export-format", "json"], ["--export-format", "html"])
+] + [
+    # bv v0.29.0's "Changes since" summary (vbx-axvt): --diff-since beside an
+    # export renders --robot-diff's scoped diff into the report, over the
+    # history fixture whose commits it compares, in each format that takes
+    # it and under the export's scopes. The last two are bv's refusals.
+    {"name": f"{flag.removeprefix('--')} --diff-since {revision} {' '.join(args)}".strip(),
+     "args": ["--diff-since", revision, *args], "flag": flag, "only": {"history"}}
+    for flag, revision, args in (
+        ("--export", "HEAD~5", []),
+        ("--export", "HEAD~12", []),
+        ("--export", "HEAD~5", ["--export-format", "json"]),
+        ("--export", "HEAD~5", ["--export-format", "html"]),
+        ("--export", "HEAD~5", ["--label", "parser"]),
+        ("--export", "HEAD~5", ["--recipe", "actionable"]),
+        ("--export", "HEAD~12", ["--recipe", "actionable", "--label", "parser"]),
+        ("--export-md", "HEAD~5", []),
+        ("--export-md", "HEAD~12", ["--export-format", "json"]),
+        ("--export", "HEAD~5", ["--export-format", "csv", "--export-include-graph=false"]),
+        ("--export", "HEAD~5", ["--export-template", "{template}"]),
+        # bv v0.30.0's --graph-root scopes the report and, with it, the
+        # summary (vbx-8051): hist-1 roots hist-2 and hist-3.
+        ("--export", "HEAD~5", ["--graph-root", "hist-1"]),
+        ("--export", "HEAD~12", ["--graph-root", "hist-1", "--export-format", "json"]),
+        ("--export", "HEAD~5", ["--graph-root", "hist-1", "--label", "parser"]),
+    )
+] + [
+    # bv v0.30.0 scopes --export / --export-md to --graph-root's descendants
+    # (vbx-8051); a root outside the scope is bv's refusal, exit 1.
+    {"name": f"{flag.removeprefix('--')} {' '.join(args)}", "args": args, "flag": flag,
+     "only": {"demo"}}
+    for flag, args in (
+        ("--export", ["--graph-root", "vbx-3"]),
+        ("--export", ["--graph-root", "vbx-3", "--export-format", "json"]),
+        ("--export", ["--graph-root", "vbx-3", "--export-format", "html"]),
+        ("--export", ["--graph-root", "vbx-10", "--label", "engine"]),
+        ("--export", ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ("--export-md", ["--graph-root", "vbx-3"]),
+        ("--export", ["--graph-root", "no-such-bead"]),
+        ("--export", ["--graph-root", "vbx-3", "--label", "ui"]),
+    )
 ]
 
 
@@ -1326,6 +1611,7 @@ _HOOK_WITNESS = (
 )
 _HOOK_ENV_BLOCK = ("      env:\n        GREETING: \"hello ${BV_ISSUE_COUNT}\"\n"
                    "        REGRANTED: \"${PARITY_SECRET_TOKEN}\"\n")
+TRUSTED_HOOKS = "{trusted-hooks}"
 HOOK_CONFIGS = {
     # Both phases succeed; the pre hook sees no report, the post hook sees it.
     "pass": ("hooks:\n  pre-export:\n    - name: before\n      command: "
@@ -1354,11 +1640,16 @@ HOOK_COMPARISONS = [
     {"name": f"export hooks:{config} {' '.join(args)}".strip(), "config": config,
      "args": args, "only": {"demo"}}
     for config in HOOK_CONFIGS
-    for args in ([], ["--no-hooks"])
+    # bv v0.27.0 runs a hook only for the digest `--hooks-info` printed:
+    # TRUSTED_HOOKS expands to it (and a --hook-env for the ambient token),
+    # no argument is the refusal, --no-hooks skips them.
+    for args in ([TRUSTED_HOOKS], [], ["--no-hooks"])
 ] + [
     {"name": f"{flag.removeprefix('--')} hooks:pass {' '.join(args)}".strip(), "config": "pass",
      "flag": flag, "args": args, "only": {"demo"}}
-    for flag, args in (("--export", ["--export-format", "json"]), ("--export-md", []))
+    for flag, args in (("--export", [TRUSTED_HOOKS, "--export-format", "json"]),
+                       ("--export-md", [TRUSTED_HOOKS]),
+                       ("--export-md", [TRUSTED_HOOKS, "--export-format", "json"]))
 ]
 
 
@@ -1370,6 +1661,24 @@ def build_hook_workspace(source: Path, destination: Path, config: str) -> Path:
     (destination / ".bv").mkdir()
     (destination / ".bv" / "hooks.yaml").write_text(HOOK_CONFIGS[config])
     return destination
+
+
+def expand_trusted_hooks(args: list[str], bv: str, workspace: Path) -> list[str]:
+    """`args` with TRUSTED_HOOKS replaced by the --trust-hooks and --hook-env
+    arguments for the workspace's hooks: the digest is the reference bv's
+    `--hooks-info`, which names no absolute path, so one digest serves both
+    binaries. A config bv cannot even load has none, and runs without."""
+    if TRUSTED_HOOKS not in args:
+        return args
+    status, stdout, _ = run(bv, ["--hooks-info"], workspace, HOOK_ENV)
+    digest = ""
+    if status == 0:
+        try:
+            digest = json.loads(stdout).get("digest", "")
+        except json.JSONDecodeError:
+            pass
+    grant = ["--trust-hooks", digest, "--hook-env", next(iter(HOOK_ENV))] if digest else []
+    return [part for arg in args for part in (grant if arg == TRUSTED_HOOKS else [arg])]
 
 
 def run_hooked_export(binary: str, flag: str, args: list[str], workspace: Path,
@@ -1488,6 +1797,13 @@ def run_feedback_sequence(binary: str, steps: list, workspace: Path, scratch: Pa
                      for path in sorted(scratch.rglob("feedback.json"))}
 
 
+def _sorted_leaders(match: re.Match) -> str:
+    """One "Top …:" list of a baseline summary, its rows by score, then id."""
+    rows = [line for line in match.group(2).splitlines() if line.strip()]
+    rows.sort(key=lambda line: (-float(line.rsplit(":", 1)[1]), line))
+    return match.group(1) + "".join(f"{row}\n" for row in rows)
+
+
 def run_baseline_save(binary: str, args: list[str], workspace: Path,
                       copy: Path) -> tuple[int, str, str, dict | None]:
     """Runs a --save-baseline in a fresh copy of the whole workspace, with no
@@ -1504,12 +1820,10 @@ def run_baseline_save(binary: str, args: list[str], workspace: Path,
     for root in (str(copy.resolve()), str(copy)):
         out, err = out.replace(root, "<copy>"), err.replace(root, "<copy>")
     out = re.sub(r"(?m)^Baseline created: .*$", "Baseline created: <now>", out)
-    # The summary's PageRank leaders, ties in id order — see ranked_ties.
-    head, marker, leaders = out.partition("\nTop PageRank:\n")
-    if marker:
-        rows = [line for line in leaders.splitlines() if line.strip()]
-        rows.sort(key=lambda line: (-float(line.rsplit(":", 1)[1]), line))
-        out = head + marker + "".join(f"{row}\n" for row in rows)
+    # Each "Top …:" list of the summary — PageRank, and since bv v0.27.0
+    # betweenness, critical path, hubs and authorities — ranks ties in id
+    # order (see ranked_ties), so each list is sorted on its own.
+    out = re.sub(r"(?m)^(Top [^\n]*:\n)((?:  [^\n]*\n?)*)", _sorted_leaders, out)
     path = copy / ".bv" / "baseline.json"
     saved = None
     if path.exists():
@@ -1859,6 +2173,7 @@ HISTORY_COMMITS = [
     # which vbx's objgit refused until vbx-lh0.
     (15, 0, "Vendor the YAML parser", {}, {"vendor/yaml/yaml.go": 1}),
 ]
+assert len(HISTORY_COMMITS) == HISTORY_COMMIT_COUNT, "HISTORY_COMMIT_COUNT is stale"
 # The drift baseline is the beads as they stood after this commit's day.
 HISTORY_BASELINE_DAY = 4
 
@@ -2304,8 +2619,9 @@ def compare_hook(entry: dict, vbx: str, bv: str, workspace: Path,
     with tempfile.TemporaryDirectory(prefix="vbx-parity-hooks-") as scratch:
         hooked = build_hook_workspace(workspace, Path(scratch) / "workspace", entry["config"])
         out_dir = Path(scratch) / "out"
-        vbx_run = run_hooked_export(vbx, flag, entry["args"], hooked, out_dir)
-        bv_run = run_hooked_export(bv, flag, entry["args"], hooked, out_dir)
+        args = expand_trusted_hooks(entry["args"], bv, hooked)
+        vbx_run = run_hooked_export(vbx, flag, args, hooked, out_dir)
+        bv_run = run_hooked_export(bv, flag, args, hooked, out_dir)
     return hook_differences(vbx_run, bv_run), []
 
 

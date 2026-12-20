@@ -20,8 +20,10 @@ type scopeEnvelope struct {
 	DataHash  string `json:"data_hash"`
 	ScopeHash string `json:"scope_hash"`
 	Scope     *struct {
-		Label  string `json:"label"`
-		Recipe string `json:"recipe"`
+		Label       string   `json:"label"`
+		Recipe      string   `json:"recipe"`
+		GraphRoot   string   `json:"graph_root"`
+		Unsupported []string `json:"unsupported"`
 	} `json:"scope"`
 }
 
@@ -45,12 +47,11 @@ func TestLabelCommandsAnswerOverTheScope(t *testing.T) {
 		labels = append(labels, l.Label)
 	}
 	sort.Strings(labels)
-	// The engine subgraph's labels: its beads' and their neighbours'. The
-	// whole demo has 22.
-	want := "agents,algorithms,analytics,architecture,board,build,cli,correlation,engine," +
-		"graph,list,loader,sandbox,swift,tree,ui,watch"
-	if got.TotalLabels != 17 || strings.Join(labels, ",") != want {
-		t.Errorf("label_health --label engine: %d labels %v, want bv's 17", got.TotalLabels, labels)
+	// bv v0.27.0 describes the labels of the engine subgraph's core: the
+	// labelled beads' own. The whole demo has 22.
+	want := "architecture,build,correlation,engine,loader,sandbox,swift,watch"
+	if got.TotalLabels != 8 || strings.Join(labels, ",") != want {
+		t.Errorf("label_health --label engine: %d labels %v, want bv's 8", got.TotalLabels, labels)
 	}
 	if got.Scope == nil || got.Scope.Label != "engine" ||
 		got.ScopeHash != demoScopeHashes["engine"] || got.DataHash != demoHash {
@@ -69,9 +70,9 @@ func TestLabelCommandsAnswerOverTheScope(t *testing.T) {
 		Total  int      `json:"total_cross_label_deps"`
 	}
 	flowed := call[flow](t, s, "label_flow", map[string]any{"recipe": "actionable"})
-	if strings.Join(flowed.Labels, ",") != "algorithms,engine,graph,release,swift" ||
-		flowed.Total != 0 || flowed.Scope == nil || flowed.Scope.Recipe != "actionable" ||
-		flowed.ScopeHash != "79d68f58967a0eb368575694734763e77e5009c8b134cd6f28ab492e7f692fbe" {
+	if strings.Join(flowed.Labels, ",") != "agents,algorithms,analytics,board,cli,engine,graph,list,release,swift,tree,ui,watch" ||
+		flowed.Total != 30 || flowed.Scope == nil || flowed.Scope.Recipe != "actionable" ||
+		flowed.ScopeHash != "76d7c394a2f7915e8ac7c4b9833d85543ff9248d3419d5b9d29a5368864e987c" {
 		t.Errorf("label_flow --recipe actionable = %+v", flowed)
 	}
 
@@ -80,8 +81,8 @@ func TestLabelCommandsAnswerOverTheScope(t *testing.T) {
 		TotalLabels int `json:"total_labels"`
 	}
 	attended := call[attention](t, s, "label_attention", map[string]any{"label": "ui"})
-	if attended.TotalLabels != 13 ||
-		attended.ScopeHash != "d6babea209de8717156edc1a3a83cbcd9cf9ad6b1dfcff6332f27d5aef2764ab" {
+	if attended.TotalLabels != 10 ||
+		attended.ScopeHash != "a3960103750fbc81eb578577557c188d0d25c9ad6cce675808000d7527c1b9fc" {
 		t.Errorf("label_attention --label ui: %d labels, scope_hash %s",
 			attended.TotalLabels, attended.ScopeHash)
 	}
@@ -117,12 +118,12 @@ func TestBlockerChainIsTracedThroughTheScope(t *testing.T) {
 	if roots(whole) != "vbx-12,vbx-3" || whole.Scope != nil {
 		t.Errorf("unscoped roots = %s, want bv's vbx-12,vbx-3", roots(whole))
 	}
-	// Under --label graph bv's chain holds vbx-3 but not as a root, and its
-	// data_hash is the scoped set's.
+	// Under --label graph bv v0.27.0 traces the chain over the whole set, so
+	// vbx-3 is a root as it is unscoped, and its data_hash is the unscoped one.
 	scoped := call[chain](t, s, "blocker_chain", map[string]any{"id": "vbx-6", "label": "graph"})
-	if roots(scoped) != "vbx-12" || len(scoped.Chain) != 3 ||
-		scoped.DataHash != "b1535760c3c75a4f907494e70b5a4d9c998961915167fb61f4a80be3f05d4647" ||
-		scoped.ScopeHash != "43582dd4d8efe0bc4fe9d5bd51705813ad40f62df5230633a712f2b2b3d79bbc" {
+	if roots(scoped) != "vbx-12,vbx-3" || len(scoped.Chain) != 3 ||
+		scoped.DataHash != "0e588914e7e68afcd509715ec5986f236be5660fb00a548b78093a178f97808f" ||
+		scoped.ScopeHash != "f3b19cc641af535a9bc35875223bc396d171f34ae0000c1a16a4bd32b6f77844" {
 		t.Errorf("--label graph: roots %s of %d, envelope %+v",
 			roots(scoped), len(scoped.Chain), scoped.scopeEnvelope)
 	}
@@ -139,11 +140,12 @@ func TestBlockerChainIsTracedThroughTheScope(t *testing.T) {
 func TestSprintCommandsAnswerOverTheScope(t *testing.T) {
 	setClock(t, readinessClock)
 	s := openSprints(t)
-	// bv's hashes for --label at-risk: data_hash over the scoped issues, as
-	// every sprint command takes it.
+	// bv v0.27.0's hashes for --label at-risk: the unscoped data_hash, as
+	// every robot envelope carries it since that release, and a scope_hash
+	// naming the label.
 	const (
-		atRiskHash  = "dc00a16745acdb0d432046c5af08a0e4967bc932cf4bb637079198b7608ee092"
-		atRiskScope = "eb43d6804dabaddcb3082e323bb32fd5108af3ef8e88eb7e3cc0c718f2ec500f"
+		atRiskHash  = "47d454bfc5c24cfeac4e84f60e52b9a7ddf938148113d6dc8d1fb5ef07411afc"
+		atRiskScope = "3cd9e41ec43dbfe969b8d4e784085b8dc4bbedf0fc7fbaf65689969851e354ab"
 	)
 	scope := map[string]any{"label": "at-risk"}
 
@@ -179,9 +181,9 @@ func TestSprintCommandsAnswerOverTheScope(t *testing.T) {
 		}
 	}
 	whole := call[show](t, s, "sprint_show", map[string]any{"id": "spr-sprint-2"})
-	// Five of sprint 2's beads, as bv's burndown counts below; spr-7 is in
-	// only as a neighbour of a labelled bead.
-	if labelled != 4 || strings.Join(listedIDs, ",") != "spr-5,spr-6,spr-7,spr-8,spr-9" ||
+	// Four of sprint 2's beads, as bv v0.27.0's burndown counts below: the
+	// labelled ones, no neighbours.
+	if labelled != 4 || strings.Join(listedIDs, ",") != "spr-5,spr-6,spr-8,spr-9" ||
 		len(whole.Issues) != 10 {
 		t.Errorf("sprint_show lists %v under the scope (%d labelled), %d beads without",
 			listedIDs, labelled, len(whole.Issues))
@@ -200,7 +202,7 @@ func TestSprintCommandsAnswerOverTheScope(t *testing.T) {
 		IdealLine   json.RawMessage `json:"ideal_line"`
 	}
 	burned := call[burndown](t, s, "burndown", map[string]any{"id": "spr-sprint-2", "label": "at-risk"})
-	if burned.TotalIssues != 5 || burned.DataHash != atRiskHash || burned.ScopeHash != atRiskScope {
+	if burned.TotalIssues != 4 || burned.DataHash != atRiskHash || burned.ScopeHash != atRiskScope {
 		t.Errorf("burndown --label at-risk: %d issues, envelope %+v", burned.TotalIssues,
 			burned.scopeEnvelope)
 	}
@@ -241,7 +243,7 @@ func TestSearchReturnsOnlyTheScopesBeads(t *testing.T) {
 	// finance labels tax-7 alone: the decoys around it are not eligible.
 	scoped := call[found](t, s, "search", map[string]any{"query": "tax-7", "limit": 3, "label": "finance"})
 	if ids(scoped) != "tax-7" || scoped.Scope == nil || scoped.Scope.Label != "finance" ||
-		scoped.ScopeHash != "d44c46562045bc05b4699f9fd641d26ea942fa881b993ddc1a07ca4da41dde9f" {
+		scoped.ScopeHash != "7cf3a6d8b08a5769f9ca4be171e33355a247215d84da1c4c09d991d926f6cc89" {
 		t.Errorf("--label finance = %s, envelope %+v", ids(scoped), scoped.scopeEnvelope)
 	}
 	none := call[found](t, s, "search", map[string]any{"query": "tax-7", "limit": 3, "label": "nope"})
@@ -281,4 +283,100 @@ func openSprints(t *testing.T) *Session {
 	}
 	t.Cleanup(s.Close)
 	return s
+}
+
+// bv v0.30.0's --graph-root scopes every robot command, not five (vbx-987b.4.3):
+// scopeLoadedIssues roots the issues at the bead's descendants, the envelope
+// names the root and hashes the subgraph, and a root outside the scope is an
+// error. Expected values are bv v0.30.0's over the demo at readinessClock.
+func TestGraphRootScopesEveryCommand(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openDemoFull(t)
+
+	type planned struct {
+		scopeEnvelope
+		Tracks []struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		} `json:"tracks"`
+	}
+	ids := func(p planned) []string {
+		var out []string
+		for _, track := range p.Tracks {
+			for _, item := range track.Items {
+				out = append(out, item.ID)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	rooted := call[planned](t, s, "plan", map[string]any{"graph_root": "vbx-3"})
+	if rooted.Scope == nil || rooted.Scope.GraphRoot != "vbx-3" {
+		t.Errorf("plan --graph-root vbx-3 scope = %+v, want graph_root vbx-3", rooted.Scope)
+	}
+	whole := call[planned](t, s, "plan", nil)
+	got, all := ids(rooted), ids(whole)
+	if len(got) == 0 || len(got) >= len(all) || slices.Contains(got, "vbx-12") {
+		t.Errorf("plan --graph-root vbx-3 planned %v of %v, want the descendants of vbx-3 alone", got, all)
+	}
+	if rooted.DataHash == whole.DataHash || rooted.ScopeHash == whole.ScopeHash {
+		t.Errorf("a rooted envelope kept the unscoped hashes: %+v", rooted.scopeEnvelope)
+	}
+
+	// A label that does not hold the root, and a bead that is not there, leave
+	// the root out of scope for every command.
+	for _, method := range []string{"plan", "label_health", "suggest", "alerts", "forecast", "capacity"} {
+		for _, req := range []string{
+			`{"graph_root":"vbx-3","label":"ui","target":"all"}`,
+			`{"graph_root":"no-such-bead","target":"all"}`,
+		} {
+			_, err := s.Call(method, []byte(req))
+			if err == nil || !strings.HasPrefix(err.Error(), "Root issue not found: ") {
+				t.Errorf("%s %s: %v, want bv's root not found", method, req, err)
+			}
+		}
+	}
+}
+
+// bv v0.30.0's --export / --export-md honour --graph-root (vbx-8051): the
+// report covers the root's descendant subgraph, a leaf exports one bead, and a
+// root outside the scope is bv's error. The unrooted export was every bead.
+func TestGraphRootScopesTheExport(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openDemoFull(t)
+
+	whole := call[reportShape](t, s, "export_report", map[string]any{})
+	rooted := call[reportShape](t, s, "export_report", map[string]any{"graph_root": "vbx-3"})
+	if rooted.IssueCount == 0 || rooted.IssueCount >= whole.IssueCount {
+		t.Fatalf("--graph-root vbx-3 exported %d of %d beads, want its descendants alone",
+			rooted.IssueCount, whole.IssueCount)
+	}
+	// The exported beads are the descendants the plan reads for the same root.
+	exported := func(graphRoot string) []string {
+		r := call[reportShape](t, s, "export_report", map[string]any{"format": "json", "graph_root": graphRoot})
+		var doc struct {
+			Issues []struct {
+				ID string `json:"id"`
+			} `json:"issues"`
+		}
+		if err := json.Unmarshal([]byte(r.Content), &doc); err != nil {
+			t.Fatalf("decoding the JSON report: %v", err)
+		}
+		var ids []string
+		for _, issue := range doc.Issues {
+			ids = append(ids, issue.ID)
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	ids := exported("vbx-3")
+	if len(ids) != rooted.IssueCount || !slices.Contains(ids, "vbx-3") || slices.Contains(ids, "vbx-12") {
+		t.Errorf("--graph-root vbx-3 exported %v, want %d beads from vbx-3 down", ids, rooted.IssueCount)
+	}
+
+	if _, err := s.Call("export_report", []byte(`{"graph_root":"no-such-bead"}`)); err == nil ||
+		!strings.HasPrefix(err.Error(), "Root issue not found: ") {
+		t.Errorf("export under a missing root: %v, want bv's root not found", err)
+	}
 }

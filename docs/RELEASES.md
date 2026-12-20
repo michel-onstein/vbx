@@ -7,6 +7,84 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.41.2 — 2026-12-19
+
+### Fixes
+
+- fix(cli): a recipe's unblock credit honours its type, assignee and repo filters (vbx-n8pu) ([#206](https://github.com/michel-onstein/vbx/pull/206))
+
+## 0.41.1 — 2026-12-19
+
+### Fixes
+
+- fix(cli): vbx-cli exports honour --graph-root, as bv v0.30.0 does (vbx-8051) ([#205](https://github.com/michel-onstein/vbx/pull/205))
+
+## 0.41.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli exports render bv 0.29's "Changes since" summary under --diff-since (vbx-axvt) ([#204](https://github.com/michel-onstein/vbx/pull/204))
+
+## 0.40.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli marks readiness on burndown at-risk beads and sprint show, as bv 0.30 does (vbx-qnrz) ([#203](https://github.com/michel-onstein/vbx/pull/203))
+
+## 0.39.1 — 2026-12-19
+
+### Fixes
+
+- feat(cli): vbx-cli keeps a --graph-root under an empty recipe only where bv does (vbx-ibc9) ([#202](https://github.com/michel-onstein/vbx/pull/202))
+
+## 0.39.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli answers bv 0.30's --robot-commit (vbx-x857) ([#201](https://github.com/michel-onstein/vbx/pull/201))
+
+## 0.38.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli answers bv 0.29's --robot-whatif, --robot-check-dep and label health co-occurrence (vbx-6e7q) ([#199](https://github.com/michel-onstein/vbx/pull/199))
+
+## 0.37.1 — 2026-12-19
+
+### Fixes
+
+- docs(parity): record that --brief is not carried to the script and export surfaces (vbx-tk8c) ([#198](https://github.com/michel-onstein/vbx/pull/198))
+
+## 0.37.0 — 2026-12-19
+
+### Features
+
+- feat(cli): vbx-cli parses bv 0.27's --brief, --robot-include-inactive and --robot-history-timeout-ms (vbx-tk8c) ([#196](https://github.com/michel-onstein/vbx/pull/196))
+
+## 0.36.0 — 2026-12-19
+
+### Features
+
+- feat(engine): the engine runs on bv v0.30.0 (vbx-987b.4.9) ([#195](https://github.com/michel-onstein/vbx/pull/195))
+
+## 0.35.0 — 2026-12-19
+
+### Features
+
+- feat(engine): move the engine to bv v0.29.1 (vbx-987b.3) ([#185](https://github.com/michel-onstein/vbx/pull/185))
+
+## 0.34.0 — 2026-12-19
+
+### Features
+
+- feat(engine): move the engine to bv v0.28.0 (vbx-987b.2) ([#184](https://github.com/michel-onstein/vbx/pull/184))
+
+## 0.33.0 — 2026-12-19
+
+### Features
+
+- feat(engine): move the engine to bv v0.27.0 (vbx-987b.1) ([#183](https://github.com/michel-onstein/vbx/pull/183))
+
 ## 0.32.19 — 2026-12-19
 
 ### Fixes

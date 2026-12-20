@@ -5,6 +5,205 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-19 — The recipe's unblock scope filters on type, assignee and repo (vbx-n8pu)
+
+The set a recipe pick may be credited with unblocking is built, as bv v0.30.0's `RecipeUnblockIDs` builds it, from the
+recipe's type, assignee and repo filters as well as its tags, exclude-tags and id prefix. A `mine.yml` recipe in the
+parity `recipes` fixture exercises all three; it differed from bv on plan and triage before the port and matches after.
+
+## 2026-12-19 — `--export` honours `--graph-root` (vbx-8051)
+
+An export under bv v0.30.0's global `--graph-root` covers the root's descendant subgraph, within the label and recipe
+when given; the engine's `export_report` takes `graph_root` and the `--diff-since` summary follows the same scope.
+A root outside the scope is bv's `Error: Root issue not found: ID`, exit 1. Eleven parity cases, 0 diffs against bv
+v0.30.0.
+
+## 2026-12-19 — `--diff-since` beside `--export` / `--export-md` (vbx-axvt)
+
+An export given `--diff-since REV` renders bv v0.29.0's "Changes since" summary: the engine's `export_report` takes a
+`diff_since` and fills `ReportOptions.Diff` / `DiffSince` from `scopedDiff`, the comparison factored out of the `diff`
+method (bv's `computeScopedDiffForCLI`), under the export's label and recipe and without `--robot-diff`'s tracker
+annotation. Refused beside csv, mermaid or a custom template with bv's text, and a revision that will not load is bv's
+"Error computing diff since REV: loading issues at REV: …" (the cause is the object store's). Eleven parity cases over
+the history fixture, 0 diffs against bv v0.30.0. `--export-graph` and the briefs are not `vbx-cli` commands, so they
+are recorded as such in FEATURE_PARITY. Filed: the export ignores `--graph-root` (vbx-8051).
+
+## 2026-12-19 — Readiness on burndown `at_risk` and sprint-show (vbx-qnrz)
+
+`--robot-burndown` runs bv v0.30.0's detector with the session's full readiness index (tombstones included) and marks
+each at-risk bead `claimable`, `not_ready` and its actions; `--robot-sprint-show` now carries that `at_risk` list and a
+`beads` array of the sprint's beads with `is_blocked` and the same readiness (without bv's ETA and risk telemetry, which
+vbx's sprint view does not show). Both take `--robot-not-ready-labels`, and the drift config's at-risk thresholds. The
+`sprints` fixture's spr-9 now carries `needs-design`, the first labelled open at-risk bead, so parity sees the mark
+(its pinned hashes moved with it); parity cases cover both commands, 0 diffs against bv v0.30.0. Filed: the unblock
+recipe's missing Type/Assignee/Repo filters (vbx-n8pu).
+
+## 2026-12-19 — The recipe + `--graph-root` fallback (vbx-ibc9)
+
+Under a `--graph-root`, a `--recipe` that selects nothing now ends as bv v0.30.0's does: the root is kept when the recipe
+may credit unblocks to it or when it matches the recipe's own status and domain filters (an empty answer), and is
+otherwise "Root issue not found" with exit 1. A parity recipe (`closed-p3.yml`) over the `recipes` fixture covers both
+sides for plan, priority and alerts, and an engine test locks it in. 0 diffs against bv v0.30.0.
+
+## 2026-12-19 — vbx-cli answers bv 0.30's `--robot-commit` (vbx-x857)
+
+`--robot-commit --id SHA|REV` returns the beads a commit is linked to, each with readiness, actions and bv's
+`reject_command` / `ignore_command` (linked beads only, where claims are proven; an orphan's candidates carry
+`confirm_command` alone), and a commit past `--history-limit` or off HEAD's history is correlated directly, as bv does.
+A new engine method (`commit`) over bv's own correlator. `objgit` learned two more git invocations for it, `log -1`
+and a sorted `log --no-walk`, each proven against real git and against bv's lookup in the correlation differential test.
+Parity cases over every commit of the history fixture: 0 diffs against bv v0.30.0. A deleted bead's commits still name it
+(bv adds deleted ids as "(tombstoned)"), which the first parity run caught.
+
+## 2026-12-19 — vbx-cli answers bv 0.29's `--robot-whatif`, `--robot-check-dep` and label health's co-occurrence (vbx-6e7q)
+
+`--robot-whatif --id a[,b…]` returns bv's single result for one bead and its batch result (joint delta, synergy) for
+several, each with the readiness fields and actions; `--robot-check-dep --id from:to[,remove:from:to…]` checks blocking
+edges over the whole graph, edge by edge with the safe edges before it applied, and offers `br dep add|remove` only where
+bv does. Both are new engine methods (`what_if`, `check_dep`) over bv's own analysis. `--robot-label-health` carries
+`cooccurrence`, and under `--label` the subgraph PageRank and critical path, and now honours `--robot-max-results`.
+Parity cases over the demo and readiness fixtures; 0 diffs over all 17 workspaces against bv v0.30.0. Not ported, filed:
+`--diff-since` beside an export (vbx-axvt).
+
+## 2026-12-19 — vbx-cli parses bv 0.27's `--brief`, `--robot-include-inactive` and `--robot-history-timeout-ms` (vbx-tk8c)
+
+`--brief` returns the compact triage (bv's `encodeBriefTriage` shape, before drift alerts and feedback);
+`--robot-include-inactive` reaches triage, priority, insights (whose centrality, core, articulation, critical-path and
+slack lists then cover the whole graph), forecast and capacity; `--robot-history-timeout-ms` and
+`BV_ROBOT_HISTORY_TIMEOUT_MS` set triage's history budget (0 unbounded). Modifier rules follow bv's order. Parity cases
+cover each, and parity is 0 diffs over all 17 workspaces. Not carried: the script and export surfaces
+(`emit-script`, `priority-brief`, `agent-brief`, pages), which vbx-cli does not run.
+
+## 2026-12-19 — The engine runs on bv v0.30.0 (vbx-987b.4)
+
+`go.mod` pins beads_viewer v0.30.0 and `pkg/correlation` is re-vendored. Parity against a v0.30.0 bv found 223 differing
+commands over 17 workspaces, each now matched: readiness fields on search, capacity and forecast; triage alerts, plan
+items and capacity, burndown capacity; tracker actions on diff, alerts, priority and orphans; `--graph-root` scoping
+every robot command; `--robot-not-ready-labels` on every readiness surface; scoped orphan detection; sprint list
+at-risk counts and label/recipe scope; and decision intel in export reports. Not ported, filed: `--robot-commit`
+(vbx-x857), the recipe + `--graph-root` fallback (vbx-ibc9), readiness on burndown `at_risk` and sprint-show
+(vbx-qnrz). Parity is at 0 diffs over all 17 workspaces. This closes vbx-987b and the stepwise bump.
+
+## 2026-12-19 — The engine runs on bv v0.29.1 (vbx-987b.3)
+
+`go.mod` pins beads_viewer v0.29.1 and `pkg/correlation` is re-vendored (only its version headers moved). What parity
+found against a v0.29.1 bv, each now matched: `--robot-plan` items carry `claimable`, `not_ready` and the bead's actions,
+claim nothing while claims are unproven, and take `--robot-not-ready-labels` (flag or environment) and
+`--robot-max-results`, which caps items across tracks; insights report each open candidate's operational risk
+(`full_stats.risk_score`, `high_risk`); Markdown and HTML reports are always analysed, with the feedback weights, so
+their decision intel (what-if unblocks, risk, priority hints, cycle breaks) appears without the graph. New v0.29 surface
+— `--robot-check-dep`, batch what-if, `--diff-since` in exports, label-health co-occurrence — is filed as vbx-6e7q.
+Parity is at 0 diffs over all 17 workspaces.
+
+## 2026-12-19 — The engine runs on bv v0.28.0 (vbx-987b.2)
+
+`go.mod` pins beads_viewer v0.28.0 (modernc.org/sqlite v1.63.0 with it) and `pkg/correlation` is re-vendored; the
+substitutions applied unchanged. What parity found against a v0.28.0 bv, each now matched: a Markdown report gives every
+bead with work left an "ETA Forecast" row and its root blockers, analysed over the scope's graph (`analyseReport`);
+`--robot-graph` marks each node `actionable` from the full source's readiness at the pinned clock, and omits the mark
+while claims are unproven; insights' `critical_path_score` and `slack` are the active subgraph's. The workspace loader
+follows bv's discovery: a SQLite member also watches its `-wal` (and a symlinked database's target), `metadata.json` is
+read safely, its database must lie inside the tracker directory, a non-SQLite backend means no SQLite source, and a
+member whose only source is `metadata.json`'s database is discovered. Version lines name v0.28.0 and
+`ACKNOWLEDGEMENTS.md` is rebuilt. Parity is at 0 diffs over all 17 workspaces.
+
+## 2026-12-19 — The engine runs on bv v0.27.0 (vbx-987b.1, vbx-987b.1.10)
+
+The WIP branch of the ten area beads (data and scope hashes, readiness-by-default triage, active-subgraph metrics,
+correlation, export and hook trust, the label subgraph, drift and alerts, the workspace loader, CLI flags) lands on
+main. Version lines name v0.27.0 (`KEY_FACTS.md`, `FEATURE_PARITY.md`, `CLAUDE.md`), `ACKNOWLEDGEMENTS.md` is rebuilt
+for the `go.mod` bump, and CI's bv install already reads the version from `go.mod`. The dead `feedbackFromPath` parameter
+is gone from `OpenConfig`, `BeadsEngine.open` and `vbx-cli` (bv 0.27 keeps a workspace's `feedback.json` in `.bv`, so
+the CLI and the app read the same file). `--brief`, `--robot-include-inactive` and `--robot-history-timeout-ms` are
+recorded as not built in `FEATURE_PARITY.md` and filed as vbx-tk8c. Closes vbx-987b.1.
+
+## 2026-12-19 — Label-scoped commands and the label subgraph match bv v0.27.0 (vbx-987b.1.6)
+
+Under `--label` or `--recipe`, `label_health`, `label_flow` and `label_attention` analyse the whole set with the scope's
+candidates and the source's full readiness (`ComputeAllLabelHealthWithScope`, `ComputeCrossLabelFlowWithScope`,
+`ComputeLabelAttentionScoresWithScope`), so `--label engine` describes the 8 labels of the engine beads and no
+neighbour's. Unscoped, label health also takes bv's nil stats and full readiness, which moved `blocked_count` on the
+readiness fixture. `blocker_chain` checks the target against the scope's candidates and traces over the whole set, so
+`--label graph` finds vbx-3 as a root as it does unscoped. The hardcoded v0.25 label-subgraph numbers in the Go tests
+(12 nodes and 9 edges for `engine`, 6 triage and priority issues, 8 health labels, 4 sprint beads) now carry bv
+v0.27.0's, read from bv. Parity over every fixture is at 0 diffs for these commands.
+
+## 2026-12-19 — Export, hooks trust and export confinement match bv v0.27.0 (vbx-987b.1.5)
+
+`export_report` authorises and loads hooks before any analysis (`hooks.RunHooks`): hooks run only for the digest passed
+as `trust_hooks` (`--trust-hooks`, with `--hook-env` as `hook_env`), an untrusted or unreadable `hooks.yaml` refuses the
+export with bv's text before anything runs or is written, and a recipe's template needs an explicit template
+(`--export-template=PATH`, or `=` to disable). The `html` format is accepted. The reply splits hook output into
+`hook_pre_output` (printed before "Exporting"), `hook_post_output` and `hook_error` (stderr, exit 1), as bv orders
+them; `--export-md` forces Markdown only when no `--export-format` is named. `FlagSpecs` gained `trust-hooks` and
+`hook-env` (a repeatable flag no longer assumes `--id-pattern`), `ModifierRules` bv's two hook rules, and the parity
+harness runs each hook config trusted (digest from `bv --hooks-info`), untrusted and `--no-hooks`. Tests:
+`report_hooks_test.go`, `report_test.go`, `ModifierRuleTests`, `FlagSpecsTests`. `bv --hooks-info` is not ported.
+
+## 2026-12-19 — Active-subgraph metrics match bv v0.27.0 (vbx-987b.1.3)
+
+Capacity reports Graham's bounds (`critical_path_minutes`, `velocity_minutes_per_day`, `graham_min_days`,
+`graham_max_days`) with the estimate clamped to them, leaves templates and pinned beads out, and matches
+`--capacity-label` ignoring case and space. Forecast `all` skips the same beads and is ordered by ETA, then id. Both,
+and the plan, insights and suggestions, run over the graph a scope selected from (`graphScope`) with its candidates
+reporting. Insights' betweenness, core numbers and articulation points are the active subgraph's, a report that shows
+a graph or metrics is analysed first so each node carries its PageRank, and suggestions are drawn from the whole
+workspace and capped after the candidates are applied. Capacity, forecast, insights, plan, suggest and graph are at 0
+parity diffs outside the label and recipe-label commands that belong to vbx-987b.1.6.
+
+## 2026-12-19 — Triage, next, priority and feedback match bv v0.27.0 (vbx-987b.1.2)
+
+Triage and next rank only what can be worked now (bv's `ActionableOnly`; `include_inactive` adds the planning
+diagnostics), over the graph a recipe selected from with its candidates, unblock set and velocity set
+(`graphScope`), and `--graph-root` is validated against that scope. Priority scores the same graph, filters
+`--robot-by-label` case-insensitively and counts `total_issues` from the status partition. Staleness falls back to
+`updated_at` without usable history, and `history_status` is absent outside a repository or with nothing open. A
+workspace's `feedback.json` lives in `.bv` beside its configuration for the app and vbx-cli alike, a verdict is
+scored with the feedback weights at the pinned clock, and the feedback flags run after workspace discovery.
+`FeedbackFromPath` is now ignored (its Swift counterpart goes in a follow-up). Tests: `feedback_*_test.go`,
+`recipe_scope_test.go`, `triage_staleness_test.go`.
+
+## 2026-12-19 — Workspace loader, probe and id patterns follow bv v0.27.0 (vbx-987b.1.8)
+
+`workspace_loader.go` is ported to v0.27.0's `AggregateLoader`: `LoadResult` carries `RepoRoot`, `SourceKind` and
+`WatchPaths`; a member reads the freshest of its SQLite store and JSONL export (bv's datasource is internal, so
+`loadStandardRepoIssues` and a `validateSQLite` equivalent are vbx's own, over `LoadSQLite`); a disabled entry's path
+suppresses discovery of the same repository; origins carry their canonical working directory; a config outside
+`.bv/` resolves against its own directory. Probe and Open take bv's canonical-root resolution from a subdirectory
+(`TestProbeAcceptsAFolderBelowOneWithBeads`), and `BEADS_DB`/`BEADS_DIR` rule workspace discovery out. A known br id now
+links with no pattern (`TestBRIDIsLinkedWithoutAPattern`, which replaces `TestBRIDIsNotLinkedWithoutAPattern`).
+Area bead of the v0.27.0 bump on `wip/vbx-987b.1-bv-027`.
+
+## 2026-12-19 — CLI flags and modifier rules follow bv v0.27.0 (vbx-987b.1.9)
+
+`ModifierRules` takes bv v0.27.0's `cliModifierFlagRules`: `--history-limit` now modifies every command that walks
+history (orphans, file-beads, hotspots, relations, impact, related, impact-network, triage), and the alert,
+`--history-since`, `--min-confidence` and `--robot-not-ready-labels` rules gain the commands v0.27.0 names.
+`--robot-max-results` and `--robot-min-confidence`, which vbx-cli parsed with no rule, have theirs, and
+`--search-mode`/`--search-preset` sit last, where bv appends them. The history commands now pass `--history-limit` to
+the engine. pflag 1.1 no longer passes `strconv`'s error through, so a bad number is `must be an integer`, `must be a
+number` or `must be true or false`. The parity harness moves the refusals bv no longer makes to accepted runs. Not
+parsed, so not ruled: `--robot-include-inactive`, `--robot-history-timeout-ms`, `--brief`. Area bead of the v0.27.0
+bump on `wip/vbx-987b.1-bv-027`.
+
+## 2026-12-19 — History, orphans and causality follow bv v0.27.0 (vbx-987b.1.4)
+
+bv v0.27.0 extracts a history artifact per bead id set (the explicit-id strategy recognises the ids it is told of),
+so `Correlator.ExtractArtifact` takes the beads and the session's extraction cache is keyed by them. History,
+orphans and the file/related/impact commands build their report over the scope's selected beads
+(`robotView.correlationIssues`); orphans detect over the whole set from the git root with the tracker directory
+excluded, narrow probable beads to the scope afterwards, honour `--robot-max-results` and carry the unscoped data
+hash. `--min-confidence` and `--robot-max-results` recount the stats (bv's `recomputeHistoryStatsFiltered`), a
+causality target outside the scope is "Bead not found", and a `--as-of` read applies no stored feedback. Tests in
+`history_v027_test.go`; `TestHistoryFixtureMatchesBV` and `TestRenamedBeadsFileMatchesBV` pass.
+
+## 2026-12-19 — Alerts, drift and diff match bv v0.27.0 (vbx-987b.1.7)
+
+`--robot-alerts`, `--robot-drift` and `--robot-diff` read bv 0.27's scope (the graph a recipe selected from, only the
+selection reported), drift answers in bv's envelope with `skipped_checks` and the alert filters, a baseline is saved
+and compared per scope, and a diff's from side carries the revision's committer time and `to_revision`. Area bead of
+the v0.27.0 bump on `wip/vbx-987b.1-bv-027`; see BUGS.md, 2026-12-19.
+
 ## 2026-12-18 — Leaving time travel recomputes the marks; a failed travel is reported at the scrubber (vbx-dma)
 
 `returnToNow()` is now async and runs `refreshDirtyState()`, which had set the marks to unknown while travelling.

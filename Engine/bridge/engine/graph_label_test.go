@@ -23,16 +23,16 @@ type graphLabelShape struct {
 // A label-scoped graph is the label's subgraph — its beads and their direct
 // dependency neighbours — not only the labelled beads. Regression: vbx handed
 // the label to ExportGraph's own filter and exported 6 nodes and 3 edges for
-// `engine` on the demo, where bv 0.25.2 exports 13 and 11.
+// `engine` on the demo, where bv 0.25.2 exported 13 and 11 and v0.27.0 exports 12 and 9.
 func TestLabelGraphIsTheLabelSubgraph(t *testing.T) {
 	s := openDemo(t)
 
 	got := call[graphLabelShape](t, s, "graph_export", map[string]any{"label": "engine"})
-	// bv 0.25.2: --robot-graph --label engine --format json over Fixtures/demo.
-	want := []string{"vbx-1", "vbx-10", "vbx-11", "vbx-12", "vbx-15", "vbx-16",
+	// bv v0.27.0: --robot-graph --label engine --format json over Fixtures/demo.
+	want := []string{"vbx-1", "vbx-10", "vbx-11", "vbx-15", "vbx-16",
 		"vbx-2", "vbx-3", "vbx-4", "vbx-5", "vbx-6", "vbx-7", "vbx-8"}
-	if got.Nodes != len(want) || got.Edges != 11 {
-		t.Errorf("nodes, edges = %d, %d, want bv's %d, 11", got.Nodes, got.Edges, len(want))
+	if got.Nodes != len(want) || got.Edges != 9 {
+		t.Errorf("nodes, edges = %d, %d, want bv's %d, 9", got.Nodes, got.Edges, len(want))
 	}
 	if got.Adjacency == nil {
 		t.Fatal("no adjacency")

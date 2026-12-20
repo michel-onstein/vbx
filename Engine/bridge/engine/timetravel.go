@@ -24,6 +24,9 @@ type revisionRequest struct {
 	// or a tag. Empty means HEAD.
 	Revision string `json:"revision"`
 	Limit    int    `json:"limit"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which the diff's readiness honours.
+	NotReadyLabels string `json:"not_ready_labels"`
 	// The scope is bv's --label and --recipe (scope.go), which only the diff
 	// reads: bv compares the historical beads with its scoped current ones.
 	scopeRequest
@@ -140,23 +143,24 @@ func (s *Session) snapshotAt(req []byte) ([]byte, error) {
 }
 
 // diffSince compares the current bead set against an earlier revision, as
-// bv 0.26.0's --diff-since --robot-diff does (cmd/bv/main.go and the
+// bv 0.27.0's --diff-since --robot-diff does (cmd/bv/main.go and the
 // robot-diff handler in robot_registry.go):
 //
 //   - Both sides are the visible beads. bv's history loader drops tombstones
 //     from a historical read exactly as its live load does, so a bead deleted
 //     since the revision is removed rather than modified, and one deleted
 //     before it is on neither side.
-//   - Both sides are scoped the same way (bv 0.26; vbx-hj1). Under --recipe
-//     each side is the recipe's selection of its own beads; otherwise each is
-//     cut to its label candidates, the labelled beads alone. Before 0.26 the
-//     historical side was the whole revision, so every bead outside the scope
-//     read as removed.
-//   - The from-snapshot carries no timestamp (bv passes the zero time) and
-//     the to-snapshot is stamped with the pinned clock.
-//   - from_data_hash hashes the scoped historical side. to_data_hash and the
-//     envelope's data_hash are the unscoped current hash, and the envelope
-//     names the scope and hashes it.
+//   - Both sides are scoped the same way (bv 0.26; vbx-hj1), and since 0.27
+//     each is analysed over the scope's whole graph with only its candidates
+//     reported (graphscope.go): under --recipe the topology the recipe
+//     selected from, under --label the label's beads and their neighbours,
+//     counted and listed for the labelled beads alone. Cycles are filtered to
+//     those touching a candidate and the cycle delta follows.
+//   - The from-snapshot is stamped with the revision's committer time and the
+//     to-snapshot with the pinned clock; the to-revision is "HEAD".
+//   - from_data_hash hashes the whole revision, as to_data_hash and the
+//     envelope's data_hash hash the whole current set; the envelope names
+//     the scope and hashes it.
 //
 // requested_revision, short_revision and badges are vbx's own additions for
 // the time-travel view; bv has no counterpart.
@@ -175,54 +179,127 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	scoped, err := s.scopedDiff(r.Revision, r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
+	diff := scoped.diff
+	s.annotateDiffActions(diff, scoped.toScope.issues, scoped.liveReadiness.AddNotReadyLabels(notReadyLabels(r.NotReadyLabels)))
 
+	return s.envelope(map[string]any{
+		"requested_revision": r.Revision,
+		"resolved_revision":  scoped.revision,
+		"short_revision":     shortHash(scoped.revision),
+		"from_data_hash":     scoped.fromHash,
+		"to_data_hash":       v.dataHash,
+		"diff":               diff,
+		"badges":             diffBadges(diff),
+	}, v.dataHash, v.scope, envelopeFull)
+}
+
+// scopedDiffResult is one scoped comparison against a revision: bv's
+// cliScopedDiffResult, with the current scope and readiness the robot-diff
+// annotation reads.
+type scopedDiffResult struct {
+	diff          *analysis.SnapshotDiff
+	revision      string
+	fromHash      string
+	toScope       graphScope
+	liveReadiness *model.ReadinessIndex
+}
+
+// scopedDiff is bv v0.30.0's computeScopedDiffForCLI (cmd/bv/main.go): the
+// scoped snapshot diff that --robot-diff answers with and that --export /
+// --export-md render as their "Changes since" summary. Unannotated: the
+// tracker actions are --robot-diff's alone.
+func (s *Session) scopedDiff(revision string, scope scopeRequest) (*scopedDiffResult, error) {
+	if err := s.refuseWorkspaceTimeTravel(); err != nil {
+		return nil, err
+	}
 	extractor, err := s.extractor()
 	if err != nil {
 		return nil, err
 	}
-	hash, err := extractor.resolve(r.Revision)
+	// bv names the revision it failed to load, as computeScopedDiffForCLI's
+	// "loading issues at" does; the cause after it is vbx's object store.
+	hash, err := extractor.resolve(revision)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
 	}
 	records, _, err := extractor.issuesAt(hash)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
 	}
 	historical := withoutTombstones(records)
 
 	// Both sides are scoped alike: the revision's beads go through the same
 	// selection as the current ones, with readiness built from that revision
-	// as bv builds it from its history load. Without a recipe, both sides are
-	// then cut to the candidates — under --label, the labelled beads without
-	// their neighbours.
-	fromIssues, toIssues := historical, v.issues
-	if v.scoped() {
-		scoped, candidates, err := s.scopeSelection(
-			historical, model.NewReadinessIndex(historical), nil, r.scopeRequest)
-		if err != nil {
-			return nil, err
-		}
-		fromIssues = scoped
-		if r.Recipe == "" {
-			fromIssues = onlyCandidates(scoped, candidates)
-			toIssues = onlyCandidates(v.issues, v.candidates)
+	// as bv builds it from its history load — its beads and a stub for each
+	// tombstone, so a deleted blocker counts as resolved. The snapshot is
+	// then taken over the scope's whole graph, and reports only its
+	// candidates (graphscope.go).
+	authority := make([]model.Issue, 0, len(records))
+	authority = append(authority, historical...)
+	for _, record := range records {
+		if record.Status.IsTombstone() {
+			authority = append(authority, model.Issue{ID: record.ID, Status: model.StatusTombstone})
 		}
 	}
+	fromReadiness := model.NewReadinessIndex(authority)
+	fromHash := analysis.ComputeDataHash(historical)
+	fromScope, err := s.graphScopeOf(historical, fromReadiness, nil, scope)
+	switch {
+	case err == nil && scope.rooted():
+		fromHash = rootedDataHash(historical, scope)
+	case scope.rooted() && isRootNotFound(err):
+		// A root that did not exist yet, or was out of scope, at the revision
+		// is an empty historical subgraph, so the current beads report as new.
+		fromScope, err, fromHash = graphScope{candidates: map[string]bool{}}, nil, ""
+	case err != nil:
+		return nil, err
+	}
+	liveIssues, _, liveStats := s.snapshot()
+	liveReadiness := s.readinessIndex()
+	toScope, err := s.graphScopeOf(liveIssues, liveReadiness, liveStats, scope)
+	if err != nil {
+		return nil, err
+	}
 
-	from := analysis.NewSnapshotAt(fromIssues, time.Time{}, hash.String())
-	to := analysis.NewSnapshot(toIssues)
+	// bv stamps the from side with the revision's committer time (`git show
+	// -s --format=%cI`, in UTC) and the current clock only when that is zero.
+	fromTime := time.Time{}
+	if commit, cerr := extractor.repo.CommitObject(hash); cerr == nil {
+		fromTime = commit.Committer.When.UTC()
+	}
+	if fromTime.IsZero() {
+		fromTime = robotNow()
+	}
+	from := scopedSnapshot(fromScope, fromReadiness, fromTime, hash.String())
+	to := scopedSnapshot(toScope, liveReadiness, robotNow(), "HEAD")
 	diff := analysis.CompareSnapshots(from, to)
-	diff.ToTimestamp = robotNow()
-
-	return s.envelope(map[string]any{
-		"requested_revision": r.Revision,
-		"resolved_revision":  hash.String(),
-		"short_revision":     shortHash(hash.String()),
-		"from_data_hash":     analysis.ComputeDataHash(fromIssues),
-		"to_data_hash":       v.dataHash,
-		"diff":               diff,
-		"badges":             diffBadges(diff),
-	}, v.dataHash, v.scope, envelopeFull)
+	if fromScope.candidates != nil || toScope.candidates != nil {
+		if toScope.candidates != nil {
+			diff.NewCycles = filterCyclesForCandidates(diff.NewCycles, toScope.candidates)
+			if diff.NewCycles == nil {
+				diff.NewCycles = [][]string{}
+			}
+		}
+		if fromScope.candidates != nil {
+			diff.ResolvedCycles = filterCyclesForCandidates(diff.ResolvedCycles, fromScope.candidates)
+			if diff.ResolvedCycles == nil {
+				diff.ResolvedCycles = [][]string{}
+			}
+		}
+		fromCycles := len(filterCyclesForCandidates(from.Stats.Cycles(), fromScope.candidates))
+		toCycles := len(filterCyclesForCandidates(to.Stats.Cycles(), toScope.candidates))
+		diff.MetricDeltas.CycleCount = toCycles - fromCycles
+		diff.Summary.CyclesIntroduced = len(diff.NewCycles)
+		diff.Summary.CyclesResolved = len(diff.ResolvedCycles)
+	}
+	return &scopedDiffResult{
+		diff: diff, revision: hash.String(), fromHash: fromHash,
+		toScope: toScope, liveReadiness: liveReadiness,
+	}, nil
 }
 
 // withoutTombstones is the visible part of a record set, as bv's loaders
@@ -264,4 +341,81 @@ func diffBadges(diff *analysis.SnapshotDiff) map[string]string {
 		badges[issue.ID] = "reopened"
 	}
 	return badges
+}
+
+// scopedSnapshot is bv's newScopedSnapshotForCLI: a snapshot of a scope's
+// graph, analysed at ts with the source's readiness, that lists only the
+// candidates. The counts and the graph totals are the candidates' alone.
+func scopedSnapshot(g graphScope, readiness *model.ReadinessIndex, ts time.Time, revision string) *analysis.Snapshot {
+	if readiness == nil {
+		readiness = model.NewReadinessIndex(g.issues)
+	}
+	an := analysis.NewAnalyzer(g.issues)
+	an.SetReadinessScope(readiness, g.candidates)
+	if ts.IsZero() {
+		ts = robotNow()
+	}
+	an.SetNow(ts)
+	stats := an.Analyze()
+	listed := g.issues
+	if g.candidates != nil {
+		listed = make([]model.Issue, 0, len(g.candidates))
+		for _, issue := range g.issues {
+			if g.candidates[issue.ID] {
+				listed = append(listed, issue)
+			}
+		}
+		stats.NodeCount, stats.EdgeCount, stats.Density = scopedGraphTotals(g.issues, &stats, g.candidates)
+	}
+	snap := &analysis.Snapshot{Timestamp: ts, Revision: revision, Issues: listed, Stats: &stats}
+	snap.ComputeScopedCounts(readiness, ts, an.IsCandidate)
+	return snap
+}
+
+// annotateDiffActions is bv v0.30.0's --robot-diff annotation
+// (cmd/bv/robot_registry.go): each new, reopened and modified bead carries its
+// live readiness and its authority-gated tracker actions, in the diff's
+// issue_actions map and on the modified entries. A bead still in the current
+// graph is read from there, the diff's own copy otherwise. The diff is
+// against the present, so nothing here is historical.
+func (s *Session) annotateDiffActions(
+	diff *analysis.SnapshotDiff, graph []model.Issue, readiness *model.ReadinessIndex,
+) {
+	if len(diff.NewIssues) == 0 && len(diff.ReopenedIssues) == 0 && len(diff.ModifiedIssues) == 0 {
+		return
+	}
+	live := make(map[string]model.Issue, len(graph))
+	for _, issue := range graph {
+		live[issue.ID] = issue
+	}
+	now := robotNow()
+	claimsProven := s.claimsProven()
+	actions := make(map[string]analysis.DiffIssueAction,
+		len(diff.NewIssues)+len(diff.ReopenedIssues)+len(diff.ModifiedIssues))
+	annotate := func(id string, fallback model.Issue) analysis.DiffIssueAction {
+		issue := fallback
+		if current, ok := live[id]; ok {
+			issue = current
+		}
+		claimable, notReady, offered := annotateReadiness(issue, readiness, now, false, claimsProven)
+		entry := analysis.DiffIssueAction{
+			Status: string(issue.Status), Claimable: claimable, NotReady: notReady, Actions: offered,
+		}
+		actions[id] = entry
+		return entry
+	}
+	for _, issue := range diff.NewIssues {
+		annotate(issue.ID, issue)
+	}
+	for _, issue := range diff.ReopenedIssues {
+		annotate(issue.ID, issue)
+	}
+	for i := range diff.ModifiedIssues {
+		entry := annotate(diff.ModifiedIssues[i].IssueID, diff.ModifiedIssues[i].NewIssue)
+		diff.ModifiedIssues[i].Status = entry.Status
+		diff.ModifiedIssues[i].Claimable = entry.Claimable
+		diff.ModifiedIssues[i].NotReady = entry.NotReady
+		diff.ModifiedIssues[i].Actions = entry.Actions
+	}
+	diff.IssueActions = actions
 }

@@ -161,7 +161,7 @@ func TestReportRejectsWhatBvRejects(t *testing.T) {
 		req  map[string]any
 		want string
 	}{
-		{map[string]any{"format": "pdf"}, `export format "pdf" must be markdown, json, csv or mermaid`},
+		{map[string]any{"format": "pdf"}, `export format "pdf" must be markdown, html, json, csv or mermaid`},
 		{map[string]any{"format": "csv", "include_graph": true}, "CSV cannot include a graph"},
 		{map[string]any{"format": "mermaid", "include_graph": false}, "Mermaid export requires include_graph=true"},
 		{map[string]any{"format": "json", "template": template}, "custom templates require markdown export"},
@@ -215,9 +215,18 @@ func TestReportRecipeDefaults(t *testing.T) {
 		t.Errorf("explicit options lost to the recipe: format=%q graph=%v", r.Format, r.IncludeGraph)
 	}
 
-	r = call[reportShape](t, s, "export_report", map[string]any{"recipe": "templated"})
+	// bv v0.27.0: a project recipe's template is never used on its own
+	// authority — the invoking user names it with --export-template (or
+	// disables it with an explicit empty one).
+	err := exportErr(t, s, map[string]any{"recipe": "templated"})
+	wantErr := "requires explicit --export-template authorization; review the file and pass --export-template=PATH, or --export-template= to use the built-in report"
+	if err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Errorf("an unauthorised recipe template: err = %v, want %q", err, wantErr)
+	}
+
+	r = call[reportShape](t, s, "export_report", map[string]any{"recipe": "templated", "template": template})
 	if r.Template != template || r.Content != "Beads Export: a b c d e|graph\n" {
-		t.Errorf("recipe template: template=%q content=%q", r.Template, r.Content)
+		t.Errorf("authorised recipe template: template=%q content=%q", r.Template, r.Content)
 	}
 
 	r = call[reportShape](t, s, "export_report", map[string]any{"recipe": "templated", "template": "", "include_graph": false})
@@ -239,5 +248,14 @@ func TestReportWritesToPath(t *testing.T) {
 	}
 	if err := exportErr(t, s, map[string]any{"path": "/definitely/not/a/directory/r.md"}); err == nil {
 		t.Error("an unwritable path did not fail")
+	}
+}
+
+// bv v0.27.0 adds an html report format.
+func TestReportHTMLFormat(t *testing.T) {
+	s, _ := openReportFixture(t)
+	r := call[reportShape](t, s, "export_report", map[string]any{"format": "html"})
+	if r.Format != "html" || !strings.Contains(strings.ToLower(r.Content), "<html") {
+		t.Errorf("format=%q content=%q, want an HTML document", r.Format, r.Content[:min(80, len(r.Content))])
 	}
 }

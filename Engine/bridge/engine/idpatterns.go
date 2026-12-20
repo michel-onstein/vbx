@@ -3,10 +3,12 @@ package engine
 // Custom bead-id patterns: bv's --id-pattern, and the app's default derived
 // from the workspace's id prefix (vbx-znj, ADR-027).
 //
-// bv's explicit-id strategy and its orphan detector recognise only ids with a
-// numeric suffix (`[A-Za-z]+-\d+` after a keyword, an uppercase PROJECT-123).
-// A br-minted id such as vbx-8ou is neither, so a commit naming one is not
-// linked unless a pattern for it is registered. bv registers them with
+// bv's explicit-id strategy recognises ids with a numeric suffix
+// (`[A-Za-z]+-\d+` after a keyword, an uppercase PROJECT-123) by pattern, and
+// since v0.27.0 also any id of a bead the report holds, by dictionary. So a
+// br-minted id such as vbx-8ou, a base36 token with no numeric suffix, links
+// when its bead is in the report; a custom pattern still reaches the orphan
+// detector and any id outside that set. bv registers them with
 // correlation.SetCustomIDPatterns, once, at startup — a package global. One
 // engine process serves several sessions (the app opens a window per
 // workspace), each with its own patterns, so the global is set per use under

@@ -60,6 +60,19 @@ public enum ModifierSection: String, Sendable, CaseIterable {
 }
 
 public enum ModifierRules {
+
+    /// bv's `resolveRobotHistoryTimeout`: the flag when it was given (it takes
+    /// effect at zero or more), else `BV_ROBOT_HISTORY_TIMEOUT_MS` when it
+    /// parses to zero or more, else nothing — the engine's 10 s default.
+    public static func resolvedHistoryTimeout(flag: Int?, environment: [String: String]) -> Int? {
+        if let flag, flag >= 0 { return flag }
+        if let text = environment["BV_ROBOT_HISTORY_TIMEOUT_MS"]?.trimmingCharacters(in: .whitespaces),
+            let value = Int(text), value >= 0
+        {
+            return value
+        }
+        return nil
+    }
     /// bv's modifier rules for every modifier vbx-cli accepts, in bv's order:
     /// bv reports the first rule that fails, so two misused modifiers are
     /// refused with the same message by both. Rules for flags vbx-cli does
@@ -68,8 +81,22 @@ public enum ModifierRules {
     /// any rule is consulted.
     public static let all: [ModifierRule] = [
         ModifierRule(
+            "trust-hooks", requires: [
+                "export", "export-md", "export-pages", "export-graph", "priority-brief", "agent-brief",
+                "pages",
+            ], section: .export,
+            usage: "--trust-hooks DIGEST",
+            help: "Run .bv/hooks.yaml only if its approval digest is DIGEST (bv --hooks-info prints it)"),
+        ModifierRule(
+            "hook-env", requires: [
+                "export", "export-md", "export-pages", "export-graph", "priority-brief", "agent-brief",
+                "pages",
+            ], section: .export,
+            usage: "--hook-env NAME",
+            help: "Let an approved hook read the environment variable NAME (repeatable)"),
+        ModifierRule(
             "export-format", requires: ["export", "export-md"], section: .export,
-            usage: "--export-format markdown|json|csv|mermaid", help: "The report's format"),
+            usage: "--export-format markdown|html|json|csv|mermaid", help: "The report's format"),
         ModifierRule(
             "export-include-graph", requires: ["export", "export-md"], section: .export,
             usage: "--export-include-graph[=false]",
@@ -88,12 +115,6 @@ public enum ModifierRules {
             usage: "--search-min-score S",
             help: "Minimum text similarity before hybrid ranking (-1..1); exact ids also obey it"),
         ModifierRule(
-            "search-mode", requires: ["search"], section: .search,
-            usage: "--search-mode text|hybrid", help: "How results are ranked"),
-        ModifierRule(
-            "search-preset", requires: ["search"], section: .search,
-            usage: "--search-preset NAME", help: "The hybrid ranking's weight preset"),
-        ModifierRule(
             "suggest-type", requires: ["robot-suggest"], section: .suggest,
             usage: "--suggest-type T", help: "Only duplicate, dependency, label or cycle"),
         ModifierRule(
@@ -106,37 +127,89 @@ public enum ModifierRules {
             "graph-format", requires: ["robot-graph"], section: .graph,
             usage: "--graph-format json|dot|mermaid", help: "The export's format"),
         ModifierRule(
-            "graph-root",
-            requires: ["robot-graph", "robot-triage", "robot-triage-by-track", "robot-triage-by-label",
-                       "robot-next"],
-            section: .graph, usage: "--graph-root ID",
-            help: "The subgraph below a bead: what the graph exports, and what triage and next rank"),
-        ModifierRule(
             "graph-depth", requires: ["robot-graph"], section: .graph,
             usage: "--graph-depth N", help: "How deep below --graph-root (default 0, unlimited)"),
         ModifierRule(
-            "severity", requires: ["robot-alerts"], section: .alerts,
+            "severity", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--severity S", help: "Only info, warning or critical alerts"),
         ModifierRule(
-            "alert-type", requires: ["robot-alerts"], section: .alerts,
+            "alert-type", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--alert-type T", help: "Only alerts of the type, e.g. stale_issue"),
         ModifierRule(
-            "alert-label", requires: ["robot-alerts"], section: .alerts,
+            "alert-label", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--alert-label L", help: "Only alerts matching the label (not the --label scope)"),
         ModifierRule(
-            "history-since", requires: ["robot-history", "bead-history", "robot-causality"],
+            "history-since",
+            requires: ["robot-history", "bead-history", "robot-causality", "robot-commit"],
             section: .history, usage: "--history-since S", help: "Commits after S"),
         ModifierRule(
-            "history-limit", requires: ["robot-history", "bead-history", "robot-causality"],
+            "history-limit",
+            requires: [
+                "robot-history", "bead-history", "robot-causality", "robot-commit",
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "robot-orphans", "robot-file-beads", "robot-file-hotspots", "robot-impact",
+                "robot-file-relations", "robot-related", "robot-impact-network",
+                "export-pages", "pages", "export-graph", "emit-script", "priority-brief",
+                "agent-brief",
+            ],
             section: .history, usage: "--history-limit N",
             help: "Commits walked (default 500, 0 for all)"),
         ModifierRule(
+            "brief", requires: ["robot-triage", "robot-triage-by-track", "robot-triage-by-label"],
+            section: .triage, usage: "--brief",
+            help: "Compact triage: only the decision fields of each recommendation"),
+        ModifierRule(
+            "robot-include-inactive",
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label",
+                "robot-priority", "robot-insights", "robot-forecast", "robot-capacity",
+                "emit-script", "agent-brief", "priority-brief",
+                "export", "export-md", "export-pages", "pages", "export-graph",
+            ],
+            section: .triage, usage: "--robot-include-inactive",
+            help: "Planning diagnostics for parked, blocked and container beads; never enables claims"),
+        ModifierRule(
+            "robot-max-results",
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "robot-priority", "robot-insights", "robot-plan",
+                "robot-alerts", "robot-drift", "check-drift", "robot-suggest", "robot-orphans",
+                "robot-commit", "robot-sprint-list", "robot-label-health", "robot-label-flow",
+                "robot-label-attention", "robot-recipes",
+                "robot-file-beads", "robot-file-hotspots", "robot-file-relations", "robot-related",
+                "robot-impact", "robot-impact-network", "robot-history", "bead-history",
+                "robot-cass", "robot-forecast", "robot-capacity", "search", "robot-search",
+                "emit-script", "priority-brief", "agent-brief",
+            ],
+            section: nil),
+        ModifierRule(
+            "robot-min-confidence",
+            requires: ["robot-priority", "robot-suggest", "robot-history", "bead-history", "robot-commit"],
+            section: nil),
+        ModifierRule(
+            "robot-history-timeout-ms",
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "export-pages", "pages", "emit-script", "priority-brief", "agent-brief",
+            ],
+            section: .triage, usage: "--robot-history-timeout-ms N",
+            help: "Budget for the git-history walk (0 is unbounded; default 10000, env BV_ROBOT_HISTORY_TIMEOUT_MS)"),
+        ModifierRule(
             "robot-not-ready-labels",
-            requires: ["robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next"],
+            requires: [
+                "robot-triage", "robot-triage-by-track", "robot-triage-by-label", "robot-next",
+                "robot-plan", "robot-insights", "robot-label-flow", "robot-forecast", "robot-burndown",
+                "robot-graph", "robot-diff", "diff-since", "robot-alerts", "robot-drift", "check-drift",
+                "robot-blocker-chain", "robot-whatif", "robot-sprint-show", "robot-capacity",
+                "robot-commit", "robot-file-beads", "robot-impact", "robot-related",
+                "robot-impact-network", "robot-causality", "search", "robot-search",
+                "emit-script", "priority-brief", "agent-brief", "export", "export-md",
+                "export-pages", "pages", "export-graph",
+            ],
             section: .triage, usage: "--robot-not-ready-labels A,B",
             help: "Labels whose beads are never a claimable top pick (env: BV_ROBOT_NOT_READY_LABELS)"),
         ModifierRule(
-            "min-confidence", requires: ["robot-history", "bead-history"], section: .history,
+            "min-confidence", requires: ["robot-history", "bead-history", "robot-commit"], section: .history,
             usage: "--min-confidence C", help: "Links at or above C (0.0-1.0)"),
         ModifierRule(
             "orphans-min-score", requires: ["robot-orphans"], section: .history,
@@ -186,6 +259,31 @@ public enum ModifierRules {
         ModifierRule(
             "robot-by-assignee", requires: ["robot-priority"], section: .priority,
             usage: "--robot-by-assignee A", help: "Only recommendations for the assignee's beads"),
+        // bv v0.30.0 appends this rule after the others, and only for a
+        // non-TUI invocation: --graph-root scopes every robot command below.
+        ModifierRule(
+            "graph-root",
+            requires: [
+                "robot-graph", "robot-triage", "robot-triage-by-track", "robot-triage-by-label",
+                "robot-next", "robot-plan", "robot-insights", "robot-priority", "robot-forecast",
+                "robot-capacity", "robot-burndown", "robot-sprint-list", "robot-sprint-show",
+                "robot-alerts", "robot-suggest", "robot-label-health", "robot-label-flow",
+                "robot-label-attention", "robot-blocker-chain", "robot-whatif", "robot-check-dep",
+                "robot-history", "bead-history", "robot-orphans", "robot-file-hotspots",
+                "robot-file-beads", "robot-file-relations", "robot-related", "robot-commit",
+                "robot-impact", "robot-impact-network", "robot-causality",
+                "robot-explain-correlation", "robot-cass", "save-baseline", "check-drift",
+                "robot-drift", "diff-since", "robot-diff", "search", "robot-search", "export",
+                "export-md", "export-graph", "export-pages", "pages", "priority-brief",
+                "agent-brief", "emit-script", "debug-render",
+            ], section: .graph, usage: "--graph-root ID",
+            help: "The subgraph below a bead, which every robot command then answers over"),
+        ModifierRule(
+            "search-mode", requires: ["search"], section: .search,
+            usage: "--search-mode text|hybrid", help: "How results are ranked"),
+        ModifierRule(
+            "search-preset", requires: ["search"], section: .search,
+            usage: "--search-preset NAME", help: "The hybrid ranking's weight preset"),
     ]
 
     /// The rule for a modifier, by name without `--`.
@@ -254,8 +352,8 @@ public enum ModifierRules {
 
 /// A flag bv honours on every command and vbx-cli reads on one: `--as-of`
 /// replaces the loaded issue set in bv, `--diff-since` is the diff's base.
-/// vbx-cli refuses the flag beside any other command, or an export, rather
-/// than answer for the present with exit 0 (vbx-xthd). Unlike `ModifierRule`
+/// vbx-cli refuses the flag beside any other command, or an export that does
+/// not read it, rather than answer for the present with exit 0 (vbx-xthd). Unlike `ModifierRule`
 /// this is a divergence from bv, not a copy of its rule, so it has its own
 /// table and the parity harness compares it as vbx-cli refusing where bv
 /// answers.
@@ -265,6 +363,15 @@ public struct UnhonouredModifier: Sendable, Equatable {
     public let flags: [String]
     /// The commands that read the flag.
     public let honouredBy: [String]
+    /// Whether `--export` / `--export-md` read it: `--diff-since` renders
+    /// bv v0.29.0's "Changes since" summary into the report (vbx-axvt).
+    public let honouredByExport: Bool
+
+    public init(flags: [String], honouredBy: [String], honouredByExport: Bool = false) {
+        self.flags = flags
+        self.honouredBy = honouredBy
+        self.honouredByExport = honouredByExport
+    }
 
     /// The refusal for a command that does not read it, or for an export.
     public func message(command: String?) -> String {
@@ -285,7 +392,7 @@ extension ModifierRules {
     public static let unhonoured: [UnhonouredModifier] = [
         UnhonouredModifier(
             flags: ["as-of", "revision"], honouredBy: ["robot-snapshot"] + asOfHistoryCommands),
-        UnhonouredModifier(flags: ["diff-since"], honouredBy: ["robot-diff"]),
+        UnhonouredModifier(flags: ["diff-since"], honouredBy: ["robot-diff"], honouredByExport: true),
     ]
 
     /// The first given flag a selected command, or an export, does not read.
@@ -296,7 +403,7 @@ extension ModifierRules {
     ) -> String? {
         guard command != nil || exporting else { return nil }
         for rule in unhonoured where rule.flags.contains(where: given.contains) {
-            if exporting || !rule.honouredBy.contains(command ?? "") {
+            if exporting ? !rule.honouredByExport : !rule.honouredBy.contains(command ?? "") {
                 return rule.message(command: exporting ? nil : command)
             }
         }

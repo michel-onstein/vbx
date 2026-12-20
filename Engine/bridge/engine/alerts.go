@@ -12,7 +12,6 @@ import (
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/baseline"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/drift"
-	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 )
 
 // Alerts and drift.
@@ -63,50 +62,6 @@ func projectDirOf(source, kind string) string {
 	return filepath.Dir(parent)
 }
 
-// currentBaselineStats summarises an analysis set the way a baseline does.
-func (s *Session) currentBaselineStats(v robotView) (baseline.GraphStats, [][]string, error) {
-	issues, analyzer := v.issues, v.analyzer
-	if analyzer == nil {
-		return baseline.GraphStats{}, nil, fmt.Errorf("session has no analyzer")
-	}
-
-	stats := analysis.NewAnalyzer(issues).Analyze()
-
-	release := s.pinClock(analyzer)
-	actionable := len(analyzer.GetActionableIssues())
-	release()
-
-	var open, closed, blocked int
-	for _, issue := range issues {
-		switch issue.Status {
-		case model.StatusClosed:
-			closed++
-		case model.StatusBlocked:
-			blocked++
-		case model.StatusOpen, model.StatusInProgress:
-			// bv counts in-progress as open here. Splitting them would make
-			// claiming a bead look like closing one.
-			open++
-		}
-	}
-
-	cycles := stats.Cycles()
-	if cycles == nil {
-		cycles = [][]string{}
-	}
-
-	return baseline.GraphStats{
-		NodeCount:       stats.NodeCount,
-		EdgeCount:       stats.EdgeCount,
-		Density:         stats.Density,
-		OpenCount:       open,
-		ClosedCount:     closed,
-		BlockedCount:    blocked,
-		CycleCount:      len(cycles),
-		ActionableCount: actionable,
-	}, cycles, nil
-}
-
 // topMetricItems takes the highest-scoring entries of a metric map.
 //
 // Ties break on id so a saved baseline is reproducible; bv sorts by value
@@ -132,26 +87,14 @@ func topMetricItems(m map[string]float64, limit int) []baseline.MetricItem {
 	return items
 }
 
-// currentTopMetrics collects an analysis set's Phase-2 leaders for a baseline.
-func (s *Session) currentTopMetrics(v robotView) baseline.TopMetrics {
-	stats := v.stats
-	if stats == nil {
-		return baseline.TopMetrics{}
-	}
-	return baseline.TopMetrics{
-		PageRank:     topMetricItems(stats.PageRank(), 10),
-		Betweenness:  topMetricItems(stats.Betweenness(), 10),
-		CriticalPath: topMetricItems(stats.CriticalPathScore(), 10),
-		Hubs:         topMetricItems(stats.Hubs(), 10),
-		Authorities:  topMetricItems(stats.Authorities(), 10),
-	}
-}
-
 type alertsRequest struct {
 	Severity string `json:"severity"`
 	Type     string `json:"type"`
 	// AlertLabel is bv's --alert-label: a filter on the alerts computed.
 	AlertLabel string `json:"alert_label"`
+	// MaxResults is bv's --robot-max-results: the alerts kept, after the
+	// filters. Zero keeps them all.
+	MaxResults int `json:"max_results"`
 	// The scope is bv's global --label and --recipe (scope.go): it changes
 	// the issue set the alerts are computed over. bv applies the scope and
 	// --alert-label both when both are given.
@@ -169,36 +112,79 @@ func (s *Session) alerts(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, hasBaseline, baselineInfo, err := s.computeDrift(v)
+	run, err := s.computeDrift(r.scopeRequest, false)
 	if err != nil {
 		return nil, err
 	}
 
-	filtered := filterAlerts(result.Alerts, r)
+	filtered := filterAlerts(run.result.Alerts, r)
+	if r.MaxResults > 0 && len(filtered) > r.MaxResults {
+		filtered = filtered[:r.MaxResults]
+	}
 	critical, warning, info := countSeverities(filtered)
 
 	// bv's robot envelope sits at the top level beside the alerts, as it does
 	// in bv's own payload (vbx-6su).
-	return s.envelope(map[string]any{
+	payload := map[string]any{
 		"alerts":       filtered,
-		"has_baseline": hasBaseline,
-		"baseline":     baselineInfo,
+		"has_baseline": run.hasBaseline,
+		"baseline":     run.info,
 		"summary": map[string]any{
 			"total":    len(filtered),
 			"critical": critical,
 			"warning":  warning,
 			"info":     info,
 		},
-	}, v.dataHash, v.scope, envelopeFull)
+	}
+	if len(run.result.SkippedChecks) > 0 {
+		payload["skipped_checks"] = run.result.SkippedChecks
+	}
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 }
 
-// computeDrift runs the drift calculator over an analysis set against the saved
-// baseline. bv computes the current stats, top metrics and issue-derived alerts
-// over its label-scoped set, so a label view does the same here.
-func (s *Session) computeDrift(v robotView) (*drift.Result, bool, map[string]any, error) {
+// driftRun is a drift calculation and what it was measured against.
+type driftRun struct {
+	result      *drift.Result
+	hasBaseline bool
+	// saved is the baseline compared against, nil without one.
+	saved *baseline.Baseline
+	// info is the alerts payload's description of it.
+	info map[string]any
+}
+
+// noBaselineScopeSkip is the check bv records when the saved baseline was
+// taken under another scope than the one asked for.
+var noBaselineScopeSkip = drift.SkippedCheck{
+	Type:   drift.AlertType("baseline_scope_mismatch"),
+	Reason: "saved baseline scope does not match active CLI scope; aggregate baseline deltas skipped",
+}
+
+// computeDrift runs the drift calculator over a scope against the saved
+// baseline, as bv 0.27's --robot-alerts and --check-drift do.
+//
+// The scope is bv's graph and candidates (graphscope.go): the topology the
+// label and recipe selected from, with only the selection reportable. Without
+// a baseline the current stats are compared with themselves, and the
+// issue-derived checks still fire. strict is --check-drift's rule: no baseline
+// is an error, where alerts carries on.
+//
+// bv 0.27 also compares the beads file with a beads.db beside it
+// (source_inconsistency) and attaches those findings to the calculator
+// (attachSourceDiffsForContext). That reads `internal/datasource`, which a
+// dependent module cannot import, and vbx reads exactly one source; the alert
+// is therefore never raised. See BUGS.md, 2026-12-19.
+func (s *Session) computeDrift(sc scopeRequest, strict bool) (*driftRun, error) {
+	return s.computeDriftNarrowed(sc, strict, nil)
+}
+
+// computeDriftNarrowed is computeDrift with one more step: narrow, when
+// non-nil, adjusts the graph scope before the drift is measured. Triage's
+// --graph-root uses it to narrow the candidates to the root's subtree, as
+// bv's handleRobotTriage narrows ctx.CandidateIDs before it attaches alerts.
+func (s *Session) computeDriftNarrowed(sc scopeRequest, strict bool, narrow func(graphScope) graphScope) (*driftRun, error) {
 	dir := s.projectDir()
 	if dir == "" {
-		return nil, false, nil, errNoProjectDir
+		return nil, errNoProjectDir
 	}
 
 	config, err := drift.LoadConfig(dir)
@@ -207,47 +193,101 @@ func (s *Session) computeDrift(v robotView) (*drift.Result, bool, map[string]any
 		config = drift.DefaultConfig()
 	}
 
-	stats, cycles, err := s.currentBaselineStats(v)
+	issues, _, stats := s.snapshot()
+	readiness := s.readinessIndex()
+	g, err := s.graphScopeOf(issues, readiness, stats, sc)
 	if err != nil {
-		return nil, false, nil, err
+		return nil, err
 	}
+	if narrow != nil {
+		g = narrow(g)
+	}
+	analyzer := g.analyzer(readiness)
+	graphStats := analyzer.Analyze()
+	measures := measureScope(g, analyzer, &graphStats)
 
-	current := &baseline.Baseline{Stats: stats, Cycles: cycles}
-	previous := &baseline.Baseline{Stats: stats}
-	hasBaseline := false
-	var info map[string]any
+	scope := s.baselineScope(sc)
+	current := &baseline.Baseline{Stats: measures.stats, Cycles: measures.cycles, Scope: scope}
+	previous := &baseline.Baseline{Stats: measures.stats, Scope: scope}
+	run := &driftRun{}
+	scopeMismatch := false
 
 	path := baseline.DefaultPath(dir)
 	if baseline.Exists(path) {
-		if saved, lerr := baseline.Load(path); lerr == nil && saved != nil {
+		saved, lerr := baseline.Load(path)
+		if lerr != nil || saved == nil {
+			if strict {
+				return nil, fmt.Errorf("Error loading baseline: %v", lerr)
+			}
+		} else {
 			previous = saved
-			hasBaseline = true
-			current.TopMetrics = s.currentTopMetrics(v)
-			info = map[string]any{
+			run.saved = saved
+			run.hasBaseline = true
+			current.TopMetrics = measures.top
+			run.info = map[string]any{
 				"created_at":     saved.CreatedAt,
 				"commit_sha":     saved.CommitSHA,
 				"commit_message": saved.CommitMessage,
 				"branch":         saved.Branch,
 				"description":    saved.Description,
 			}
+			scopeMismatch = !saved.MatchesScope(valueOr(scope))
 		}
+	} else if strict {
+		return nil, fmt.Errorf("%s", noBaselineError)
 	}
 
-	// The calculator borrows the view's analyzer, as bv's does, so a scoped
-	// view's candidates bound the issue-derived checks: under a label only the
-	// labelled beads can raise a cascade or a high-impact unblock, not their
-	// dependency neighbours. A calculator analysing the rows afresh would treat
-	// every row as a candidate. The clock is pinned throughout, because the
-	// borrow requires the analyzer and the calculator to share one instant.
-	release := s.pinClock(v.analyzer)
-	defer release()
 	calculator := drift.NewCalculator(previous, current, config)
-	calculator.SetNow(v.analyzer.Now())
-	calculator.SetIssues(v.issues)
-	if !calculator.ReuseAnalyzer(v.analyzer) {
-		return nil, false, nil, fmt.Errorf("preparing alerts: issue rows do not match the analyzer")
+	calculator.SetNow(analyzer.Now())
+	calculator.SetIssues(g.issues)
+	if !calculator.ReuseAnalyzer(analyzer) {
+		return nil, fmt.Errorf("preparing drift: issue rows do not match the scoped analyzer")
 	}
-	return calculator.Calculate(), hasBaseline, info, nil
+	run.result = calculator.Calculate()
+	if view, err := s.view(sc); err == nil {
+		gateDriftAlertActions(run.result, view.asOf != nil, s.claimsProven())
+	}
+	if scopeMismatch {
+		run.result.SkippedChecks = append(run.result.SkippedChecks, noBaselineScopeSkip)
+	}
+	return run, nil
+}
+
+// gateDriftAlertActions is bv v0.30.0's function of the same name
+// (cmd/bv/robot_registry.go): it withholds the verified tracker commands
+// attached to drift alerts, with the reason, when the data is a historical
+// snapshot or its claim authority is unproven. A snapshot is read-only for
+// every alert that carries or implies a command; unproven authority withholds
+// the mutating alert types only.
+func gateDriftAlertActions(res *drift.Result, historical, claimsProven bool) {
+	if res == nil || len(res.Alerts) == 0 || (!historical && claimsProven) {
+		return
+	}
+	for i := range res.Alerts {
+		al := &res.Alerts[i]
+		if historical {
+			if al.Action != nil || al.ActionCommand != "" || drift.IsMutatingAlertType(al.Type) ||
+				al.Type == drift.AlertStaleIssue || al.Type == drift.AlertAbandonedClaim {
+				al.Action = nil
+				al.ActionCommand = ""
+				al.ActionUnavailableReason = "historical snapshot is read-only"
+			}
+			continue
+		}
+		if drift.IsMutatingAlertType(al.Type) {
+			al.Action = nil
+			al.ActionCommand = ""
+			al.ActionUnavailableReason = "source authority is incomplete or stale"
+		}
+	}
+}
+
+// valueOr dereferences a baseline scope, the zero scope when nil.
+func valueOr(scope *baseline.BaselineScope) baseline.BaselineScope {
+	if scope == nil {
+		return baseline.BaselineScope{}
+	}
+	return *scope
 }
 
 // filterAlerts applies the severity, type and label filters.
@@ -316,112 +356,68 @@ func countSeverities(alerts []drift.Alert) (critical, warning, info int) {
 const noBaselineError = "Error: No baseline found.\n" +
 	"Create one with: bv --save-baseline \"description\""
 
-// driftPayload is bv 0.26.0's --check-drift --robot-drift (cmd/bv/main.go),
-// over the request's scope.
+// driftPayload is bv 0.27's --check-drift --robot-drift (the robot-drift
+// handler in cmd/bv/robot_registry.go), over the request's scope.
 //
-// It is not the alerts computation, and differs from it in three ways that
-// are bv's, not vbx's:
+// It is the alerts computation (computeDrift) with three differences that are
+// bv's:
 //
-//   - The analysis is a fresh analyzer over the scope's issues rather than
-//     the dispatch analyzer. Since bv 0.26 it carries the source-wide
-//     readiness and the scope's candidates (SetReadinessScope), so under
-//     --label only the labelled beads count as actionable — not their
-//     neighbours — and a recipe's selection is judged against the whole
-//     source's blockers (vbx-e9j).
-//   - No issues are attached to the calculator, so only the baseline
-//     comparisons run — cycles, density, size, blocked, actionable and
-//     PageRank — and none of the issue-derived checks (staleness, cascades,
-//     abandoned claims) that --robot-alerts adds.
-//   - The output has no robot envelope: generated_at, the verdict, the exit
-//     code bv exits with, and the baseline's creation time and commit.
-//
-// A missing baseline is bv's error text, which vbx-cli prints as bv does.
+//   - A missing baseline is an error, bv's text, which vbx-cli prints as bv
+//     does; --robot-alerts carries on without one.
+//   - The filters --severity, --alert-type, --alert-label and
+//     --robot-max-results act on the alerts together, and the counts and the
+//     verdict (has_drift, exit_code) are recomputed from what is left.
+//   - The payload is the robot envelope, the verdict, the exit code bv exits
+//     with, and the baseline's creation time and commit.
 func (s *Session) driftPayload(req []byte) ([]byte, error) {
-	sc, err := parseScopeRequest(req)
+	var r alertsRequest
+	if err := decodeInto(req, &r); err != nil {
+		return nil, err
+	}
+	v, err := s.view(r.scopeRequest)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.view(sc)
+	run, err := s.computeDrift(r.scopeRequest, true)
 	if err != nil {
 		return nil, err
 	}
-	dir := s.projectDir()
-	if dir == "" {
-		return nil, errNoProjectDir
-	}
-	path := baseline.DefaultPath(dir)
-	if !baseline.Exists(path) {
-		return nil, fmt.Errorf("%s", noBaselineError)
-	}
-	saved, err := baseline.Load(path)
-	if err != nil {
-		return nil, fmt.Errorf("Error loading baseline: %v", err)
-	}
+	result := run.result
 
-	now := robotNow()
-	analyzer := analysis.NewAnalyzer(v.issues)
-	analyzer.SetNow(now)
-	analyzer.SetReadinessScope(s.readinessIndex(), v.candidates)
-	stats := analyzer.Analyze()
-
-	var open, closed, blocked int
-	for _, issue := range v.issues {
-		switch issue.Status {
-		case model.StatusOpen, model.StatusInProgress:
-			open++
-		case model.StatusClosed:
-			closed++
-		case model.StatusBlocked:
-			blocked++
+	if r.Severity != "" || r.Type != "" || strings.TrimSpace(r.AlertLabel) != "" || r.MaxResults > 0 {
+		filtered := filterAlerts(result.Alerts, r)
+		if r.MaxResults > 0 && len(filtered) > r.MaxResults {
+			filtered = filtered[:r.MaxResults]
 		}
+		result.Alerts = filtered
+		result.CriticalCount, result.WarningCount, result.InfoCount = countSeverities(filtered)
+		result.HasDrift = result.CriticalCount > 0 || result.WarningCount > 0
 	}
-	cycles := stats.Cycles()
-	current := &baseline.Baseline{
-		Stats: baseline.GraphStats{
-			NodeCount:       stats.NodeCount,
-			EdgeCount:       stats.EdgeCount,
-			Density:         stats.Density,
-			OpenCount:       open,
-			ClosedCount:     closed,
-			BlockedCount:    blocked,
-			CycleCount:      len(cycles),
-			ActionableCount: len(analyzer.GetActionableIssues()),
-		},
-		TopMetrics: baseline.TopMetrics{
-			PageRank:     topMetricItems(stats.PageRank(), 10),
-			Betweenness:  topMetricItems(stats.Betweenness(), 10),
-			CriticalPath: topMetricItems(stats.CriticalPathScore(), 10),
-			Hubs:         topMetricItems(stats.Hubs(), 10),
-			Authorities:  topMetricItems(stats.Authorities(), 10),
-		},
-		Cycles: cycles,
+	alerts := result.Alerts
+	if alerts == nil {
+		alerts = []drift.Alert{}
 	}
 
-	config, err := drift.LoadConfig(dir)
-	if err != nil || config == nil {
-		// bv warns outside robot mode and carries on with the defaults.
-		config = drift.DefaultConfig()
+	baselineInfo := map[string]any{"created_at": run.saved.CreatedAt.Format(time.RFC3339)}
+	if run.saved.CommitSHA != "" {
+		baselineInfo["commit_sha"] = run.saved.CommitSHA
 	}
-	calculator := drift.NewCalculator(saved, current, config)
-	calculator.SetNow(now)
-	result := calculator.Calculate()
-
-	baselineInfo := map[string]any{"created_at": saved.CreatedAt.Format(time.RFC3339)}
-	if saved.CommitSHA != "" {
-		baselineInfo["commit_sha"] = saved.CommitSHA
-	}
-	return json.Marshal(map[string]any{
-		"generated_at": now.Format(time.RFC3339),
-		"has_drift":    result.HasDrift,
-		"exit_code":    result.ExitCode(),
+	payload := map[string]any{
+		"has_drift": result.HasDrift,
+		"exit_code": result.ExitCode(),
 		"summary": map[string]any{
+			"total":    len(alerts),
 			"critical": result.CriticalCount,
 			"warning":  result.WarningCount,
 			"info":     result.InfoCount,
 		},
-		"alerts":   result.Alerts,
+		"alerts":   alerts,
 		"baseline": baselineInfo,
-	})
+	}
+	if len(result.SkippedChecks) > 0 {
+		payload["skipped_checks"] = result.SkippedChecks
+	}
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 }
 
 type baselineRequest struct {
@@ -441,21 +437,26 @@ func (s *Session) saveBaseline(req []byte) ([]byte, error) {
 		return nil, errNoProjectDir
 	}
 
-	whole := s.wholeView()
-	// The top metrics are Phase 2's. Saved before it finishes, the baseline
-	// records none, and every later drift check reports each bead as having
-	// entered the PageRank top — bv's --save-baseline analyses synchronously.
-	if whole.stats != nil {
-		whole.stats.WaitForPhase2()
-	}
-	stats, cycles, err := s.currentBaselineStats(whole)
+	// bv 0.27 saves what its drift check later measures: the scope's graph
+	// analysed synchronously (the top metrics are Phase 2's, and a baseline
+	// saved before it finished would record none, so every later drift check
+	// would report each bead as having entered the PageRank top), the status
+	// counts from the analyzer's dependency-aware partition, and the
+	// betweenness of the active subgraph. vbx saves the whole workspace.
+	issues, _, stats := s.snapshot()
+	readiness := s.readinessIndex()
+	g, err := s.graphScopeOf(issues, readiness, stats, scopeRequest{})
 	if err != nil {
 		return nil, err
 	}
+	analyzer := g.analyzer(readiness)
+	analysed := analyzer.Analyze()
+	measures := measureScope(g, analyzer, &analysed)
 
 	// Not baseline.New: it runs `git` in the process's working directory,
 	// which is neither the workspace nor allowed in the app (vbx-6s8).
-	saved := newWorkspaceBaseline(dir, stats, s.currentTopMetrics(whole), cycles, r.Description)
+	saved := newWorkspaceBaseline(dir, measures.stats, measures.top, measures.cycles, r.Description)
+	saved.Scope = s.baselineScope(scopeRequest{})
 	path := baseline.DefaultPath(dir)
 	if err := saved.Save(path); err != nil {
 		return nil, fmt.Errorf("saving baseline to %s: %w", path, err)
@@ -509,4 +510,74 @@ func (s *Session) baselineInfo() ([]byte, error) {
 		"summary":        saved.Summary(),
 		"stats":          saved.Stats,
 	})
+}
+
+// mergeDriftAlerts is bv v0.30.0's attachDriftAlertsToTriage
+// (cmd/bv/robot_registry.go): it appends the full drift alerts — stale_issue,
+// blocking_cascade, high_impact_unblock and the rest — to the alerts triage
+// already carries, skipping a velocity_drop triage has, an abandoned_claim it
+// already names, and any alert it holds word for word.
+func mergeDriftAlerts(triage *analysis.TriageResult, drifted []drift.Alert) {
+	if len(drifted) == 0 {
+		return
+	}
+	seenExact := make(map[string]bool, len(triage.Alerts))
+	seenTypeIssue := make(map[string]bool, len(triage.Alerts))
+	hasType := make(map[string]bool, len(triage.Alerts))
+	exactKey := func(a analysis.Alert) string {
+		return a.Type + "\x00" + a.IssueID + "\x00" + strings.Join(a.IssueIDs, ",") + "\x00" + a.Message
+	}
+	for _, existing := range triage.Alerts {
+		hasType[existing.Type] = true
+		if existing.IssueID != "" {
+			seenTypeIssue[existing.Type+"\x00"+existing.IssueID] = true
+		}
+		for _, id := range existing.IssueIDs {
+			if id != "" {
+				seenTypeIssue[existing.Type+"\x00"+id] = true
+			}
+		}
+		seenExact[exactKey(existing)] = true
+	}
+	for _, da := range drifted {
+		alertType := string(da.Type)
+		if da.Type == drift.AlertVelocityDrop && hasType["velocity_drop"] {
+			continue
+		}
+		if da.Type == drift.AlertAbandonedClaim && seenTypeIssue[alertType+"\x00"+da.IssueID] {
+			continue
+		}
+		mapped := analysis.Alert{
+			Type:                    alertType,
+			Severity:                string(da.Severity),
+			Message:                 da.Message,
+			IssueID:                 da.IssueID,
+			SuggestedAction:         da.SuggestedAction,
+			Action:                  da.Action,
+			ActionCommand:           da.ActionCommand,
+			ActionUnavailableReason: da.ActionUnavailableReason,
+		}
+		if da.RelatedIssueID != "" {
+			if da.IssueID != "" {
+				mapped.IssueIDs = []string{da.IssueID, da.RelatedIssueID}
+			} else {
+				mapped.IssueIDs = []string{da.RelatedIssueID}
+			}
+		}
+		key := exactKey(mapped)
+		if seenExact[key] {
+			continue
+		}
+		seenExact[key] = true
+		if da.IssueID != "" {
+			seenTypeIssue[alertType+"\x00"+da.IssueID] = true
+		}
+		for _, id := range mapped.IssueIDs {
+			if id != "" {
+				seenTypeIssue[alertType+"\x00"+id] = true
+			}
+		}
+		hasType[alertType] = true
+		triage.Alerts = append(triage.Alerts, mapped)
+	}
 }

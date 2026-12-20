@@ -58,11 +58,22 @@ func linkedBy(report historyPayloadShape, beadID, message string) []string {
 
 const brMessage = "Grow the cache for proj-8ou"
 
-func TestBRIDIsNotLinkedWithoutAPattern(t *testing.T) {
+// bv v0.27.0 links a br id with no pattern registered: the report scans commit
+// messages for the ids of the beads it holds (an Aho-Corasick dictionary), so a
+// base36 id needs no numeric suffix. bv v0.26.0 linked nothing here, and this
+// test was TestBRIDIsNotLinkedWithoutAPattern. A word shaped like an id that is
+// no bead still links nothing.
+func TestBRIDIsLinkedWithoutAPattern(t *testing.T) {
 	s := openWith(t, OpenConfig{Path: brIDRepo(t, "proj")})
 	report := call[historyPayloadShape](t, s, "history", nil)
-	if got := linkedBy(report, "proj-8ou", brMessage); got != nil {
-		t.Errorf("bv's built-in patterns linked a br id by %v; the default is bv's, which needs a numeric suffix", got)
+	if got := linkedBy(report, "proj-8ou", brMessage); !hasValue(got, "explicit_id") {
+		t.Errorf("bv's built-in matcher linked a known br id by %v, want explicit_id", got)
+	}
+	if _, ok := report.Histories["proj-cli"]; ok {
+		t.Error("proj-cli, which is no bead, has a history")
+	}
+	if raw, _ := s.historyIDPatterns(); len(raw) != 0 {
+		t.Errorf("patterns %q registered without being asked for", raw)
 	}
 }
 
@@ -163,11 +174,18 @@ func TestIDPatternsDoNotLeakBetweenSessions(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := linkedBy(reports[0], "proj-8ou", brMessage); !hasValue(got, "explicit_id") {
-		t.Errorf("the session with the pattern links by %v", got)
+	// bv v0.27.0 links a known br id with or without a pattern, so linkage no
+	// longer shows a leak; what each session registered does.
+	for i, report := range reports {
+		if got := linkedBy(report, "proj-8ou", brMessage); !hasValue(got, "explicit_id") {
+			t.Errorf("session %d links by %v", i, got)
+		}
 	}
-	if got := linkedBy(reports[1], "proj-8ou", brMessage); got != nil {
-		t.Errorf("the session without one links by %v", got)
+	if raw, _ := with.historyIDPatterns(); len(raw) != 1 {
+		t.Errorf("the session with a pattern registers %q", raw)
+	}
+	if raw, _ := without.historyIDPatterns(); len(raw) != 0 {
+		t.Errorf("the session without one registers %q", raw)
 	}
 	if left := correlation.CustomIDPatterns(); len(left) != 0 {
 		t.Errorf("patterns left registered: %v", left)
@@ -179,13 +197,22 @@ func TestIDPatternsDoNotLeakBetweenSessions(t *testing.T) {
 func TestPrefixChangeReachesTheNextReport(t *testing.T) {
 	dir := brIDRepo(t, "other")
 	s := openWith(t, OpenConfig{Path: dir, IDPatternsFromPrefix: true})
-	if got := linkedBy(call[historyPayloadShape](t, s, "history", nil), "proj-8ou", brMessage); got != nil {
-		t.Fatalf("linked by %v under another prefix", got)
+	// bv v0.27.0 links the known id whatever the prefix; the pattern the
+	// session registers, which keys the extraction cache, is what follows the
+	// configuration.
+	call[historyPayloadShape](t, s, "history", nil)
+	before, _ := s.historyIDPatterns()
+	if len(before) != 1 || before[0] != prefixIDPattern("other") {
+		t.Fatalf("patterns %q under the prefix other", before)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".beads", "config.yaml"), []byte("issue_prefix: proj\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := linkedBy(call[historyPayloadShape](t, s, "history", nil), "proj-8ou", brMessage); !hasValue(got, "explicit_id") {
 		t.Errorf("after the prefix changed, linked by %v", got)
+	}
+	after, _ := s.historyIDPatterns()
+	if len(after) != 1 || after[0] != prefixIDPattern("proj") {
+		t.Errorf("patterns %q after the prefix changed to proj", after)
 	}
 }

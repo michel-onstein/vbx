@@ -2,12 +2,14 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 	"github.com/qjam/vbx/engine/correlation"
 )
@@ -85,9 +87,13 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 	historical := withoutTombstones(records)
 	info := &asOfInfo{ref: ref, commit: hash.String(), issues: historical, unsupported: []string{"as_of"}}
 
-	v := robotView{issues: historical, asOf: info}
-	v.scope = provenanceScope{label: sc.Label, recipe: sc.Recipe, asOf: info}
-	if sc.Label == "" && sc.Recipe == "" {
+	// bv's as-of context carries the revision's own unscoped hash, which every
+	// envelope then reports, whatever label or recipe cut the beads.
+	v := robotView{issues: historical, asOf: info, dataHash: analysis.ComputeDataHash(historical)}
+	v.scope = provenanceScope{
+		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), asOf: info,
+	}
+	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
 		return v, nil
 	}
 	scoped, candidates, err := s.scopeSelection(
@@ -96,6 +102,10 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 		return robotView{}, fmt.Errorf("%w", err)
 	}
 	v.issues, v.candidates = scoped, candidates
+	if sc.rooted() {
+		// Under a root bv's envelope hashes the rooted subgraph.
+		v.dataHash = rootedDataHash(historical, sc)
+	}
 	selected := make([]string, 0, len(scoped))
 	for _, issue := range scoped {
 		if candidates == nil || candidates[issue.ID] {

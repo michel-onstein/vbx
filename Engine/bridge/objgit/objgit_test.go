@@ -981,3 +981,78 @@ func TestGitInt(t *testing.T) {
 		}
 	}
 }
+
+// bv v0.27.0 puts `--end-of-options` before every revision it passes, and
+// excludes a `.beads` directory at any depth with `:(exclude,glob)**/.beads/**`.
+// Both are checked against real git, from the root and from a subdirectory,
+// where a relative glob anchors.
+func TestEndOfOptionsAndNestedExcludesMatchGit(t *testing.T) {
+	r := newRepo(t)
+	r.write("src/a.go", "package a\n")
+	r.write(".beads/issues.jsonl", beadsLine("n-1", "open"))
+	r.commit("ada", "Root\n", "")
+	r.write("src/a.go", "package a\n\nvar x = 1\n")
+	r.write("sub/.beads/issues.jsonl", beadsLine("n-2", "open"))
+	r.write("sub/deep/.beads/more.jsonl", beadsLine("n-3", "open"))
+	r.write("sub/x.beads/kept.txt", "kept: the component is not .beads\n")
+	r.write("sub/.beadsy/kept.txt", "kept: nor is this one\n")
+	r.write("sub/kept.go", "package sub\n")
+	r.write(".beads/issues.jsonl", beadsLine("n-1", "closed"))
+	r.commit("alan", "Nested stores\n", "")
+	head := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	root := strings.TrimSpace(r.git("rev-parse", "HEAD~1"))
+	gitShows(t, r, "sub/x.beads/kept.txt",
+		"log", "--no-walk=unsorted", "--name-status", "--format=", head)
+
+	nested := append(append([]string{}, excludes...), ":(exclude,glob)**/.beads/**")
+	for _, dir := range []string{r.dir, filepath.Join(r.dir, "sub")} {
+		for _, diff := range []string{"--name-status", "--numstat"} {
+			args := append([]string{"-c", "color.ui=false", "log", "--no-walk=unsorted", diff,
+				"--format=" + headerFormat, "--end-of-options", head, root}, nested...)
+			compare(t, dir, "", args...)
+		}
+		compare(t, dir, "", "show", "-s", "--format=%aI%x00%cI", "--end-of-options", head)
+		compare(t, dir, "", append([]string{"show", "--name-status", "--format=",
+			"--end-of-options", head}, nested...)...)
+	}
+
+	// After --end-of-options a second revision is still a second revision.
+	refused(t, r.dir, "show", "-s", "--format=%H", "--end-of-options", head, root)
+	// A glob objgit does not read is refused, not approximated.
+	refused(t, r.dir, "log", "--no-walk=unsorted", "--name-status", "--format=", head,
+		"--", ".", ":(exclude,glob)**/.be*/**")
+}
+
+// vbx-x857: --robot-commit looks one commit up with `log -1` and, for a
+// commit outside the walked window, walks it alone with `--no-walk` (sorted,
+// where the batch passes use =unsorted). Both are held to git's own output,
+// over a history with a merge and commits sharing a date.
+func TestLimitShorthandAndSortedNoWalkMatchGit(t *testing.T) {
+	r := newRepo(t)
+	r.write(".beads/issues.jsonl", beadsLine("n-1", "open"))
+	r.write("a.txt", "a\n")
+	r.commit("ada", "Base\n", "")
+	r.git("checkout", "-q", "-b", "side")
+	r.write("b.txt", "b\n")
+	r.commit("alan", "Side\n", "")
+	r.git("checkout", "-q", "main")
+	r.write("c.txt", "c\n")
+	r.commit("ada", "Main\n", "")
+	r.merge("--no-ff", "-m", "Merge side", "side")
+
+	shas := strings.Fields(r.git("rev-list", "--all"))
+	for _, sha := range shas {
+		compare(t, r.dir, "", "-c", "color.ui=false", "log", "-1", "--format="+headerFormat, "--end-of-options", sha)
+		compare(t, r.dir, "", "-c", "color.ui=false", "log", "--no-merges", "--name-only", "--no-walk",
+			"--format="+headerFormat, "--end-of-options", sha)
+	}
+	// Several commits: the sorted form orders them by date, the unsorted by
+	// the order given, and a repeat is shown once.
+	reversed := []string{shas[len(shas)-1], shas[0], shas[len(shas)/2], shas[0]}
+	for _, mode := range []string{"--no-walk", "--no-walk=sorted", "--no-walk=unsorted"} {
+		compare(t, r.dir, "", append([]string{"-c", "color.ui=false", "log", "--name-only", mode,
+			"--format=" + headerFormat, "--end-of-options"}, reversed...)...)
+	}
+	compare(t, r.dir, "", "log", "-3", "--format=%H", "HEAD")
+	refused(t, r.dir, "log", "-1x", "--format=%H", "HEAD")
+}

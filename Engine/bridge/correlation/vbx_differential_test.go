@@ -74,6 +74,11 @@ func commandShape(args []string) string {
 		if a == "--" {
 			break
 		}
+		if a == "--end-of-options" {
+			// A separator, not a mode: bv v0.27.0 puts it before every
+			// revision, and objgit reads the line the same either way.
+			continue
+		}
 		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--format=") &&
 			!strings.HasPrefix(a, "--since=") && !strings.HasPrefix(a, "--until=") &&
 			!strings.HasPrefix(a, "-n") {
@@ -294,7 +299,7 @@ func compareWithBV(t *testing.T, dir, beadsPath string, issues []model.Issue, fo
 
 		// The artifact route vbx uses must assemble the same report.
 		c := NewCorrelator(dir, beadsPath)
-		art, err := c.ExtractArtifact(CorrelatorOptions{Limit: opts.Limit, Since: opts.Since, BeadID: opts.BeadID})
+		art, err := c.ExtractArtifact(ours, CorrelatorOptions{Limit: opts.Limit, Since: opts.Since, BeadID: opts.BeadID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -393,17 +398,19 @@ func TestFilelessOrphanMatchesBV(t *testing.T) {
 // set is one objgit refuses, so a run that issues one fails where bv's
 // succeeds — what vbx-lh0 was.
 var supportedShapes = map[string]bool{
-	"log --no-merges --name-only":                                              true,
-	"log --no-walk=unsorted --name-status":                                     true,
-	"log --no-walk=unsorted --numstat":                                         true,
-	"log --raw --no-abbrev --follow":                                           true,
+	"log --no-merges --name-only":           true,
+	"log --no-walk=unsorted --name-status":  true,
+	"log --no-walk=unsorted --numstat":      true,
+	"log --no-merges --name-only --no-walk": true,
+	"log -1":                                true,
+	"log --raw --no-abbrev --follow":        true,
 	"log --first-parent --diff-merges=first-parent --raw --no-abbrev --follow": true,
-	"cat-file --batch":                                                         true,
-	"cat-file -s":                                                              true,
-	"rev-parse":                                                                true,
-	"show -s":                                                                  true,
-	"show --name-status":                                                       true,
-	"show --numstat":                                                           true,
+	"cat-file --batch":   true,
+	"cat-file -s":        true,
+	"rev-parse":          true,
+	"show -s":            true,
+	"show --name-status": true,
+	"show --numstat":     true,
 }
 
 // This repository's own history, through the reports vbx builds from it,
@@ -484,5 +491,62 @@ func TestThisRepositoryMatchesBV(t *testing.T) {
 	}
 	if rr.seen["show --name-status"] == 0 {
 		t.Errorf("the empty root commit was never asked about; seen: %v", rr.seen)
+	}
+}
+
+// The lookup behind --robot-commit (vbx-x857): the commit's own header from
+// `log -1`, and, for a commit outside the walked window, the single-commit
+// correlation over the whole beads history, which walks it with `--no-walk`.
+// Each is compared with bv's over every commit of the history fixture, under a
+// limit that leaves some of them outside the window.
+func TestCommitLookupMatchesBV(t *testing.T) {
+	isolate(t)
+	rr := recordGit(t)
+	dir, issues := buildRepo(t, historyBeads, historyCommits, ".beads/issues.jsonl")
+	beadsPath := filepath.Join(dir, ".beads", "issues.jsonl")
+	ours, theirs := beadInfos(issues)
+
+	revs, err := exec.Command("git", "-C", dir, "rev-list", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int{500, 3} {
+		report, err := NewCorrelator(dir, beadsPath).GenerateReport(ours, CorrelatorOptions{Limit: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := bv.NewCorrelator(dir, beadsPath).GenerateReport(theirs, bv.CorrelatorOptions{Limit: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sha := range strings.Fields(string(revs)) {
+			name := fmt.Sprintf("limit %d, %s", limit, sha[:8])
+			got, err := NewReverseLookupWithRepo(report, dir).LookupByCommit(sha)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			wantResult, err := bv.NewReverseLookupWithRepo(want, dir).LookupByCommit(sha)
+			if err != nil {
+				t.Fatalf("%s: bv: %v", name, err)
+			}
+			requireSame(t, "lookup "+name, got, wantResult)
+
+			single, err := NewCorrelator(dir, beadsPath).GenerateReport(ours,
+				CorrelatorOptions{Limit: 0, TargetCommitSHA: sha})
+			if err != nil {
+				t.Fatalf("%s: single: %v", name, err)
+			}
+			wantSingle, err := bv.NewCorrelator(dir, beadsPath).GenerateReport(theirs,
+				bv.CorrelatorOptions{Limit: 0, TargetCommitSHA: sha})
+			if err != nil {
+				t.Fatalf("%s: bv single: %v", name, err)
+			}
+			requireSame(t, "single-commit report "+name, single, wantSingle)
+		}
+	}
+	for _, shape := range []string{"log -1", "log --no-merges --name-only --no-walk"} {
+		if rr.seen[shape] == 0 {
+			t.Errorf("%q was never issued; seen: %v", shape, rr.seen)
+		}
 	}
 }

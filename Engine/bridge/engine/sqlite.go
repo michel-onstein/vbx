@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,6 +121,8 @@ func loadSQLiteWith(path, dsn string) (issues []model.Issue, stats loader.ParseS
 		"created_at", "updated_at", "closed_at", "due_at", "defer_until",
 		"external_ref", "source_repo", "compaction_level", "original_size",
 		"tombstone", "compacted_at", "compacted_at_commit", "labels",
+		// bv v0.27.0 reads these and hashes them into data_hash.
+		"created_by", "close_reason", "ephemeral", "pinned", "is_template",
 	}
 	// br's deadline column is due_at; older stores call it due_date. Like bv
 	// 0.26, a present due_at is authoritative even where a row leaves it NULL.
@@ -331,7 +334,17 @@ func assignIssueField(it *model.Issue, col, v string) {
 	case "notes":
 		it.Notes = v
 	case "status":
-		it.Status = model.Status(v)
+		it.Status = model.Status(v).Normalize()
+	case "created_by":
+		it.CreatedBy = v
+	case "close_reason":
+		it.CloseReason = v
+	case "ephemeral":
+		it.Ephemeral = sqliteBool(v)
+	case "pinned":
+		it.Pinned = sqliteBool(v)
+	case "is_template":
+		it.IsTemplate = sqliteBool(v)
 	case "issue_type":
 		it.IssueType = model.IssueType(v)
 	case "assignee":
@@ -384,6 +397,13 @@ func assignIssueField(it *model.Issue, col, v string) {
 			it.Status = model.StatusTombstone
 		}
 	}
+}
+
+// sqliteBool reads a boolean column as database/sql's NullBool does for bv:
+// "1", "true" and the other strconv spellings are true, anything else false.
+func sqliteBool(v string) bool {
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	return err == nil && b
 }
 
 func atoiSafe(s string) int {
@@ -443,7 +463,7 @@ func loadLabels(db querier, rr *readReport) map[string][]string {
 	if !tableExists(db, "labels", rr) {
 		return out
 	}
-	rows, err := db.Query("SELECT issue_id, label FROM labels")
+	rows, err := db.Query("SELECT issue_id, label FROM labels ORDER BY issue_id, label")
 	if err != nil {
 		rr.fail("reading labels: %v", err)
 		return out
@@ -497,15 +517,33 @@ func loadDependencies(db querier, rr *readReport) map[string][]*model.Dependency
 	if expr == "" {
 		return out
 	}
-	rows, err := db.Query(fmt.Sprintf("SELECT issue_id, depends_on_id, %s FROM dependencies", expr))
+	// bv v0.27.0 reads each row's created_at and created_by too, and hashes
+	// them into data_hash (computeIssueDependencyHash), so a loader that
+	// skips them reports a different hash for the same store.
+	createdAt, createdBy := "NULL", "NULL"
+	if cols, err := tableColumns(db, "dependencies"); err == nil {
+		if cols["created_at"] {
+			createdAt = "created_at"
+		}
+		if cols["created_by"] {
+			createdBy = "created_by"
+		}
+	}
+	order := "issue_id, depends_on_id"
+	if expr != "''" {
+		order += ", " + expr
+	}
+	rows, err := db.Query(fmt.Sprintf(
+		"SELECT issue_id, depends_on_id, %s, %s, %s FROM dependencies ORDER BY %s",
+		expr, createdAt, createdBy, order))
 	if err != nil {
 		rr.fail("reading dependencies: %v", err)
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var issueID, dependsOn, typ sql.NullString
-		if err := rows.Scan(&issueID, &dependsOn, &typ); err != nil {
+		var issueID, dependsOn, typ, created, creator sql.NullString
+		if err := rows.Scan(&issueID, &dependsOn, &typ, &created, &creator); err != nil {
 			rr.fail("reading dependency for %q: %v", issueID.String, err)
 			continue
 		}
@@ -514,11 +552,21 @@ func loadDependencies(db querier, rr *readReport) map[string][]*model.Dependency
 		}
 		// An empty type means "blocks" for legacy data; preserving that is
 		// load-bearing because every graph metric keys off isBlocking.
-		out[issueID.String] = append(out[issueID.String], &model.Dependency{
+		dep := &model.Dependency{
 			IssueID:     issueID.String,
 			DependsOnID: dependsOn.String,
 			Type:        model.DependencyType(typ.String),
-		})
+			CreatedBy:   creator.String,
+		}
+		if created.Valid && strings.TrimSpace(created.String) != "" {
+			t, ok := parseTime(created.String)
+			if !ok {
+				rr.fail("invalid dependency created_at for %q->%q: %q", dep.IssueID, dep.DependsOnID, created.String)
+				continue
+			}
+			dep.CreatedAt = t
+		}
+		out[issueID.String] = append(out[issueID.String], dep)
 	}
 	if err := rows.Err(); err != nil {
 		rr.fail("iterating dependencies: %v", err)

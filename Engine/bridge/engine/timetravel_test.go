@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
@@ -213,5 +214,66 @@ func TestSnapshotResolvesARefBeforeAHashPrefix(t *testing.T) {
 	}
 	if _, err := s.Call("snapshot_at", []byte(`{"revision":"`+head[:3]+`"}`)); err == nil {
 		t.Error("a three-character prefix was accepted")
+	}
+}
+
+// vbx-axvt: a report given diff_since renders bv v0.29.0's "Changes since"
+// summary from the same scoped diff the diff method answers with, and its
+// JSON carries bv's diff_since and diff keys.
+func TestExportRendersChangesSinceARevision(t *testing.T) {
+	s := openHistorySession(t)
+	plain := call[reportShape](t, s, "export_report", map[string]any{})
+	if strings.Contains(plain.Content, "Changes Since") {
+		t.Fatal("a report without diff_since renders a Changes Since section")
+	}
+	markdown := call[reportShape](t, s, "export_report", map[string]any{"diff_since": "HEAD~4"})
+	if !strings.Contains(markdown.Content, "## Changes Since `HEAD~4`") {
+		t.Errorf("the markdown report has no Changes Since section:\n%s", markdown.Content)
+	}
+
+	asJSON := call[reportShape](t, s, "export_report", map[string]any{
+		"diff_since": "HEAD~4", "format": "json",
+	})
+	var parsed struct {
+		DiffSince string `json:"diff_since"`
+		Diff      struct {
+			ClosedIssues []struct {
+				ID string `json:"id"`
+			} `json:"closed_issues"`
+		} `json:"diff"`
+	}
+	if err := json.Unmarshal([]byte(asJSON.Content), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.DiffSince != "HEAD~4" {
+		t.Errorf("diff_since is %q, want HEAD~4", parsed.DiffSince)
+	}
+	// proj-1 went open -> closed across that span, as the diff method says.
+	if len(parsed.Diff.ClosedIssues) != 1 || parsed.Diff.ClosedIssues[0].ID != "proj-1" {
+		t.Errorf("closed issues are %+v, want proj-1", parsed.Diff.ClosedIssues)
+	}
+}
+
+// vbx-axvt: bv refuses --diff-since beside a format or a template that cannot
+// render the summary, and names the revision it could not load.
+func TestExportDiffSinceRefusals(t *testing.T) {
+	s := openHistorySession(t)
+	cases := []struct {
+		request map[string]any
+		want    string
+	}{
+		{map[string]any{"diff_since": "HEAD~4", "format": "csv", "include_graph": false},
+			`--diff-since is only supported with markdown, html, or json export formats (got "csv")`},
+		{map[string]any{"diff_since": "HEAD~4", "template": "/dev/null"},
+			"--diff-since cannot be combined with custom --export-template"},
+		{map[string]any{"diff_since": "no-such-ref"},
+			"Error computing diff since no-such-ref: loading issues at no-such-ref: "},
+	}
+	for _, c := range cases {
+		body, _ := json.Marshal(c.request)
+		_, err := s.Call("export_report", body)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: error %v, want %q", c.request, err, c.want)
+		}
 	}
 }

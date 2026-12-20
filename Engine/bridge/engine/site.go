@@ -12,6 +12,7 @@ import (
 	bvcorrelation "github.com/Dicklesworthstone/beads_viewer/pkg/correlation"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/export"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
+	"github.com/qjam/vbx/engine/correlation"
 )
 
 // Static site export.
@@ -82,7 +83,11 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	release := s.pinClock(analyzer)
 	release()
 	var history *bvcorrelation.HistoryReport
-	if r.InteractiveGraph && s.triageHistoryGate() == "" {
+	//
+	// bv v0.30.0 gives the graph its history under a pinned clock too: the
+	// export reads the correlation report directly and not through triage's
+	// bounded walk, so SOURCE_DATE_EPOCH skips nothing here.
+	if dir := s.projectDir(); r.InteractiveGraph && dir != "" && correlation.ValidateRepository(dir) == nil {
 		history, _ = s.boundedHistory(issues, defaultHistoryLimit)
 	}
 	triage := analysis.ComputeTriageWithOptionsAndTime(

@@ -2,11 +2,14 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"testing"
+	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/workspace"
@@ -35,6 +38,24 @@ func writeWorkspace(t *testing.T, config string, repos map[string]string) string
 	return root
 }
 
+// writeBeadsDB writes a beads.db holding the given (id, title) rows.
+func writeBeadsDB(t *testing.T, path string, rows [][2]string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT, status TEXT, priority INTEGER, issue_type TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if _, err := db.Exec(`INSERT INTO issues (id, title, status, priority, issue_type) VALUES (?, ?, 'open', 2, 'task')`, row[0], row[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // loadedWorkspace is one loader's output, with errors as strings so two
 // loaders' wrapped errors compare by what they say.
 type loadedWorkspace struct {
@@ -44,12 +65,20 @@ type loadedWorkspace struct {
 	Err     string
 }
 
+// bdExportDir is the scratch directory bv v0.27.0 exports into and names in
+// the warning when that export fails: its suffix is random per call, so two
+// loaders reading the same files never print the same path.
+var bdExportDir = regexp.MustCompile(`\.bv-bd-export-\d+`)
+
 func normalise(issues []model.Issue, results []workspace.LoadResult, err error) loadedWorkspace {
 	out := loadedWorkspace{Issues: issues}
 	if err != nil {
 		out.Err = err.Error()
 	}
 	for _, result := range results {
+		for i, warning := range result.AuthorityWarnings {
+			result.AuthorityWarnings[i] = bdExportDir.ReplaceAllString(warning, ".bv-bd-export-N")
+		}
 		if result.Error != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", result.RepoName, result.Error))
 			result.Error = nil
@@ -101,6 +130,119 @@ func TestWorkspaceLoaderMatchesBV(t *testing.T) {
   - {name: a, path: a, prefix: "x-"}
   - {name: b, path: b, prefix: "X-"}
 `, map[string]string{"a": web, "b": web})
+		},
+		// bv v0.27.0: a disabled entry's path stops discovery adding the same
+		// repository, and a disabled prefix is not a known one.
+		"a disabled member suppresses its discovery": func(t *testing.T) string {
+			return writeWorkspace(t, `repos:
+  - {name: web, path: web, prefix: "web-", enabled: false}
+discovery:
+  enabled: true
+`, map[string]string{"web": web, "api": api})
+		},
+		// bv v0.27.0 reads the freshest of a member's sources: here a beads.db
+		// newer than its JSONL, which v0.26.0 never opened.
+		"a member whose database is fresher than its export": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web})
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(root, "web", ".beads", "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(root, "web", ".beads", "beads.db"),
+				[][2]string{{"w1", "From the database"}, {"w2", "Also from the database"}})
+			return root
+		},
+		"a member whose database is unreadable": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web})
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(root, "web", ".beads", "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "web", ".beads", "beads.db"), []byte("not a database"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0 also watches a symlinked database's target and its -wal.
+		"a member whose database is a symlink": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web})
+			beads := filepath.Join(root, "web", ".beads")
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(beads, "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(beads, "store"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(beads, "store", "real.db"),
+				[][2]string{{"w1", "From the database"}, {"w2", "Also from the database"}})
+			if err := os.Symlink(filepath.Join("store", "real.db"), filepath.Join(beads, "beads.db")); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0 discovers a member whose only source is the database
+		// metadata.json names; v0.27.0 looked for beads.db alone.
+		"discovered, a member with only metadata.json's database": func(t *testing.T) string {
+			root := writeWorkspace(t, `discovery:
+  enabled: true
+`, map[string]string{"api": api, "web": web})
+			beads := filepath.Join(root, "web", ".beads")
+			if err := os.Remove(filepath.Join(beads, "issues.jsonl")); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(beads, "custom.db"),
+				[][2]string{{"w1", "From the database"}, {"w2", "Also from the database"}})
+			if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(`{"database":"custom.db"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0: metadata.json naming another backend means no SQLite
+		// source at all, so a fresher beads.db beside it is not read.
+		"a member whose metadata names another backend": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web + `{"id":"2","title":"Web docs","status":"open","issue_type":"docs","priority":2}
+`})
+			beads := filepath.Join(root, "web", ".beads")
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(beads, "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(beads, "beads.db"), [][2]string{{"w1", "Not read"}})
+			if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(`{"backend":"unknown-tracker"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		},
+		// bv v0.28.0 confines metadata.json's database to the tracker directory.
+		"a member whose metadata names a database outside it": func(t *testing.T) string {
+			root := writeWorkspace(t, `repos:
+  - {name: api, path: api, prefix: "api-"}
+  - {name: web, path: web, prefix: "web-"}
+`, map[string]string{"api": api, "web": web + `{"id":"2","title":"Web docs","status":"open","issue_type":"docs","priority":2}
+`})
+			beads := filepath.Join(root, "web", ".beads")
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(beads, "issues.jsonl"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			writeBeadsDB(t, filepath.Join(root, "web", "outside.db"), [][2]string{{"w1", "Not read"}})
+			if err := os.WriteFile(filepath.Join(beads, "metadata.json"), []byte(`{"database":"../outside.db"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return root
 		},
 		"live trackers, br and Dolt": func(t *testing.T) string {
 			root, _ := liveTrackerMultiRepo(t)

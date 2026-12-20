@@ -92,7 +92,7 @@ func triageDecodingIsTolerant() throws {
 /// the beads, in the directory the watch follows; this pins the other half,
 /// that the reload it triggers counts as a change.
 @MainActor
-@Test("Adding triage feedback alone reloads and reorders triage")
+@Test("Adding triage feedback alone reloads and rescores triage")
 func feedbackEditReloadsTriage() async throws {
     let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -111,6 +111,7 @@ func feedbackEditReloadsTriage() async throws {
     let store = ProjectStore()
     await store.open(path: dir.path)
     #expect(store.triage.recommendations.first?.id == "fb-1")
+    let before = try #require(store.triage.recommendations.first?.score)
 
     try FileManager.default.copyItem(
         at: fixture.appendingPathComponent("feedback.json"),
@@ -118,6 +119,11 @@ func feedbackEditReloadsTriage() async throws {
     let reloaded = await store.reload()
 
     #expect(reloaded, "a feedback-only edit did not count as a change")
-    #expect(store.triage.recommendations.first?.id == "fb-5")
+    // bv 0.27.0: four verdicts damp the hub's graph factors (0.5127 to 0.4537 at
+    // the parity clock; the app's clock is the wall's, so only the fall is
+    // asserted), and fb-5 rises to second; they no longer put it first.
+    let after = try #require(store.triage.recommendations.first?.score)
+    #expect(after < before, "\(before) -> \(after)")
+    #expect(store.triage.recommendations.dropFirst().first?.id == "fb-5")
     await store.close()
 }

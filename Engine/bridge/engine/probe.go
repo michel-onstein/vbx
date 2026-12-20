@@ -46,8 +46,8 @@ type ProbeResult struct {
 //     discovery climbs to a workspace configuration (ADR-026)
 //   - a workspace configuration chosen directly, when it parses as one
 //   - a git worktree whose `.beads` lives in the main repository, not in it
-//   - any folder inside a *git checkout* whose root holds `.beads`, because
-//     discovery resolves a path to its repository root
+//   - any folder below one holding `.beads`, up to a git checkout, a
+//     temp-directory root or `GIT_CEILING_DIRECTORIES` (bv v0.27.0)
 //
 // The workspace case is the one a naive check breaks: requiring `.beads` at the
 // chosen level makes every workspace root unselectable.
@@ -57,12 +57,13 @@ type ProbeResult struct {
 // or momentarily mid-write, is still the file the user means, and refusing it
 // here would break the documented fallback to `beads.db`.
 //
-// Discovery does not walk arbitrary parents. A plain directory below one
-// holding `.beads` is refused — `TestProbeRefusesAFolderBelowOneWithBeads` —
-// while the same layout inside a git checkout is accepted, because the lookup
-// resolves the repository root rather than climbing. *Git* is what decides it,
-// which is worth stating since the two cases look identical on disk and this
-// file's whole job is publishing which folders are openable.
+// Discovery follows bv v0.27.0's canonical-root resolution: a folder below one
+// holding `.beads` is that workspace, so it is offered
+// (`TestProbeAcceptsAFolderBelowOneWithBeads`). The climb stops at a git
+// checkout, a temp-directory root and `GIT_CEILING_DIRECTORIES`, so a folder in
+// a repository with no `.beads` of its own is refused
+// (`TestProbeRefusesAFolderBelowOneWithBeads`) — it never leaks into a
+// `.beads` above the repository.
 func Probe(path string) ProbeResult {
 	result := ProbeResult{Path: path}
 

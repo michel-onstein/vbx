@@ -1578,6 +1578,10 @@ recorded at the root, exactly as bv does not. Parity-checked over the
 verdicts: triage, next and priority from the root, from a member and from
 `notes/`, with and without `--workspace`.
 
+**Revisited 2026-12-19 (bv 0.27, vbx-987b.1.2).** bv 0.27 reads a workspace's feedback from its `.bv`
+directory whichever way the session was opened, so `FeedbackFromPath` and the split above are gone: `vbx-cli` and the
+app read and write the same file.
+
 ---
 
 ## ADR-027 — vbx carries bv's correlator, and answers its git calls from the object store
@@ -1702,12 +1706,18 @@ and feedback applies at once.
 - **The copy carries bv's licence.** Its `LICENSE`, rider included, is
   copied unmodified beside it, as the licence requires of any distribution.
 
-**Custom id patterns (vbx-znj, 2026-10-02).** bv's built-in id patterns need
+**Custom id patterns (vbx-znj, 2026-10-02; amended for bv v0.27.0, vbx-987b.1.8).**
+bv's built-in id patterns need
 a numeric suffix (`[A-Za-z]+-\d+` after a keyword, an uppercase
 `PROJECT-123`). A commit that names a `br`-minted id such as `vbx-8ou`
 without touching its record is therefore invisible to the explicit-id
 strategy and to the orphan detector. bv's remedy is `--id-pattern`, which
 registers extra regexes through `correlation.SetCustomIDPatterns`.
+**Since bv v0.27.0 the report also scans messages for the ids of the beads it
+holds** (an Aho-Corasick dictionary), so a commit naming a known `br` id links
+with no pattern registered; a custom pattern still serves ids outside that set
+and the orphan detector. The per-use registration below is unchanged: what
+each session registers is what stays per session, not what a report links.
 
 - **`vbx-cli --id-pattern` is bv's flag.** It is repeatable, takes
   `--id-pattern=REGEX` too, and is compiled by Go's `regexp` in the engine.

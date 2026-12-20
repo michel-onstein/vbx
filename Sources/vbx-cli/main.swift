@@ -123,6 +123,13 @@ struct RobotCommand {
         var scope: [String: Any] = [:]
         if let label = options.label, !label.isEmpty { scope["label"] = label }
         if let recipe = options.recipe, !recipe.isEmpty { scope["recipe"] = recipe }
+        // bv v0.30.0's --graph-root scopes every command alongside the label.
+        // The graph, triage and next carry it in their own request.
+        if let root = options.graphRoot, !root.isEmpty, payload?["graph_root"] == nil,
+            payload?["root"] == nil
+        {
+            scope["graph_root"] = root
+        }
         if !scope.isEmpty {
             payload = (payload ?? [:]).merging(scope) { _, scope in scope }
         }
@@ -160,10 +167,16 @@ let notReadyCommands = Set(ModifierRules.rule("robot-not-ready-labels")?.require
 /// the engine splits and trims it, as bv's `resolveNotReadyLabels` does. And
 /// bv's --graph-root, which ranks only the subgraph below the bead.
 func triageRequest(_ options: Options) -> [String: Any]? {
-    var request = options.fields(["robot-not-ready-labels"])
+    var request = options.fields([
+        "robot-not-ready-labels", "brief", "robot-include-inactive", "robot-history-timeout-ms",
+    ])
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     return request.isEmpty ? nil : request
 }
+
+/// The commands bv lets `--robot-history-timeout-ms` modify; the flag's
+/// environment variable applies exactly there.
+let historyTimeoutCommands = Set(ModifierRules.rule("robot-history-timeout-ms")?.requires ?? [])
 
 /// Resolves the flag against the environment variable bv falls back to.
 func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> String? {
@@ -176,29 +189,41 @@ func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> Str
     return nil
 }
 
+/// The engine's error for a `--graph-root` the scope does not hold.
+func isRootNotFound(_ message: String) -> Bool { message.hasPrefix("Root issue not found: ") }
+
 let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
         "robot-triage", method: "triage", summary: "Ranked recommendations",
-        waitsForPhase2: true, scope: .scoped, request: triageRequest),
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-next", method: "next", summary: "The single claim-safe next bead",
-        waitsForPhase2: true, scope: .scoped, request: triageRequest),
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
     RobotCommand(
         "robot-plan", method: "plan", summary: "Parallel execution tracks",
-        scope: .scoped),
+        scope: .scoped,
+        request: { options in
+            let request = options.fields(["robot-not-ready-labels", "robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand(
         "robot-priority", method: "priority", summary: "Priority misalignment",
         waitsForPhase2: true, scope: .scoped,
         request: { options in
             let request = options.fields([
                 "robot-min-confidence", "robot-max-results", "robot-by-label", "robot-by-assignee",
+                "robot-include-inactive",
             ])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
         "robot-insights", method: "insights", summary: "Deep graph metrics",
-        waitsForPhase2: true, scope: .scoped),
+        waitsForPhase2: true, scope: .scoped,
+        request: { options in
+            let request = options.fields(["robot-include-inactive"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand(
         "robot-actionable", method: "actionable", summary: "Beads with nothing blocking them"),
     RobotCommand(
@@ -219,14 +244,22 @@ let robotCommands: [RobotCommand] = [
         "robot-alerts", method: "alerts", summary: "Drift and health alerts",
         scope: .scoped,
         request: { options in
-            let request = options.fields(["severity", "alert-type", "alert-label"])
+            let request = options.fields(
+                ["severity", "alert-type", "alert-label", "robot-max-results"])
             return request.isEmpty ? nil : request
         }),
-    // bv's --check-drift --robot-drift: no envelope, and the process exits
-    // with the verdict's code — 1 critical, 2 warning — as bv's does.
+    // bv's --check-drift --robot-drift: the robot envelope, and the process
+    // exits with the verdict's code — 1 critical, 2 warning — as bv's does.
+    // The alert filters and --robot-max-results act on the alerts, and the
+    // verdict follows what is left.
     RobotCommand(
         "robot-drift", method: "drift", summary: "Drift against the saved baseline",
-        scope: .scoped, bvErrorText: true, exitsWithPayloadCode: true),
+        scope: .scoped, bvErrorText: true, exitsWithPayloadCode: true,
+        request: { options in
+            let request = options.fields(
+                ["severity", "alert-type", "alert-label", "robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand("robot-baseline", method: "baseline_info", summary: "The saved baseline"),
     // bv's --save-baseline DESCRIPTION: writes .bv/baseline.json and prints
     // bv's prose. bv saves the scoped issues; vbx saves the whole workspace,
@@ -240,7 +273,11 @@ let robotCommands: [RobotCommand] = [
     // Labels
     RobotCommand(
         "robot-label-health", method: "label_health", summary: "Per-label health",
-        scope: .scoped),
+        scope: .scoped,
+        request: { options in
+            let request = options.fields(["robot-max-results"])
+            return request.isEmpty ? nil : request
+        }),
     RobotCommand(
         "robot-label-flow", method: "label_flow", summary: "Cross-label flow", scope: .scoped),
     RobotCommand(
@@ -252,13 +289,35 @@ let robotCommands: [RobotCommand] = [
         "robot-graph", method: "graph_export", summary: "Graph export",
         scope: .scoped,
         request: { options in
-            let request = options.fields(["graph-format", "graph-root", "graph-depth"])
+            let request = options.fields(["graph-format", "graph-root", "graph-depth", "robot-not-ready-labels"])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(
         "robot-blocker-chain", method: "blocker_chain", summary: "Full blocker chain",
         scope: .scoped, bvErrorText: true,
-        request: { options in ["id": try options.require("id", for: "robot-blocker-chain")] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["id"] = try options.require("id", for: "robot-blocker-chain")
+            return request
+        }),
+    // bv takes the ids and the edges as the flag's value; vbx-cli takes
+    // them through --id, as for the blocker chain.
+    RobotCommand(
+        "robot-whatif", method: "what_if",
+        summary: "What completing one bead, or several jointly (--id a,b), unblocks",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["ids"] = try options.require("id", for: "robot-whatif", allowEmpty: true)
+            return request
+        }),
+    RobotCommand(
+        "robot-check-dep", method: "check_dep",
+        summary: "Check blocking edges (--id from:to,remove:from:to) for cycles and readiness",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            ["edges": try options.require("id", for: "robot-check-dep", allowEmpty: true)]
+        }),
     RobotCommand(
         "robot-unblocks", method: "unblocks", summary: "What closing a bead unblocks",
         request: { options in ["id": try options.require("id", for: "robot-unblocks")] }),
@@ -269,7 +328,7 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped,
         request: { options in
             // ModifierRules refuses --robot-search without a query.
-            var request = options.fields(["search-mode", "search-preset", "search-limit"])
+            var request = options.fields(["search-mode", "search-preset", "search-limit", "robot-not-ready-labels"])
             request["query"] = options.query ?? ""
             if let value = options.searchMinScore { request["min_score"] = value }
             return request
@@ -292,7 +351,7 @@ let robotCommands: [RobotCommand] = [
         "robot-causality", method: "causality", summary: "One bead's causal chain",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request = options.fields(["history-limit", "history-since"])
+            var request = options.fields(["history-limit", "history-since", "robot-not-ready-labels"])
             request["id"] = try options.require("id", for: "robot-causality")
             return request
         }),
@@ -301,7 +360,8 @@ let robotCommands: [RobotCommand] = [
         scope: .scoped, bvErrorText: true,
         request: { options in
             var request = options.fields([
-                "related-min-relevance", "related-max-results", "related-include-closed",
+                "related-min-relevance", "related-max-results", "related-include-closed", "history-limit",
+                "robot-not-ready-labels",
             ])
             request["id"] = try options.require("id", for: "robot-related")
             return request
@@ -310,40 +370,54 @@ let robotCommands: [RobotCommand] = [
         "robot-impact-network", method: "impact_network", summary: "Bead impact network",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            options.fields(["id", "network-depth"])
+            options.fields(["id", "network-depth", "history-limit", "robot-not-ready-labels"])
         }),
     RobotCommand(
         "robot-orphans", method: "orphans", summary: "Commits no bead accounts for",
         scope: .scoped,
         request: { options in
-            options.fields(["orphans-min-score"])
+            options.fields(["orphans-min-score", "history-limit"])
+        }),
+    // bv takes the commit SHA or revision as the flag's value; vbx-cli takes
+    // it through --id, as for the bead commands.
+    RobotCommand(
+        "robot-commit", method: "commit",
+        summary: "Beads a commit is linked to (--id SHA|REV), with reject and ignore commands",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            var request = options.fields([
+                "history-limit", "history-since", "min-confidence", "robot-min-confidence",
+                "robot-max-results", "robot-not-ready-labels",
+            ])
+            request["ref"] = try options.require("id", for: "robot-commit", allowEmpty: true)
+            return request
         }),
     RobotCommand(
         "robot-file-beads", method: "file_beads", summary: "Beads that touched a file",
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-beads", allowEmpty: true)
-            return options.fields(["file", "file-beads-limit"])
+            return options.fields(["file", "file-beads-limit", "history-limit", "robot-not-ready-labels"])
         }),
     RobotCommand(
         "robot-file-hotspots", method: "file_hotspots", summary: "Most-touched files",
         scope: .scoped,
         request: { options in
-            options.fields(["hotspots-limit"])
+            options.fields(["hotspots-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-file-relations", method: "file_relations", summary: "Co-change partners",
         scope: .scoped,
         request: { options in
             _ = try options.require("file", for: "robot-file-relations", allowEmpty: true)
-            return options.fields(["file", "relations-threshold", "relations-limit"])
+            return options.fields(["file", "relations-threshold", "relations-limit", "history-limit"])
         }),
     RobotCommand(
         "robot-impact", method: "file_impact", summary: "Risk of changing files",
         scope: .scoped,
         request: { options in
             _ = try options.require("files", for: "robot-impact")
-            return options.fields(["files"])
+            return options.fields(["files", "history-limit", "robot-not-ready-labels"])
         }),
     // bv loads and scopes issues first, then reports the feedback file alone.
     RobotCommand(
@@ -359,7 +433,11 @@ let robotCommands: [RobotCommand] = [
         "robot-diff", method: "diff", summary: "Diff against a revision",
         scope: .scoped,
         // ModifierRules refuses --robot-diff without --diff-since.
-        request: { options in ["revision": options.diffSince ?? ""] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["revision"] = options.diffSince ?? ""
+            return request
+        }),
 
     // Sprints
     RobotCommand(
@@ -367,16 +445,24 @@ let robotCommands: [RobotCommand] = [
     RobotCommand(
         "robot-sprint-show", method: "sprint_show", summary: "One sprint",
         scope: .scoped,
-        request: { options in ["id": options.id ?? "current"] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["id"] = options.id ?? "current"
+            return request
+        }),
     RobotCommand(
         "robot-burndown", method: "burndown", summary: "Sprint burndown",
         scope: .scoped,
-        request: { options in ["id": options.id ?? "current"] }),
+        request: { options in
+            var request = options.fields(["robot-not-ready-labels"])
+            request["id"] = options.id ?? "current"
+            return request
+        }),
     RobotCommand(
         "robot-capacity", method: "capacity", summary: "Capacity simulation",
         scope: .scoped,
         request: { options in
-            options.fields(["agents", "capacity-label"])
+            options.fields(["agents", "capacity-label", "robot-not-ready-labels", "robot-include-inactive"])
         }),
     // bv's --robot-forecast takes the bead id or `all` as its value; here it
     // is --id, as for every other command naming a bead.
@@ -384,7 +470,10 @@ let robotCommands: [RobotCommand] = [
         "robot-forecast", method: "forecast", summary: "ETA forecasts, one bead or all",
         scope: .scoped, bvErrorText: true,
         request: { options in
-            var request = options.fields(["forecast-agents", "forecast-label", "forecast-sprint"])
+            var request = options.fields([
+                "forecast-agents", "forecast-label", "forecast-sprint", "robot-not-ready-labels",
+                "robot-include-inactive",
+            ])
             request["target"] = try options.require("id", for: "robot-forecast")
             return request
         }),
@@ -445,54 +534,85 @@ func parseSearchMinScore(_ raw: String) throws -> Double? {
 
 /// The engine request for an export. Only the modifiers that were given are
 /// sent, so a recipe's `export:` defaults apply to the rest — bv's
-/// `ReportOverrides`. `--export-md` forces Markdown whatever `--export-format`
-/// says, as it does in bv.
+/// `ReportOverrides`. `--export-md` forces Markdown unless `--export-format`
+/// names a format, as in bv v0.27.0.
 func exportRequest(_ options: Options, path: String) -> [String: Any] {
-    var request = options.fields(["export-format", "export-include-graph", "export-template"])
+    var request = options.fields([
+        "export-format", "export-include-graph", "export-template", "trust-hooks", "hook-env",
+    ])
+    // bv v0.29.0's "Changes since" summary (vbx-axvt). Not through `fields`:
+    // the flag declares no request key, since --robot-diff sends it as
+    // `revision`.
+    if let value = options.diffSince, !value.isEmpty { request["diff_since"] = value }
     request["path"] = path
-    if options.exportMarkdownPath != nil { request["format"] = "markdown" }
+    // bv's older flag forces Markdown only when no format was named.
+    if options.exportMarkdownPath != nil, request["format"] == nil { request["format"] = "markdown" }
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
+    // bv v0.30.0's --graph-root scopes the report to the root's descendants.
+    if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     return request
 }
 
 /// Runs `--export` / `--export-md`: renders the report, writes it, and prints
 /// bv's two progress lines. Failures print the engine's message bare on
 /// stderr, which is bv's own text for the same failure.
+///
+/// bv's order is kept: the pre-export hooks (and their trust check) run
+/// before the "Exporting" line, the post-export hooks after it, and a hook
+/// failure is a stderr line and exit 1 with no "Done!".
 func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
     struct Reply: Decodable {
         let issueCount: Int
         let labelMatches: Int?
-        let hookOutput: String?
-        let hookFailed: Bool?
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        let path: String?
         private enum CodingKeys: String, CodingKey {
             case issueCount = "issue_count"
             case labelMatches = "label_matches"
-            case hookOutput = "hook_output"
-            case hookFailed = "hook_failed"
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+            case path
         }
     }
     do {
         let data = try await engine.rawJSON(
             "export_report", request: exportRequest(options, path: path))
         let reply = try JSONDecoder().decode(Reply.self, from: data)
+        // Through print, as emit is: a direct write would bypass print's
+        // buffer and land out of order on a pipe.
+        if let output = reply.hookPreOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        // A pre-export hook that failed wrote nothing: bv stops before its
+        // "Exporting" line.
+        if let error = reply.hookError, (reply.path ?? "").isEmpty {
+            complain(error)
+            return 1
+        }
         if reply.labelMatches == 0, let label = options.label {
             // bv's warning, word for word: an unknown label exports an empty
             // report rather than failing.
             complain("Warning: No issues found with label \"\(label)\"")
         }
         emit("Exporting \(reply.issueCount) issues to \(path)...")
-        // bv's hook lines, the summary and any failure, already formatted by
-        // bv's own code in the engine. All of it is stdout, as in bv, and a
-        // failed hook is bv's exit 1 with no "Done!".
-        // Through print, as emit is: a direct write would bypass print's
-        // buffer and land before the "Exporting" line on a pipe.
-        if let output = reply.hookOutput, !output.isEmpty {
+        if let output = reply.hookPostOutput, !output.isEmpty {
             print(output, terminator: "")
         }
-        if reply.hookFailed == true { return 1 }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
         emit("Done!")
         return 0
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // As the robot commands: bv's scopeLoadedIssues error carries the
+        // `Error: ` prefix its handlers' own lack.
+        complain("Error: \(message)")
+        return 1
     } catch EngineError.callFailed(_, let message) {
         complain(message)
         return 1
@@ -690,7 +810,9 @@ func parseArguments() throws -> Options {
                 case .optionalBool:
                     options.values[name] = inline == nil ? .bool(true) : try spec.parse(inline!)
                 case .repeated:
-                    options.values[name] = .list(options.idPatterns + [try value(arg)])
+                    var collected: [String] = []
+                    if case .list(let earlier)? = options.values[name] { collected = earlier }
+                    options.values[name] = .list(collected + [try value(arg)])
                 default: options.values[name] = try spec.parse(try value(arg))
                 }
             } catch let failure as FlagFailure {
@@ -794,6 +916,15 @@ func parseArguments() throws -> Options {
         options.notReadyLabels = resolvedNotReadyLabels(
             flag: options.notReadyLabels, environment: ProcessInfo.processInfo.environment)
     }
+    if let command = options.command, historyTimeoutCommands.contains(command) {
+        var flag: Int?
+        if case .int(let value)? = options.values["robot-history-timeout-ms"] { flag = value }
+        if let value = ModifierRules.resolvedHistoryTimeout(
+            flag: flag, environment: ProcessInfo.processInfo.environment)
+        {
+            options.values["robot-history-timeout-ms"] = .int(value)
+        }
+    }
     return options
 }
 
@@ -883,7 +1014,7 @@ func usageText() -> String {
     ])
     lines.append(contentsOf: FlagSpecs.helpLines(["export", "export-md"]))
     lines.append(contentsOf: modifiers(.export))
-    lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks"]))
+    lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks", "diff-since"]))
     lines.append(contentsOf: ["", "SEARCH (--robot-search):"])
     lines.append(contentsOf: FlagSpecs.helpLines(["search"]))
     lines.append(contentsOf: modifiers(.search))
@@ -899,7 +1030,8 @@ func usageText() -> String {
     lines.append(contentsOf: [
         "",
         "HISTORY (--robot-history and the correlation commands, bv's flags):",
-        "  --id ID              The bead: --robot-history --id is bv's --bead-history",
+        "  --id ID              The bead: --robot-history --id is bv's --bead-history;",
+        "                       for --robot-commit, the commit SHA or revision",
         "  --file PATH / --files A,B",
         "                       The file for --robot-file-beads and",
         "                       --robot-file-relations; the files for --robot-impact",
@@ -1144,7 +1276,7 @@ func run() async -> Int32 {
         // graph is loaded (vbx-15s); the app reads a workspace's root.
         info = try await engine.open(
             path: options.path, liveTrackerActions: true, workspace: options.workspace,
-            feedbackCommand: command.answersBeforeDiscovery, feedbackFromPath: true,
+            feedbackCommand: command.answersBeforeDiscovery,
             idPatterns: options.idPatterns)
     } catch {
         if let message = idPatternError(error) {
@@ -1194,6 +1326,11 @@ func run() async -> Int32 {
 
         emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
         return status
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
+        // scope with the `Error: ` prefix its handlers' own errors lack.
+        complain("Error: \(message)")
+        return 1
     } catch EngineError.callFailed(_, let message) where command.bvErrorText {
         complain(message)
         return 1

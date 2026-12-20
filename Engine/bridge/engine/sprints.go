@@ -2,9 +2,11 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
+	"github.com/Dicklesworthstone/beads_viewer/pkg/drift"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/loader"
 	"github.com/Dicklesworthstone/beads_viewer/pkg/model"
 )
@@ -39,10 +41,189 @@ func (s *Session) loadSprints() ([]model.Sprint, error) {
 	return sprints, nil
 }
 
-// sprintList lists every sprint. The sprints come from their own file, so
-// a --label or --recipe scope changes none of them; it changes the envelope,
-// whose data_hash bv takes over the scoped issues, as for every sprint
-// command.
+// inScope reports whether a bead is inside the view's label or recipe scope:
+// among the scoped beads and, for a label, a core bead of it — bv's
+// CandidateIDs.
+func (v robotView) inScope() func(id string) bool {
+	if !v.scoped() {
+		return func(string) bool { return true }
+	}
+	member := make(map[string]bool, len(v.issues))
+	for _, issue := range v.issues {
+		member[issue.ID] = true
+	}
+	return func(id string) bool {
+		return member[id] && (v.candidates == nil || v.candidates[id])
+	}
+}
+
+// sprintListItem is one entry of bv's --robot-sprint-list since v0.30.0: the
+// sprint exactly as stored, with its computed standing alongside.
+type sprintListItem struct {
+	model.Sprint
+	Status          string  `json:"status"`
+	IsActive        bool    `json:"is_active"`
+	TotalIssues     int     `json:"total_issues"`
+	CompletedIssues int     `json:"completed_issues"`
+	RemainingIssues int     `json:"remaining_issues"`
+	PercentComplete float64 `json:"percent_complete"`
+	OnTrack         bool    `json:"on_track"`
+	AtRiskCount     int     `json:"at_risk_count"`
+}
+
+// sprintStatus is bv's label for where a sprint stands against the clock.
+func sprintStatus(sprint *model.Sprint, now time.Time) string {
+	switch {
+	case sprint.StartDate.IsZero() || sprint.EndDate.IsZero():
+		return "unscheduled"
+	case now.Before(sprint.StartDate):
+		return "upcoming"
+	case now.After(sprint.EndDate):
+		return "completed"
+	}
+	return "active"
+}
+
+// atRiskThresholds is the project's drift-configured at-risk thresholds, or
+// bv's defaults.
+func (s *Session) atRiskThresholds() analysis.AtRiskThresholds {
+	thresholds := analysis.DefaultAtRiskThresholds()
+	if dir := s.projectDir(); dir != "" {
+		if cfg, err := drift.LoadConfig(dir); err == nil && cfg != nil {
+			thresholds = cfg.AtRiskThresholds()
+		}
+	}
+	return thresholds
+}
+
+// atRiskWithReadiness is bv v0.30.0's burndown at_risk list: the detector run
+// with the session's readiness index (not-ready labels added), each flagged
+// bead then annotated with whether it is claimable, whether a label withholds
+// it, and its actions. A bead the view does not hold keeps the detector's
+// own (false) answer.
+func (s *Session) atRiskWithReadiness(
+	sprint *model.Sprint, v robotView, notReadyLabelsRaw string, now time.Time,
+) []analysis.AtRiskItem {
+	readiness := s.readinessWithLabels(notReadyLabelsRaw)
+	items := analysis.DetectAtRiskWithReadiness(v.issues, sprint, readiness, now, s.atRiskThresholds())
+	byID := make(map[string]model.Issue, len(v.issues))
+	for _, issue := range v.issues {
+		byID[issue.ID] = issue
+	}
+	historical, claimsProven := v.asOf != nil, s.claimsProven()
+	for i := range items {
+		if issue, ok := byID[items[i].ID]; ok {
+			items[i].Claimable, items[i].NotReady, items[i].Actions =
+				annotateReadiness(issue, readiness, now, historical, claimsProven)
+		}
+	}
+	return items
+}
+
+// sprintBead is bv's sprint-show bead row, less the ETA and risk telemetry
+// vbx's sprint view does not carry: the bead beside its readiness.
+type sprintBead struct {
+	ID               string              `json:"id"`
+	Title            string              `json:"title"`
+	Status           string              `json:"status"`
+	Priority         int                 `json:"priority"`
+	IssueType        string              `json:"issue_type"`
+	Assignee         string              `json:"assignee,omitempty"`
+	EstimatedMinutes *int                `json:"estimated_minutes,omitempty"`
+	IsBlocked        bool                `json:"is_blocked"`
+	Claimable        bool                `json:"claimable"`
+	NotReady         bool                `json:"not_ready,omitempty"`
+	Actions          *model.IssueActions `json:"actions,omitempty"`
+}
+
+// sprintBeads annotates the sprint's beads in the view as bv v0.30.0's sprint
+// show does: blocked by status or by an open blocker, claimable, not ready.
+func (s *Session) sprintBeads(
+	ids []string, v robotView, notReadyLabelsRaw string, now time.Time,
+) []sprintBead {
+	readiness := s.readinessWithLabels(notReadyLabelsRaw)
+	byID := make(map[string]model.Issue, len(v.issues))
+	for _, issue := range v.issues {
+		byID[issue.ID] = issue
+	}
+	historical, claimsProven := v.asOf != nil, s.claimsProven()
+	beads := make([]sprintBead, 0, len(ids))
+	for _, id := range ids {
+		issue, ok := byID[id]
+		if !ok {
+			continue
+		}
+		closed := issue.Status.IsClosed() || issue.Status.IsTombstone()
+		claimable, notReady, actions := annotateReadiness(issue, readiness, now, historical, claimsProven)
+		beads = append(beads, sprintBead{
+			ID: issue.ID, Title: issue.Title, Status: string(issue.Status),
+			Priority: issue.Priority, IssueType: string(issue.IssueType),
+			Assignee: issue.Assignee, EstimatedMinutes: issue.EstimatedMinutes,
+			IsBlocked: !closed && (issue.Status == model.StatusBlocked || len(readiness.Blockers(issue.ID)) > 0),
+			Claimable: claimable, NotReady: notReady, Actions: actions,
+		})
+	}
+	return beads
+}
+
+// sprintListItems enriches each sprint as bv v0.30.0 does. A --label or
+// --recipe scope narrows each sprint's beads to the candidates, while the
+// standing is computed over the unscoped beads, so a blocker outside the scope
+// still counts (bv's GraphIssues).
+func (s *Session) sprintListItems(sprints []model.Sprint, v robotView, now time.Time) []sprintListItem {
+	issues, _, _ := s.snapshot()
+	readiness := s.readinessIndex()
+	thresholds := s.atRiskThresholds()
+	byID := make(map[string]model.Issue, len(issues))
+	for _, issue := range issues {
+		byID[issue.ID] = issue
+	}
+
+	inScope := v.inScope()
+	items := make([]sprintListItem, 0, len(sprints))
+	for _, sp := range sprints {
+		scoped := sp
+		seen := make(map[string]bool, len(sp.BeadIDs))
+		beads := make([]string, 0, len(sp.BeadIDs))
+		for _, id := range sp.BeadIDs {
+			if seen[id] || !inScope(id) {
+				continue
+			}
+			seen[id] = true
+			beads = append(beads, id)
+		}
+		scoped.BeadIDs = beads
+
+		members := make([]model.Issue, 0, len(beads))
+		for _, id := range beads {
+			if issue, ok := byID[id]; ok {
+				members = append(members, issue)
+			}
+		}
+		bd := analysis.ComputeSprintBurndown(&scoped, members, now)
+		pct := 0.0
+		if bd.TotalIssues > 0 {
+			pct = math.Round(float64(bd.CompletedIssues)/float64(bd.TotalIssues)*1000) / 10
+		}
+		atRisk := analysis.DetectAtRiskWithReadiness(issues, &scoped, readiness, now, thresholds)
+		items = append(items, sprintListItem{
+			Sprint:          scoped,
+			Status:          sprintStatus(&scoped, now),
+			IsActive:        scoped.IsActiveAt(now),
+			TotalIssues:     bd.TotalIssues,
+			CompletedIssues: bd.CompletedIssues,
+			RemainingIssues: bd.RemainingIssues,
+			PercentComplete: pct,
+			OnTrack:         bd.OnTrack,
+			AtRiskCount:     len(atRisk),
+		})
+	}
+	return items
+}
+
+// sprintList lists every sprint with its computed standing. The sprints come
+// from their own file; a --label or --recipe scope narrows each sprint's
+// beads, as bv v0.30.0 does.
 func (s *Session) sprintList(req []byte) ([]byte, error) {
 	v, err := s.scopedView(req)
 	if err != nil {
@@ -52,15 +233,20 @@ func (s *Session) sprintList(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	items := s.sprintListItems(sprints, v, robotNow())
 	return s.envelope(map[string]any{
-		"sprints":      sprints,
-		"sprint_count": len(sprints),
-	}, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+		"sprints":      items,
+		"sprint_count": len(items),
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 type sprintRequest struct {
 	// ID names a sprint, or "current" for the active one.
 	ID string `json:"id"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which marks beads on the at-risk list and
+	// in sprint show's beads.
+	NotReadyLabels string `json:"not_ready_labels"`
 	scopeRequest
 }
 
@@ -118,9 +304,22 @@ func (s *Session) sprintShow(req []byte) ([]byte, error) {
 	for _, issue := range v.issues {
 		inScope[issue.ID] = issue
 	}
+	// bv v0.30.0 narrows the sprint's own bead list to the scope as well,
+	// dropping repeats.
+	visible := v.inScope()
+	shown := *found
+	shown.BeadIDs = nil
+	seen := make(map[string]bool, len(found.BeadIDs))
 	members := make([]model.Issue, 0, len(found.BeadIDs))
 	missing := []string{}
 	for _, id := range found.BeadIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if visible(id) {
+			shown.BeadIDs = append(shown.BeadIDs, id)
+		}
 		if issue, ok := inScope[id]; ok {
 			members = append(members, issue)
 		} else if !exists[id] {
@@ -131,11 +330,15 @@ func (s *Session) sprintShow(req []byte) ([]byte, error) {
 	}
 
 	return s.envelope(map[string]any{
-		"sprint":  found,
+		"sprint":  &shown,
 		"issues":  members,
 		"missing": missing,
 		"active":  found.IsActive(),
-	}, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+		// bv v0.30.0's readiness on the sprint: the at-risk beads and every
+		// bead of the sprint, each with claimable and not_ready.
+		"at_risk": s.atRiskWithReadiness(&shown, v, r.NotReadyLabels, robotNow()),
+		"beads":   s.sprintBeads(shown.BeadIDs, v, r.NotReadyLabels, robotNow()),
+	}, v.dataHash, v.scope, envelopeFull)
 }
 
 // burndown computes one sprint's burndown, ideal line, projection, scope
@@ -162,6 +365,9 @@ func (s *Session) burndown(req []byte) ([]byte, error) {
 	issues := v.issues
 	now := robotNow()
 	payload, total := burndownPayload(sprint, issues, now)
+	// bv v0.30.0 runs the detector with the full readiness index and marks
+	// each flagged bead's readiness.
+	payload["at_risk"] = s.atRiskWithReadiness(sprint, v, r.NotReadyLabels, now)
 
 	// Scope changes come from the sprint file's git history. As in bv, a
 	// workspace that is not itself a repository root has none, and an
@@ -175,10 +381,17 @@ func (s *Session) burndown(req []byte) ([]byte, error) {
 		payload["ideal_line"] = idealLineScoped(sprint, total, changes)
 	}
 
+	// bv v0.30.0 adds Graham's capacity bounds over the sprint's open beads.
+	if capacity, err := s.sprintCapacity(sprint, r.scopeRequest, now); err != nil {
+		return nil, err
+	} else if capacity != nil {
+		payload["capacity"] = capacity
+	}
+
 	// bv inlines the burndown under its robot envelope, so vbx does too. Its
-	// data_hash is taken over the issues the burndown read — the scoped set
-	// under a scope, and the same as the session's otherwise.
-	return s.envelope(payload, analysis.ComputeDataHash(issues), v.scope, envelopeFull)
+	// data_hash is the unscoped one, as in every robot envelope since bv
+	// v0.27.0.
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 }
 
 // burndownPayload is bv's calculateBurndownAt: everything except the scope
@@ -408,4 +621,36 @@ func idealLineScoped(sprint *model.Sprint, total int, events []scopeChange) []mo
 		})
 	}
 	return points
+}
+
+// sprintCapacity is the `capacity` block bv v0.30.0 puts on --robot-burndown:
+// Graham's bounds over the sprint's open beads, analysed over the graph the
+// scope selected from with the scope's candidates as the only sprint members,
+// as the plan's is. Nil — the field absent — when no member is open work.
+func (s *Session) sprintCapacity(sprint *model.Sprint, sc scopeRequest, now time.Time) (*analysis.PlanCapacity, error) {
+	g, err := s.graphScopeFor(sc)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]model.Issue, len(g.issues))
+	for _, issue := range g.issues {
+		byID[issue.ID] = issue
+	}
+	open := make([]model.Issue, 0, len(sprint.BeadIDs))
+	seen := make(map[string]bool, len(sprint.BeadIDs))
+	for _, id := range sprint.BeadIDs {
+		if seen[id] || (g.candidates != nil && !g.candidates[id]) {
+			continue
+		}
+		seen[id] = true
+		if issue, ok := byID[id]; ok && isPlannable(issue) {
+			open = append(open, issue)
+		}
+	}
+	if len(open) == 0 {
+		return nil, nil
+	}
+	an := g.analyzer(s.readinessIndex())
+	defer s.pinClock(an)()
+	return planCapacity(open, g.velocityOrIssues(), planStats(an, g.issues), g.candidates, now), nil
 }

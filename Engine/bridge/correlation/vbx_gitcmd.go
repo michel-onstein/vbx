@@ -1,8 +1,9 @@
-// vbx's replacement for bv's gitcmd.go — the only file of this package not
-// copied from bv (scripts/vendor-correlation.py, ADR-027).
+// vbx's replacement for bv's gitCommand — the one function of this package
+// not copied from bv (scripts/vendor-correlation.py drops it from gitcmd.go,
+// ADR-027).
 //
 // bv's gitCommand returns an exec.Cmd that runs the git binary. This one
-// returns a gitCmd with the same surface the package uses — Dir, Output,
+// returns a gitCmd with the same surface the package uses — Dir, Output, Run,
 // StdoutPipe, StdinPipe, Start, Wait and Process.Kill — that answers the
 // command line in-process from the object store (package objgit). No process
 // is ever started, which is what lets the App Sandbox run bv's correlator.
@@ -96,6 +97,13 @@ func (c *gitCmd) Output() ([]byte, error) {
 	var out bytes.Buffer
 	err := gitRunner(c.ctx, c.Dir, c.args, nil, &out)
 	return out.Bytes(), err
+}
+
+// Run runs the command to completion, discarding what it printed, and
+// returns its error — exec.Cmd's Run, which bv (v0.27.0+) uses for the
+// status-only `merge-base --is-ancestor`.
+func (c *gitCmd) Run() error {
+	return gitRunner(c.ctx, c.Dir, c.args, nil, io.Discard)
 }
 
 // StdinPipe returns the writer the command reads as its stdin.

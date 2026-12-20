@@ -81,7 +81,7 @@ private func resolved(_ path: String) -> String {
 }
 
 @MainActor
-@Test("A workspace watches every member's beads and the root .beads")
+@Test("A workspace watches every member's beads and its .bv, where feedback lives")
 func workspaceWatchCoversEveryMember() async throws {
     let root = try scratchMultiRepoWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -93,7 +93,7 @@ func workspaceWatchCoversEveryMember() async throws {
     #expect(store.isWatching)
 
     let watched = Set(store.watchedDirectories.map(resolved))
-    for expected in [".bv", ".beads", "api/.beads", "web/.beads"] {
+    for expected in [".bv", "api/.beads", "web/.beads"] {
         let path = resolved(root.appendingPathComponent(expected).path)
         #expect(watched.contains(path), "\(expected) is not watched: \(watched.sorted())")
     }
@@ -131,8 +131,8 @@ func memberEditReachesTheStore() async throws {
 }
 
 @MainActor
-@Test("The root feedback.json reloads a workspace")
-func rootFeedbackReloadsTheWorkspace() async throws {
+@Test("The workspace feedback.json reloads a workspace")
+func workspaceFeedbackReloadsTheWorkspace() async throws {
     let root = try scratchMultiRepoWorkspace()
     defer { try? FileManager.default.removeItem(at: root) }
 
@@ -146,7 +146,8 @@ func rootFeedbackReloadsTheWorkspace() async throws {
 
     // Feedback is outside the bead hash; the engine reports it as a change of
     // its own, and `reload` stamps `lastReloadAt` only for a change.
-    let file = root.appendingPathComponent(".beads/feedback.json")
+    // bv 0.27 keeps a workspace's feedback beside its configuration, in `.bv`.
+    let file = root.appendingPathComponent(".bv/feedback.json")
     var round = 0
     let write: () -> Void = {
         round += 1
@@ -156,7 +157,7 @@ func rootFeedbackReloadsTheWorkspace() async throws {
     write()
 
     let reloaded = await eventually(poke: write) { store.lastReloadAt != nil }
-    #expect(reloaded, "an edit to the root feedback.json never reloaded the workspace")
+    #expect(reloaded, "an edit to the workspace feedback.json never reloaded the workspace")
 
     await store.close()
 }

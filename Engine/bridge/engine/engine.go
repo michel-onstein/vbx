@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,22 +52,13 @@ type OpenConfig struct {
 	// discovery — bv's --workspace, which vbx-cli's sets. Path is then not
 	// read. Empty means discover from Path, by bv's precedence (ADR-026).
 	Workspace string `json:"workspace,omitempty"`
-	// FeedbackCommand opens the session the way bv answers --feedback-accept,
-	// --feedback-ignore, --feedback-show and --feedback-reset: before it
-	// discovers a workspace or reads --workspace. Workspace is ignored, Path
-	// is read as a single repository, and feedback.json is the one in the
-	// beads directory bv resolves for Path. A load that fails does not fail
+	// FeedbackCommand opens the session for bv's --feedback-accept,
+	// --feedback-ignore, --feedback-show and --feedback-reset: only the
+	// feedback methods are available, and a load that fails does not fail
 	// the open, because bv's show and reset never load; it fails a verdict
-	// instead, with bv's text (vbx-v1t). See openForFeedback.
+	// instead, with bv's text (vbx-v1t). Since bv 0.27 the flags run after
+	// workspace discovery, so a workspace is the workspace here as anywhere.
 	FeedbackCommand bool `json:"feedback_command,omitempty"`
-	// FeedbackFromPath reads feedback.json the way bv's robot commands do:
-	// from the beads directory bv resolves for Path, standing in for the
-	// working directory — loader.GetBeadsDir("") — whichever graph the session
-	// loaded. Below a workspace root that is the folder's own `.beads`, not
-	// the root's. Off — the app's setting — a workspace's feedback is its
-	// root's, which the app both shows and writes (vbx-15s). Only vbx-cli
-	// sets it. See sessionFeedbackDir.
-	FeedbackFromPath bool `json:"feedback_from_path,omitempty"`
 	// IDPatterns are bv's --id-pattern values: extra bead-id regexes the
 	// history's explicit-id strategy and orphan detector recognise, for ids
 	// bv's built-in patterns miss — a br-minted vbx-8ou has no numeric
@@ -132,17 +124,12 @@ type Session struct {
 	previewMu sync.Mutex
 	previews  map[string]*previewServer
 	// feedbackCommandDir, feedbackCommandDirErr and feedbackLoadErr are set
-	// only for a FeedbackCommand session: the beads directory bv resolved
-	// (or why it could not), and why the issues it scores a verdict against
-	// did not load. See openForFeedback.
+	// only for a FeedbackCommand session whose load failed: the beads
+	// directory bv resolved (or why it could not), and why the issues it
+	// scores a verdict against did not load. See openForFeedback.
 	feedbackCommandDir    string
 	feedbackCommandDirErr error
 	feedbackLoadErr       error
-	// pathFeedbackDir is, for a FeedbackFromPath session, the beads
-	// directory bv resolves for Path — empty when it cannot be resolved,
-	// where bv scores without feedback. Resolved once, at open, because the
-	// resolution may run git.
-	pathFeedbackDir string
 
 	loadedAt time.Time
 
@@ -187,12 +174,6 @@ func Open(cfg OpenConfig) (*Session, error) {
 	if cfg.FeedbackCommand {
 		s.openForFeedback()
 		return s, nil
-	}
-	if cfg.FeedbackFromPath {
-		// bv's loadRobotFeedback swallows a failure to resolve the
-		// directory and scores with the defaults; an empty directory here
-		// reads no feedback.
-		s.pathFeedbackDir, _ = bvFeedbackBeadsDir(cfg.Path)
 	}
 	if err := s.load(); err != nil {
 		return nil, err
@@ -408,6 +389,17 @@ func (s *Session) analyse(
 	return an, an.AnalyzeAsync(context.Background())
 }
 
+// analyseGraph analyses a scoped graph the way bv's GraphAnalyzer does: its
+// topology, the source's readiness, the candidates and the unblock scope.
+func (s *Session) analyseGraph(g graphScope) (*analysis.Analyzer, *analysis.GraphStats) {
+	an := g.analyzer(s.readinessIndex())
+	if s.config.SkipPhase2 {
+		st := an.AnalyzeWithConfig(phase1OnlyConfig())
+		return an, &st
+	}
+	return an, an.AnalyzeAsync(context.Background())
+}
+
 // timeNow exists so the workspace path reads the same as the ordinary one.
 func timeNow() time.Time { return time.Now() }
 
@@ -517,6 +509,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.blockerChain(req)
 	case "unblocks":
 		return s.unblocks(req)
+	case "what_if":
+		return s.whatIf(req)
+	case "check_dep":
+		return s.checkDep(req)
 	case "label_health":
 		return s.labelHealth(req)
 	case "label_flow":
@@ -547,6 +543,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.fileRelations(req)
 	case "orphans":
 		return s.orphans(req)
+	case "commit":
+		return s.commit(req)
 	case "suggest":
 		return s.suggest(req)
 	case "priority":
@@ -1024,35 +1022,48 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues := v.issues
-
-	opts := analysis.TriageOptions{
-		WaitForPhase2:  true,
-		UseFastConfig:  true,
-		Readiness:      s.readinessIndex(),
-		CandidateIDs:   v.candidates,
-		SeedDataHash:   v.seedHash(),
-		NotReadyLabels: notReadyLabels(r.NotReadyLabels),
-		Weights:        s.feedbackWeights(),
-		RootIssueID:    r.GraphRoot,
+	g, err := s.graphScopeFor(r.scopeRequest)
+	if err != nil {
+		return nil, err
 	}
+	plan, err := s.triagePlan(r, v, g)
+	if err != nil {
+		return nil, err
+	}
+	v = plan.view
 
-	historyStatus := "skipped"
-	if hasOpenIssues(issues) {
-		if gated := s.triageHistoryGate(); gated != "" {
+	opts := plan.options(s, r)
+	opts.TopN = r.MaxResults
+	opts.ActionableOnly = !r.IncludeInactive
+
+	// bv reports no status at all when nothing is open to triage, or when the
+	// project is not a repository the history could be read from.
+	historyStatus := ""
+	if hasOpenIssues(plan.historyIssues, g.candidates) {
+		if gated, refused := s.triageHistoryGate(); refused {
 			historyStatus = gated
 		} else {
-			report, status := s.triageHistory(issues)
+			report, status := s.boundedHistoryWithin(
+				plan.historyIssues, triageHistoryLimit, historyTimeout(r.HistoryTimeoutMs))
 			opts.History = report
 			historyStatus = status
 		}
 	}
 
-	result := analysis.ComputeTriageWithOptionsAndTime(issues, opts, robotNow())
+	result := analysis.ComputeTriageWithOptionsAndTime(plan.graph, opts, robotNow())
+	if r.MaxResults > 0 && len(result.QuickRef.TopPicks) > r.MaxResults {
+		result.QuickRef.TopPicks = result.QuickRef.TopPicks[:r.MaxResults]
+	}
 	result.Meta.HistoryStatus = historyStatus
 	if !s.claimsProven() {
 		suppressUnprovenTriageClaims(&result)
 	}
+	// bv's --brief returns before the drift alerts and the feedback block.
+	if r.Brief {
+		return s.envelope(briefTriage(result), v.dataHash, v.scope, envelopeFull)
+	}
+	// bv v0.30.0 merges the full drift alerts into the triage's own.
+	s.attachDriftAlerts(&result, r, plan)
 	// bv reports the feedback beside the triage, not inside it; vbx's triage
 	// payload is the result itself, so the block sits at its top level, and
 	// so does bv's robot envelope, which bv puts beside `triage` (vbx-6su).
@@ -1062,12 +1073,105 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	}{result, s.feedbackBlock()}, v.dataHash, v.scope, envelopeFull)
 }
 
+// triageRun is what triage and next share: the graph they rank over and the
+// view whose envelope describes it.
+type triageRun struct {
+	view robotView
+	// graph is bv's GraphIssues: the topology, which a --graph-root leaves
+	// whole and tells the ranking to narrow itself.
+	graph []model.Issue
+	// historyIssues is what the git history is correlated against.
+	historyIssues []model.Issue
+	// velocity is the set closure velocity is measured over.
+	velocity []model.Issue
+	scope    graphScope
+	root     string
+}
+
+// triagePlan is the half of bv's handleRobotTriage and handleRobotNext that
+// precedes the ranking: the graph, the --graph-root validated against the
+// scope and extracted from the topology the scope selected from, and the
+// velocity set narrowed to it.
+func (s *Session) triagePlan(r triageRequest, v robotView, g graphScope) (triageRun, error) {
+	run := triageRun{view: v, graph: g.issues, historyIssues: g.issues, velocity: g.velocityIssues(), scope: g}
+	if r.GraphRoot == "" {
+		return run, nil
+	}
+	root := strings.TrimSpace(r.GraphRoot)
+	if !g.rootInScope(root) {
+		return triageRun{}, errRootNotFound(root)
+	}
+	subgraph, found := descendantSubgraph(g.rootSource, root)
+	if !found {
+		return triageRun{}, errRootNotFound(root)
+	}
+	run.root = root
+	run.graph = g.rootSource
+	run.view = v.withGraphRoot(root, subgraph)
+	run.velocity = velocityWithinSubgraph(run.velocity, subgraph, root)
+	// bv hands the history walk the context's own graph, which under a root
+	// is the subgraph unless a recipe kept its topology.
+	if !g.recipe || len(g.rootSource) == 0 {
+		run.historyIssues = subgraph
+	} else {
+		run.historyIssues = g.rootSource
+	}
+	return run, nil
+}
+
+// options is the part of bv's TriageOptions that triage and next build
+// identically.
+func (run triageRun) options(s *Session, r triageRequest) analysis.TriageOptions {
+	return analysis.TriageOptions{
+		WaitForPhase2:  true,
+		UseFastConfig:  true,
+		Readiness:      s.readinessIndex(),
+		CandidateIDs:   run.scope.candidates,
+		UnblockIDs:     run.scope.unblock,
+		VelocityIssues: run.velocity,
+		SeedDataHash:   run.seedHash(),
+		NotReadyLabels: notReadyLabels(r.NotReadyLabels),
+		Weights:        s.feedbackWeights(),
+		RootIssueID:    run.root,
+	}
+}
+
+// seedHash is the data hash the analysis may reuse: only an unscoped graph
+// is described by it.
+func (run triageRun) seedHash() string {
+	if run.root != "" || run.view.scoped() || len(run.graph) != len(run.view.issues) {
+		return ""
+	}
+	return run.view.dataHash
+}
+
+// velocityWithinSubgraph is bv's filterVelocityIssuesToSubgraph: under a root
+// the velocity is the root's descendants', in the velocity set's own order.
+func velocityWithinSubgraph(velocity, subgraph []model.Issue, root string) []model.Issue {
+	if len(velocity) == 0 || root == "" {
+		return velocity
+	}
+	keep := make(map[string]bool, len(subgraph))
+	for _, issue := range subgraph {
+		keep[issue.ID] = true
+	}
+	if sub, ok := descendantSubgraph(velocity, root); ok {
+		for _, issue := range sub {
+			keep[issue.ID] = true
+		}
+	}
+	return pickVisited(velocity, keep)
+}
+
 // hasOpenIssues reports whether there is anything left to triage.
 //
 // bv skips the history walk entirely when nothing is open, and so does this:
 // paying for a commit walk to rank an empty queue is pure cost.
-func hasOpenIssues(issues []model.Issue) bool {
+func hasOpenIssues(issues []model.Issue, candidates map[string]bool) bool {
 	for _, issue := range issues {
+		if candidates != nil && !candidates[issue.ID] {
+			continue
+		}
 		if issue.Status != model.StatusClosed && issue.Status != model.StatusTombstone {
 			return true
 		}
@@ -1076,37 +1180,32 @@ func hasOpenIssues(issues []model.Issue) bool {
 }
 
 // triageHistoryGate decides, before any walk, whether triage may use git
-// history at all, returning the status to report when it may not and "" when
-// it may.
+// history at all, returning the status to report when it may not.
 //
-// Both refusals are bv's (`handleRobotTriage` in v0.26.0), and both leave the
-// history nil — so staleness is *absent* — rather than handing the scorer an
-// empty report. That distinction is the whole point: given a report with no
-// events for a bead, `ComputeStaleness` falls back to `updated_at` and reports
-// a staleness bv never would. That is how an untracked fixture once showed
-// spr-12 as 28 days stale in vbx and nothing at all in bv (vbx-8u3).
+// Both refusals are bv's (`loadTriageHistoryForContext` in v0.27.0), and both
+// leave the history nil. Staleness is then computed from each bead's
+// updated_at, as bv 0.27's triage does for every bead the history has no
+// event for (bv-apal.41); bv 0.26 reported no staleness at all, and a vbx that
+// still gated on a checkout of its own would disagree about the count.
 //
 //   - SOURCE_DATE_EPOCH pinned: "skipped". A git walk raced against a
 //     wall-clock deadline cannot produce stable bytes, which is the only
 //     reason to pin the clock.
-//   - The workspace directory — the one holding `.beads` — is not itself a
-//     git checkout with a JSONL beads file: "error". bv checks for `.git`
-//     right there and never looks further up, so a workspace nested inside
-//     somebody's repository gets no history signal. vbx's object store
-//     *would* find the enclosing repository, and the History view still uses
-//     it; only triage's score has to agree with bv. bv omits the status in
-//     this case; vbx says "error" so an absent signal never reads as a low
-//     one.
-func (s *Session) triageHistoryGate() string {
+//   - The project is in no git repository, or holds no beads file: no status.
+//     bv's context cannot resolve a beads path to correlate against and gives
+//     up silently, so the field is absent rather than "error". A workspace
+//     nested in somebody's repository is not this case: bv 0.27 walks up to
+//     the enclosing repository, as vbx's object store always did.
+func (s *Session) triageHistoryGate() (status string, refused bool) {
 	if _, pinned := sourceDateEpoch(); pinned {
-		return "skipped"
+		return "skipped", true
 	}
 	// An empty directory would make the check read the process's own working
 	// directory instead.
 	if dir := s.projectDir(); dir == "" || correlation.ValidateRepository(dir) != nil {
-		return "error"
+		return "", true
 	}
-	return ""
+	return "", false
 }
 
 // triageHistory fetches the correlation report within a bounded time — bv's
@@ -1119,9 +1218,25 @@ func (s *Session) triageHistory(issues []model.Issue) (*bvcorrelation.HistoryRep
 	return s.boundedHistory(issues, triageHistoryLimit)
 }
 
+// historyTimeout is bv's resolveRobotHistoryTimeout once the environment
+// variable has been folded into the request by the caller: a given budget in
+// milliseconds, zero meaning no bound at all, and bv's ten seconds otherwise.
+func historyTimeout(ms *int) time.Duration {
+	if ms == nil || *ms < 0 {
+		return triageHistoryTimeout
+	}
+	return time.Duration(*ms) * time.Millisecond
+}
+
 // boundedHistory is triageHistory with the commit limit chosen by the caller:
 // triage walks 200 commits, bv's graph export 500.
 func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelation.HistoryReport, string) {
+	return s.boundedHistoryWithin(issues, limit, triageHistoryTimeout)
+}
+
+// boundedHistoryWithin is boundedHistory with the walk's budget chosen by
+// the caller; zero is unbounded, as bv's --robot-history-timeout-ms 0.
+func (s *Session) boundedHistoryWithin(issues []model.Issue, limit int, timeout time.Duration) (*bvcorrelation.HistoryReport, string) {
 	type outcome struct {
 		report *bvcorrelation.HistoryReport
 		err    error
@@ -1141,6 +1256,12 @@ func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelatio
 		result = outcome{report, err}
 	}()
 
+	var expired <-chan time.Time
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		expired = timer.C
+	}
 	select {
 	case result := <-done:
 		if result.err != nil {
@@ -1149,9 +1270,18 @@ func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelatio
 			return nil, "error"
 		}
 		return result.report, "ok"
-	case <-time.After(triageHistoryTimeout):
+	case <-expired:
 		return nil, "timeout"
 	}
+}
+
+// planRequest is plan's request: the scope, and since bv v0.29.0 the opt-in
+// not-ready label-class (which marks an item not_ready and never claimable)
+// and --robot-max-results, which caps the items across the tracks.
+type planRequest struct {
+	scopeRequest
+	NotReadyLabels string `json:"not_ready_labels"`
+	MaxResults     int    `json:"max_results"`
 }
 
 // plan is the execution plan; a `label` in the request plans the label's
@@ -1160,20 +1290,96 @@ func (s *Session) boundedHistory(issues []model.Issue, limit int) (*bvcorrelatio
 // its robot envelope; vbx returns the plan itself with the envelope at its
 // top level (vbx-6su).
 func (s *Session) plan(req []byte) ([]byte, error) {
-	sc, err := parseScopeRequest(req)
+	r, err := decode[planRequest](req)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.view(sc)
+	v, err := s.view(r.scopeRequest)
+	if err != nil {
+		return nil, err
+	}
+	// bv v0.29.0 annotates each item with its actions, read from the issues
+	// the plan was drawn from — the scope's graph, or every bead unscoped.
+	g, err := s.graphScopeFor(r.scopeRequest)
 	if err != nil {
 		return nil, err
 	}
 	an := v.analyzer
+	if v.scoped() {
+		// bv v0.27.0 plans over the graph the scope selected from
+		// (GraphAnalyzer), offering only the scope's candidates.
+		an = g.analyzer(s.readinessIndex())
+	}
 	if an == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
 	defer s.pinClock(an)()
-	return s.envelope(an.GetExecutionPlan(), v.dataHash, v.scope, envelopeFull)
+	plan := an.GetExecutionPlanWithOptions(notReadyLabels(r.NotReadyLabels))
+	annotatePlanActions(&plan, g.issues, s.claimsProven())
+	capPlanTracks(&plan, r.MaxResults)
+	// bv v0.30.0 then analyses the plan's graph afresh and enriches it. Its
+	// "now" is the revision's commit time under --as-of, as the envelope's.
+	enriched := g.analyzer(s.readinessIndex())
+	enriched.SetNow(an.Now())
+	enrichExecutionPlan(&plan, enriched, planStats(enriched, g.issues),
+		g.issues, g.velocityOrIssues(), g.candidates, an.Now())
+	return s.envelope(plan, v.dataHash, v.scope, envelopeFull)
+}
+
+// annotatePlanActions is bv's annotatePlanItemsWithActions: every item gets
+// the bead's actions, claimable only when the plan found it so; while claims
+// are unproven nothing is claimable, and a not-ready item says why.
+func annotatePlanActions(plan *analysis.ExecutionPlan, issues []model.Issue, claimsProven bool) {
+	byID := make(map[string]model.Issue, len(issues))
+	for _, issue := range issues {
+		byID[issue.ID] = issue
+	}
+	for ti := range plan.Tracks {
+		for ii := range plan.Tracks[ti].Items {
+			item := &plan.Tracks[ti].Items[ii]
+			issue, ok := byID[item.ID]
+			if !ok {
+				continue
+			}
+			if !claimsProven {
+				item.Claimable = false
+				actions := issue.Actions(false)
+				actions.Claim = nil
+				actions.UnavailableReason = incompleteAuthority
+				item.Actions = &actions
+				continue
+			}
+			actions := issue.Actions(item.Claimable)
+			if item.NotReady && (actions.UnavailableReason == "" ||
+				actions.UnavailableReason == "snapshot does not establish claim readiness") {
+				actions.UnavailableReason = "marked not-ready by label"
+			}
+			item.Actions = &actions
+		}
+	}
+}
+
+// capPlanTracks is bv's capExecutionPlanTracks: --robot-max-results caps the
+// items across the tracks, in order, dropping a track left with none.
+func capPlanTracks(plan *analysis.ExecutionPlan, maxResults int) {
+	if maxResults <= 0 {
+		return
+	}
+	remaining := maxResults
+	capped := make([]analysis.ExecutionTrack, 0, len(plan.Tracks))
+	for _, track := range plan.Tracks {
+		if remaining <= 0 {
+			break
+		}
+		if len(track.Items) > remaining {
+			track.Items = track.Items[:remaining]
+		}
+		if len(track.Items) > 0 {
+			capped = append(capped, track)
+			remaining -= len(track.Items)
+		}
+	}
+	plan.Tracks = capped
 }
 
 func (s *Session) impact() ([]byte, error) {
@@ -1229,6 +1435,9 @@ func (s *Session) actionable() ([]byte, error) {
 type idRequest struct {
 	ID     string `json:"id"`
 	Agents int    `json:"agents"`
+	// NotReadyLabels is bv's opt-in not-ready label-class
+	// (--robot-not-ready-labels), which blocker_chain honours.
+	NotReadyLabels string `json:"not_ready_labels"`
 }
 
 func decodeID(req []byte) (idRequest, error) {
@@ -1247,28 +1456,44 @@ func (s *Session) blockerChain(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The chain is traced through the scoped set, so a blocker outside a
-	// label's subgraph or a recipe's selection is not in it — bv's
-	// --robot-blocker-chain reads ctx.Issues.
+	// bv v0.27.0 checks the target against the scope's candidates, then traces
+	// the chain over the whole set (ctx.FullIssues), so a blocker outside a
+	// label's subgraph or a recipe's selection is still reached and the
+	// multi-hop chain finds its true roots.
 	v, err := s.scopedView(req)
 	if err != nil {
 		return nil, err
 	}
-	// bv traces it with a bare analyzer over those issues — no readiness
-	// scope, no candidates. A scoped view's analyzer carries both, and under
-	// --label graph that marked a blocker a root where bv does not, so this
-	// one is built the way bv's is.
-	an := analysis.NewAnalyzer(v.issues)
+	candidates := v.scopeCandidates()
+	inScope := false
+	if candidates != nil {
+		inScope = candidates[r.ID]
+	} else {
+		for _, issue := range v.issues {
+			if issue.ID == r.ID {
+				inScope = true
+				break
+			}
+		}
+	}
+	if !inScope {
+		return nil, fmt.Errorf("Issue not found: %s", r.ID)
+	}
+	graphIssues := v.issues
+	if v.scoped() {
+		graphIssues = s.wholeView().issues
+	}
+	an := analysis.NewAnalyzer(graphIssues)
+	an.SetReadinessScope(s.readinessWithLabels(r.NotReadyLabels), candidates)
 	an.SetNow(robotNow())
 	chain := an.GetBlockerChain(r.ID)
 	if chain == nil {
 		// bv's words; it exits 1 rather than printing a null chain.
 		return nil, fmt.Errorf("Issue not found: %s", r.ID)
 	}
-	// bv hashes the issues the chain was traced through, so the hash follows
-	// the scope, and nests the chain under `result`. vbx keeps the chain at
-	// the top level beside the envelope.
-	return s.envelope(chain, analysis.ComputeDataHash(v.issues), v.scope, envelopeFull)
+	// bv nests the chain under `result`; vbx keeps it at the top level beside
+	// the envelope, whose data_hash is the unscoped one (bv v0.27.0).
+	return s.envelope(chain, v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) unblocks(req []byte) ([]byte, error) {
@@ -1295,14 +1520,156 @@ func (s *Session) unblocks(req []byte) ([]byte, error) {
 // (ctx.Envelope() in bv). Each payload is the analysis result itself, which
 // the app decodes, with the envelope keys beside its own fields.
 
+// labelHealthRequest is label_health's request: the scope, and bv's
+// --robot-max-results, which cuts the labels, their summaries, the attention
+// list, the co-occurrence rows and the subgraph's top issues.
+type labelHealthRequest struct {
+	MaxResults int `json:"max_results"`
+}
+
+// labelHealthPayload is bv v0.30.0's label health output: the analysis
+// result vbx has always returned, with bv v0.29.0's additions beside it —
+// the scope's label co-occurrence matrix and, under --label, that label's
+// subgraph PageRank and critical path. bv nests the result under `results`;
+// vbx keeps it at the top level, which the app decodes.
+type labelHealthPayload struct {
+	analysis.LabelAnalysisResult
+	Cooccurrence         map[string]map[string]int         `json:"cooccurrence,omitempty"`
+	SubgraphPageRank     *analysis.LabelPageRankResult     `json:"subgraph_pagerank,omitempty"`
+	SubgraphCriticalPath *analysis.LabelCriticalPathResult `json:"subgraph_critical_path,omitempty"`
+}
+
 func (s *Session) labelHealth(req []byte) ([]byte, error) {
 	v, err := s.scopedView(req)
 	if err != nil {
 		return nil, err
 	}
+	var r labelHealthRequest
+	if len(req) > 0 {
+		if err := json.Unmarshal(req, &r); err != nil {
+			return nil, err
+		}
+	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.envelope(
-		analysis.ComputeAllLabelHealth(v.issues, cfg, robotNow(), v.stats), v.dataHash, v.scope, envelopeFull)
+	// bv v0.27.0 hands the label health no graph stats, the source's full
+	// readiness and the scope's candidates — nil when nothing scopes the view.
+	// Scoped, it describes the labels of the whole set, not of the subgraph.
+	baseIssues := s.labelAnalysisIssues(v)
+	candidates := v.scopeCandidates()
+	results := analysis.ComputeAllLabelHealthWithScope(
+		baseIssues, cfg, robotNow(), nil, s.readinessIndex(), candidates)
+	maxN := r.MaxResults
+	if maxN > 0 {
+		if len(results.Labels) > maxN {
+			results.Labels = results.Labels[:maxN]
+		}
+		if len(results.Summaries) > maxN {
+			results.Summaries = results.Summaries[:maxN]
+		}
+		if len(results.AttentionNeeded) > maxN {
+			results.AttentionNeeded = results.AttentionNeeded[:maxN]
+		}
+	}
+	payload := labelHealthPayload{LabelAnalysisResult: results}
+	payload.Cooccurrence, payload.SubgraphPageRank, payload.SubgraphCriticalPath =
+		labelHealthExtras(baseIssues, candidates, strings.TrimSpace(v.scope.label), results, maxN)
+	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
+}
+
+// labelHealthExtras is the second half of bv v0.30.0's handleRobotLabelHealth
+// (cmd/bv/robot_registry.go): the co-occurrence matrix over the scope's
+// candidates — a label's own diagonal and empty rows dropped, narrowed to the
+// --label's row when one is given and otherwise to the labels
+// --robot-max-results kept — and, under --label, the PageRank and critical
+// path of that label's subgraph. The subgraph keeps the candidates and every
+// other bead that does not carry the label, so a recipe's exclusions hold
+// while the one-hop context across labels survives.
+func labelHealthExtras(
+	baseIssues []model.Issue, candidates map[string]bool, targetLabel string,
+	results analysis.LabelAnalysisResult, maxN int,
+) (map[string]map[string]int, *analysis.LabelPageRankResult, *analysis.LabelCriticalPathResult) {
+	scopedIssues := baseIssues
+	if candidates != nil {
+		scopedIssues = make([]model.Issue, 0, len(candidates))
+		for _, issue := range baseIssues {
+			if candidates[issue.ID] {
+				scopedIssues = append(scopedIssues, issue)
+			}
+		}
+	}
+	cleanPeers := func(label string, peers map[string]int) map[string]int {
+		out := make(map[string]int, len(peers))
+		for peer, count := range peers {
+			if peer != label && count > 0 {
+				out[peer] = count
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+	var cooc map[string]map[string]int
+	if raw := analysis.GetLabelCooccurrence(scopedIssues); len(raw) > 0 {
+		if targetLabel != "" {
+			if cleaned := cleanPeers(targetLabel, raw[targetLabel]); len(cleaned) > 0 {
+				cooc = map[string]map[string]int{targetLabel: cleaned}
+			}
+		} else {
+			var retained map[string]bool
+			if maxN > 0 {
+				retained = make(map[string]bool, len(results.Labels))
+				for _, health := range results.Labels {
+					retained[health.Label] = true
+				}
+			}
+			filtered := make(map[string]map[string]int, len(raw))
+			for label, peers := range raw {
+				if retained != nil && !retained[label] {
+					continue
+				}
+				if cleaned := cleanPeers(label, peers); len(cleaned) > 0 {
+					filtered[label] = cleaned
+				}
+			}
+			if len(filtered) > 0 {
+				cooc = filtered
+			}
+		}
+	}
+	if targetLabel == "" || len(scopedIssues) == 0 {
+		return cooc, nil, nil
+	}
+	input := baseIssues
+	if candidates != nil {
+		input = make([]model.Issue, 0, len(baseIssues))
+		for _, issue := range baseIssues {
+			if candidates[issue.ID] || !slices.Contains(issue.Labels, targetLabel) {
+				input = append(input, issue)
+			}
+		}
+	}
+	sg := analysis.ComputeLabelSubgraph(input, targetLabel)
+	if sg.IsEmpty() {
+		return cooc, nil, nil
+	}
+	pr := analysis.ComputeLabelPageRank(sg)
+	if maxN > 0 && len(pr.TopIssues) > maxN {
+		pr.TopIssues = pr.TopIssues[:maxN]
+	}
+	cp := analysis.ComputeLabelCriticalPath(sg)
+	return cooc, &pr, &cp
+}
+
+// labelAnalysisIssues is bv v0.27.0's labelAnalysisIssuesForContext: the
+// issues the label commands analyse. Under a scope that is the whole set,
+// which the scope's candidates then narrow (ctx.FullIssues); unscoped it is
+// the view's own.
+func (s *Session) labelAnalysisIssues(v robotView) []model.Issue {
+	if v.scoped() {
+		return s.wholeView().issues
+	}
+	return v.issues
 }
 
 func (s *Session) labelFlow(req []byte) ([]byte, error) {
@@ -1311,7 +1678,9 @@ func (s *Session) labelFlow(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
-	return s.envelope(analysis.ComputeCrossLabelFlow(v.issues, cfg), v.dataHash, v.scope, envelopeFull)
+	return s.envelope(
+		analysis.ComputeCrossLabelFlowWithScope(s.labelAnalysisIssues(v), cfg, v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
 }
 
 // labelAttention ranks labels by how much attention they need.
@@ -1327,7 +1696,9 @@ func (s *Session) labelAttention(req []byte) ([]byte, error) {
 	}
 	cfg := analysis.DefaultLabelHealthConfig()
 	return s.envelope(
-		analysis.ComputeLabelAttentionScores(v.issues, cfg, robotNow()), v.dataHash, v.scope, envelopeFull)
+		analysis.ComputeLabelAttentionScoresWithScope(
+			s.labelAnalysisIssues(v), cfg, robotNow(), s.readinessIndex(), v.scopeCandidates()),
+		v.dataHash, v.scope, envelopeFull)
 }
 
 func (s *Session) eta(req []byte) ([]byte, error) {
@@ -1379,4 +1750,34 @@ func (s *Session) graph() ([]byte, error) {
 		return edges[i].To < edges[j].To
 	})
 	return json.Marshal(map[string]any{"edges": edges})
+}
+
+// attachDriftAlerts is bv v0.30.0's attachDriftAlertsToTriage call in
+// handleRobotTriage: the drift alerts, measured over the scope the triage ran
+// in, join triage.alerts. A --graph-root narrows the candidates to the root's
+// subtree first, as bv narrows its context's. Drift that cannot be measured
+// (no project directory) leaves the alerts as triage built them, as bv does.
+func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageRequest, plan triageRun) {
+	narrow := func(g graphScope) graphScope {
+		if plan.root == "" {
+			return g
+		}
+		subgraph, ok := descendantSubgraph(g.rootSource, plan.root)
+		if !ok {
+			return g
+		}
+		subset := make(map[string]bool, len(subgraph))
+		for _, issue := range subgraph {
+			if g.candidates == nil || g.candidates[issue.ID] {
+				subset[issue.ID] = true
+			}
+		}
+		g.candidates = subset
+		return g
+	}
+	run, err := s.computeDriftNarrowed(r.scopeRequest, false, narrow)
+	if err != nil || run == nil || run.result == nil {
+		return
+	}
+	mergeDriftAlerts(result, run.result.Alerts)
 }

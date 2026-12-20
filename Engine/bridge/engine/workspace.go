@@ -65,16 +65,18 @@ func workspaceConfigFor(cfg OpenConfig) string {
 
 // discoverWorkspaceConfig is bv's precedence, applied to a path (ADR-026).
 //
-// A port of the unexported discoverWorkspaceConfig in bv v0.26.0's
+// A port of the unexported discoverWorkspaceConfig in bv v0.27.0's
 // cmd/bv/main.go, which works from the working directory; this one takes the
 // path the caller names instead, because the app opens a folder the user chose
 // and vbx-cli's --path names one too. The rule is bv's: a reachable `.beads`
 // always wins, so a repository inside a workspace keeps its own view. Reachable
 // is what loader.GetBeadsDir resolves — BEADS_DB or BEADS_DIR when set, else
 // `.beads` in the directory itself, else at the root of the checkout it sits
-// in (the main checkout's, for a linked worktree). It does not climb arbitrary
-// parents. Only when no `.beads` is reachable does a `.bv/workspace.yaml` here
-// or in any parent select the workspace.
+// in (the main checkout's, for a linked worktree), else — since v0.27.0 — the
+// nearest ancestor's, with the climb stopped by a git checkout, a temp-directory
+// root or GIT_CEILING_DIRECTORIES. Only when no `.beads` is reachable does a
+// `.bv/workspace.yaml` here or in any parent select the workspace. An explicit
+// BEADS_DB or BEADS_DIR rules workspace discovery out altogether.
 //
 // Two cases bv never meets, because it starts from a directory, are vbx's:
 //
@@ -108,6 +110,11 @@ func discoverWorkspaceConfig(path string) string {
 		return ""
 	}
 	if filepath.Base(abs) == ".beads" {
+		return ""
+	}
+	// bv v0.27.0: an explicit BEADS_DB or BEADS_DIR names the tracker, even
+	// one that is not there, so no workspace is discovered around it.
+	if strings.TrimSpace(os.Getenv("BEADS_DB")) != "" || strings.TrimSpace(os.Getenv("BEADS_DIR")) != "" {
 		return ""
 	}
 	if beadsDir, err := loader.GetBeadsDir(abs); err == nil {
@@ -271,6 +278,7 @@ func (s *Session) loadWorkspaceSession(configPath string) error {
 		return err
 	}
 	stderr = s.workspaceStderr(configPath, stderr)
+	s.stateIncompleteAuthority(records, workspaceClaimSafe(sources))
 
 	issues, readiness := visibleIssues(records), readinessAuthority(records, tombstoneIDs)
 	analyzer, stats := s.analyse(issues, readiness, nil)
@@ -299,6 +307,7 @@ func (s *Session) reloadWorkspace(configPath string) ([]byte, error) {
 		return nil, err
 	}
 	stderr = s.workspaceStderr(configPath, stderr)
+	s.stateIncompleteAuthority(records, workspaceClaimSafe(sources))
 
 	newHash := analysis.ComputeDataHash(readinessInput(records, tombstoneIDs))
 	s.mu.RLock()
@@ -438,4 +447,21 @@ func crossRepoEdges(issues []model.Issue, loads []repoLoad) []crossRepoEdge {
 		return edges[i].To < edges[j].To
 	})
 	return edges
+}
+
+// stateIncompleteAuthority is bv v0.30.0's overwrite of every bead's
+// read-only reason after a workspace load that is not claim-safe
+// (cmd/bv/main.go): whatever reason the per-repository binding found, a bead
+// of a partial load says the authority is incomplete, so each alert or action
+// read from it says one thing. Like bindOrigins, it is the live binding's: the
+// app's origin keeps its own explanation.
+func (s *Session) stateIncompleteAuthority(records []model.Issue, claimSafe bool) {
+	if claimSafe || !s.config.LiveTrackerActions {
+		return
+	}
+	for i := range records {
+		if records[i].Origin != nil {
+			records[i].Origin.ReadOnlyReason = incompleteAuthority
+		}
+	}
 }
