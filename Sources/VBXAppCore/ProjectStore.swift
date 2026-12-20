@@ -646,6 +646,14 @@ public final class ProjectStore: ObservableObject {
 
     public var isLoaded: Bool { info != nil }
 
+    /// Whether the toolbar's "Search beads" field is on screen, so Find… (⌘F)
+    /// has something to focus.
+    ///
+    /// The field is attached to the whole window, so it follows what the
+    /// detail pane shows rather than the surface: every surface shows it, and
+    /// the empty, loading and load-error states do not.
+    public var isSearchFieldPresent: Bool { isLoaded && loadError == nil }
+
     /// Issues after the active recipe or filter, search and sort.
     ///
     /// A recipe replaces the filter and the sort — that is what applying one

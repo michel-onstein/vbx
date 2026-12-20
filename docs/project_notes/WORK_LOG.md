@@ -11,6 +11,25 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 `scrollWheel(with:)`, so the window delivers a swipe over the graph to it and every other event to SwiftUI. ADR-019 and
 the CLAUDE.md rule are amended; regression tests in `GraphGestureTests`.
 
+## 2026-12-20 — The Flow surface stays responsive on a large workspace (vbx-m39s.1)
+
+The label flow matrix is drawn rather than composed: lazy rows, one `Canvas` per row, the heat scale's peak computed
+once, and a hover readout in place of per-cell tooltips. Selecting Flow on 240 labels went from minutes of frozen window
+to 0.05 s of layout, and the surface shows a progress indicator while the workspace is still loading.
+
+## 2026-12-20 — Copy-ID button on hover in the inspector header (vbx-hz31)
+
+The inspector's bead id now shows a small `doc.on.doc` button while the pointer is over the id row (`CopyableIDLabel`).
+Clicking copies the bare id through `ProjectStore.copyIDs`, the path the list's Copy ID uses. The button is always
+laid out and only fades in, so the header does not shift. It carries a "Copy ID" tooltip and accessibility label.
+
+## 2026-12-20 — Cmd-F focuses the bead search field (vbx-z2ly)
+
+An Edit-menu Find… (⌘F) command focuses the toolbar's "Search beads" field. It is enabled whenever the field is on screen
+(`ProjectStore.isSearchFieldPresent`: a workspace is loaded, on every surface) and disabled in the empty, loading and
+error states. A focused text view with its own find keeps the key. Focus is found through the window's view tree
+(`SearchFieldFocus`) because `searchFocused` is macOS 15 and the app targets 14.
+
 ## 2026-12-19 — The recipe's unblock scope filters on type, assignee and repo (vbx-n8pu)
 
 The set a recipe pick may be credited with unblocking is built, as bv v0.30.0's `RecipeUnblockIDs` builds it, from the

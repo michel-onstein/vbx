@@ -95,6 +95,23 @@ struct ContextMenuTests {
         await store.close()
     }
 
+    @Test("The inspector's copy button puts exactly the id on the pasteboard")
+    func inspectorCopyButton() async {
+        let store = await Fixture.loadedStore()
+        let id = store.visibleIssues[0].id
+        let previous = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let previous { NSPasteboard.general.setString(previous, forType: .string) }
+        }
+
+        let written = CopyableIDLabel.copy(id, in: store)
+
+        #expect(written == id)
+        #expect(NSPasteboard.general.string(forType: .string) == id)
+        await store.close()
+    }
+
     @Test("A hidden but selected bead is still copied")
     func copiesHiddenSelection() async {
         let store = await Fixture.loadedStore()

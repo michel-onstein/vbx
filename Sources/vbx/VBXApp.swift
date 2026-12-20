@@ -283,6 +283,14 @@ struct VBXCommands: Commands {
                 .disabled(!CommandLineTool.isAvailable)
         }
 
+        // Find… focuses the bead search field. Where a focused text view has a
+        // find of its own it gets the key instead (``SearchFieldFocus``).
+        CommandGroup(after: .textEditing) {
+            Button("Find…") { SearchFieldFocus.perform() }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(store?.isSearchFieldPresent != true)
+        }
+
         CommandMenu("View") {
             // The same list the toolbar and the sidebar read, so a command
             // cannot switch to a surface neither of them offers. Without a
