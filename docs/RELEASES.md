@@ -7,6 +7,17 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.41.3 — 2026-12-20
+
+### Fixes
+
+- feat(ui): search matches are highlighted in the list, inspector, board and graph (vbx-ybyh)
+- fix(graph): two-finger swipes pan the graph again (vbx-81d6)
+- fix(ui): selecting Flow no longer freezes the app on a large workspace (vbx-m39s.1)
+- docs: wrap work log line (vbx-hz31)
+- feat(inspector): copy the bead id from a hover button in the header (vbx-hz31)
+- feat(search): Cmd-F focuses the bead search field (vbx-z2ly)
+
 ## 0.41.2 — 2026-12-19
 
 ### Fixes
