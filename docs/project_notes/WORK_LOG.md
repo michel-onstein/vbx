@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — The Flow surface stays responsive on a large workspace (vbx-m39s.1)
+
+The label flow matrix is drawn rather than composed: lazy rows, one `Canvas` per row, the heat scale's peak computed
+once, and a hover readout in place of per-cell tooltips. Selecting Flow on 240 labels went from minutes of frozen window
+to 0.05 s of layout, and the surface shows a progress indicator while the workspace is still loading.
+
 ## 2026-12-20 — Copy-ID button on hover in the inspector header (vbx-hz31)
 
 The inspector's bead id now shows a small `doc.on.doc` button while the pointer is over the id row (`CopyableIDLabel`).

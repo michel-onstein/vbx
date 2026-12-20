@@ -4,6 +4,18 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-20 — Selecting Flow froze the app on a large workspace (vbx-m39s.1)
+
+**Symptom:** choosing the Flow surface on a workspace with a few hundred labels held the window for minutes. **Cause:**
+not the engine — the label flow is read with the workspace — but the view: a `Grid` of one `Button` per cell, laid out
+eagerly, and each cell's colour asked `LabelFlow.peakCount`, a walk of the whole matrix. O(N⁴) on the main actor; 240
+labels took 7.5 s to lay out and about 150 s before a test rendering it returned. **Fix:** the peak is computed once
+per body, rows sit in a `LazyVStack`, and each row's cells are one `Canvas`; clicks and a hover readout (the old
+per-cell tooltip) map a point to a cell through `FlowMatrixGeometry`. A progress indicator replaces "No cross-label
+flow" while the workspace is still loading. 240 labels now lay out in 0.05 s. **Regression tests:** `Selecting Flow on
+240 labels lays out in well under a second`, `The large matrix still draws its heat map` and `A point maps to the cell
+drawn under it` (`Tests/VBXUITests/FlowMatrixPerformanceTests.swift`).
+
 ## 2026-12-19 — A recipe's unblock credit ignored its type, assignee and repo filters (vbx-n8pu)
 
 **Symptom:** under a recipe filtering on type, assignee or repo, a pick was credited with unblocking beads the recipe
