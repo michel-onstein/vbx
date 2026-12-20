@@ -90,8 +90,9 @@ func writeLargeWorkspace(t *testing.T, count int) string {
 
 // An export of a 3,000-bead workspace took over five minutes, where it now
 // takes about five seconds, nearly all of it bv's own detectors (vbx-m39s.3).
-// The bound is loose enough for a slow CI runner and tight enough that the old
-// cost cannot hide under it.
+// The bound is two minutes, not a few seconds: CI's macOS runner, running this
+// alongside the Swift suite, took 37.8 s where a laptop takes 5 s. The old cost,
+// over five minutes on that laptop, still cannot hide under it.
 func TestExportReportOnALargeWorkspaceIsFast(t *testing.T) {
 	if testing.Short() {
 		t.Skip("generates and exports a 3,000-bead workspace")
@@ -110,8 +111,8 @@ func TestExportReportOnALargeWorkspaceIsFast(t *testing.T) {
 	if !strings.Contains(r.Content, "Global Backlog Capacity") {
 		t.Error("the export has no decision intel; the bound measured nothing")
 	}
-	if elapsed > 20*time.Second {
-		t.Errorf("export of 3,000 beads took %v; want a few seconds", elapsed)
+	if elapsed > 2*time.Minute {
+		t.Errorf("export of 3,000 beads took %v; want well under two minutes", elapsed)
 	}
 }
 
