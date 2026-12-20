@@ -204,7 +204,9 @@ struct IssueListView: View {
                 DrawnContext(
                     filteredLabels: store.query.labels,
                     hasGitRepository: store.hasGitRepository,
-                    pageRankStatus: store.metrics.status?.pageRank))
+                    pageRankStatus: store.metrics.status?.pageRank,
+                    searchText: store.query.searchText)),
+            highlightQuery: store.query.searchText
         )
         // Shows where columns were hidden, and brings them back on a
         // double-click. Drawn over the table because a styled divider is not
@@ -265,7 +267,8 @@ struct IssueListView: View {
             DirtyMarkCell(mark: store.dirtyBeads.mark(for: row.id))
 
         case SortColumn.id.rawValue:
-            Text(row.issue.id).monospaced().font(.callout)
+            SearchHighlight.text(row.issue.id, query: store.query.searchText)
+                .monospaced().font(.callout)
 
         case SortColumn.priority.rawValue:
             Text(row.issue.priorityLabel)
@@ -642,6 +645,8 @@ struct DrawnContext: Hashable {
     let filteredLabels: Set<String>
     let hasGitRepository: Bool
     let pageRankStatus: MetricStatusEntry?
+    /// The ID cell marks the search's matches; typing changes no bead.
+    var searchText: String = ""
 }
 
 struct IssueRow: Identifiable, Hashable {

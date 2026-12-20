@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — Search matches are highlighted on screen (vbx-ybyh)
+
+Typing in the toolbar search now marks the matched text in the list's ID and title cells, the inspector's title, board
+cards and graph node labels. The ranges come from `IssueQuery.matchRanges`, which shares `matchTier` with
+`fuzzyScore`, so a highlight is exactly why the bead matched. The search is in `BeadTable`'s row fingerprint and
+`DrawnContext`; clearing it clears every mark. Snapshot tests in `SearchHighlightTests` count the highlight's colour in
+each matched region.
+
 ## 2026-12-20 — Two-finger swipes pan the graph through the window's dispatch (vbx-81d6)
 
 `GraphScrollCatcher` no longer uses an `NSEvent` local monitor. Its view hit-tests for scroll events only and pans in

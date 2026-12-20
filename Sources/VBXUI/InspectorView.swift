@@ -68,7 +68,7 @@ struct InspectorView: View {
                 Spacer()
                 StatusChip(status: issue.status)
             }
-            Text(issue.title)
+            SearchHighlight.text(issue.title, query: store.query.searchText)
                 .font(.title3.weight(.medium))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

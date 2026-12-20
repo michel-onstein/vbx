@@ -438,21 +438,9 @@ public struct IssueQuery: Sendable {
         var best: Int?
 
         func consider(_ h: String, weight: Int, subsequence: Bool = true) {
-            guard !h.isEmpty else { return }
-            var score: Int?
-            if h == q {
-                score = 1000
-            } else if h.hasPrefix(q) {
-                score = 700
-            } else if h.contains(q) {
-                score = 400
-            } else if subsequence, isSubsequence(q, of: h) {
-                score = 150
-            }
-            if let s = score {
-                let total = s + weight
-                if best == nil || total > best! { best = total }
-            }
+            guard let tier = matchTier(h, loweredQuery: q, subsequence: subsequence) else { return }
+            let total = tier.score + weight
+            if best == nil || total > best! { best = total }
         }
 
         consider(key.id, weight: 60)
@@ -461,6 +449,82 @@ public struct IssueQuery: Sendable {
         consider(key.assignee, weight: 10)
         consider(key.description, weight: 0, subsequence: false)
         return best
+    }
+
+    /// How a lowercased query matches one lowercased field, strongest first.
+    ///
+    /// The one statement of the matching rule: ``fuzzyScore(key:loweredQuery:)``
+    /// scores with it and ``matchRanges(in:query:subsequence:)`` highlights
+    /// with it, so what is drawn as a match cannot drift from what filtered.
+    enum MatchTier {
+        case exact, prefix, substring, subsequence
+
+        var score: Int {
+            switch self {
+            case .exact: 1000
+            case .prefix: 700
+            case .substring: 400
+            case .subsequence: 150
+            }
+        }
+    }
+
+    static func matchTier(_ h: String, loweredQuery q: String, subsequence: Bool) -> MatchTier? {
+        guard !h.isEmpty else { return nil }
+        if h == q { return .exact }
+        if h.hasPrefix(q) { return .prefix }
+        if h.contains(q) { return .substring }
+        if subsequence, isSubsequence(q, of: h) { return .subsequence }
+        return nil
+    }
+
+    /// Where `query` matches `text`, by the rule the search filter scores
+    /// with — so a highlight on screen is exactly why the bead matched.
+    ///
+    /// The query is trimmed and lowercased as ``rank(_:query:keys:)`` does. An
+    /// exact, prefix or substring match is one range; a scattered subsequence
+    /// is a range per run of matched characters, taken greedily as
+    /// ``isSubsequence(_:of:)`` takes them. `subsequence` is false for a field
+    /// the filter matches by substring only (the description). Empty when the
+    /// field does not match, or when lowercasing changed the text's length and
+    /// an offset could not be mapped back onto it. Presentation, not a metric.
+    public static func matchRanges(
+        in text: String, query: String, subsequence: Bool = true
+    ) -> [Range<String.Index>] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+        let h = text.lowercased()
+        guard let tier = matchTier(h, loweredQuery: q, subsequence: subsequence),
+            h.count == text.count
+        else { return [] }
+
+        var offsets: [Range<Int>] = []
+        switch tier {
+        case .exact:
+            offsets = [0..<h.count]
+        case .prefix:
+            offsets = [0..<q.count]
+        case .substring:
+            guard let r = h.range(of: q) else { return [] }
+            offsets = [
+                h.distance(from: h.startIndex, to: r.lowerBound)..<h.distance(
+                    from: h.startIndex, to: r.upperBound)
+            ]
+        case .subsequence:
+            var i = q.startIndex
+            for (offset, ch) in h.enumerated() where i != q.endIndex && ch == q[i] {
+                if let last = offsets.last, last.upperBound == offset {
+                    offsets[offsets.count - 1] = last.lowerBound..<offset + 1
+                } else {
+                    offsets.append(offset..<offset + 1)
+                }
+                i = q.index(after: i)
+            }
+        }
+        return offsets.map {
+            let lower = text.index(text.startIndex, offsetBy: $0.lowerBound)
+            return lower..<text.index(lower, offsetBy: $0.count)
+        }
     }
 
     /// True when every character of `needle` appears in `haystack` in order.

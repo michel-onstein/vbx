@@ -92,6 +92,11 @@ struct BeadTable: NSViewRepresentable {
     /// status. Part of every row's fingerprint, so a change to it reloads.
     var drawnContext: AnyHashable = AnyHashable(0)
 
+    /// The search whose matches the editable cells mark. Part of every row's
+    /// fingerprint: typing changes no bead, so without it the highlights would
+    /// stay as they were drawn for the previous query.
+    var highlightQuery: String = ""
+
     /// Everything a row's appearance depends on, as one value compared by
     /// equality. See ``Coordinator/fingerprint(of:)``.
     struct RowFingerprint: Hashable {
@@ -100,6 +105,7 @@ struct BeadTable: NSViewRepresentable {
         let refusal: String?
         let accessories: [String]
         let context: AnyHashable
+        let highlightQuery: String
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -261,7 +267,8 @@ struct BeadTable: NSViewRepresentable {
                         mark: parent.uncommittedReason(row.id),
                         refusal: parent.editRefusal(row.id),
                         accessories: editable.map { parent.accessories($0, row).key },
-                        context: parent.drawnContext))
+                        context: parent.drawnContext,
+                        highlightQuery: parent.highlightQuery))
             }
             return hasher.finalize()
         }
@@ -398,7 +405,8 @@ struct BeadTable: NSViewRepresentable {
                     ?? EditableCell(identifier: identifier, delegate: self)
                 cell.configure(
                     text: parent.editableText(spec, beadRow), rowID: beadRow.id,
-                    accessories: parent.accessories(spec, beadRow))
+                    accessories: parent.accessories(spec, beadRow),
+                    highlightQuery: parent.highlightQuery)
                 return cell
             }
 
@@ -818,11 +826,26 @@ final class EditableCell: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func setEditable(_ editable: Bool) { field.isEditable = editable }
+    /// Opening the editor drops the search highlight: the field editor would
+    /// otherwise carry the marked background into the text being typed.
+    func setEditable(_ editable: Bool) {
+        if editable { field.stringValue = field.stringValue }
+        field.isEditable = editable
+    }
 
-    func configure(text: String, rowID: Issue.ID, accessories: CellAccessories = .none) {
+    /// `highlightQuery` marks the search's matches in the text; empty draws it
+    /// plain.
+    func configure(
+        text: String, rowID: Issue.ID, accessories: CellAccessories = .none,
+        highlightQuery: String = ""
+    ) {
         self.rowID = rowID
-        field.stringValue = text
+        if IssueQuery.matchRanges(in: text, query: highlightQuery).isEmpty {
+            field.stringValue = text
+        } else {
+            field.attributedStringValue = SearchHighlight.nsAttributed(
+                text, query: highlightQuery, font: field.font)
+        }
         for (host, view) in [(leadingHost, accessories.leading), (trailingHost, accessories.trailing)] {
             host.rootView = view ?? AnyView(EmptyView())
             host.isHidden = view == nil
