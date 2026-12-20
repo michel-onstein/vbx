@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — Cmd-F focuses the bead search field (vbx-z2ly)
+
+An Edit-menu Find… (⌘F) command focuses the toolbar's "Search beads" field. It is enabled whenever the field is on screen
+(`ProjectStore.isSearchFieldPresent`: a workspace is loaded, on every surface) and disabled in the empty, loading and
+error states. A focused text view with its own find keeps the key. Focus is found through the window's view tree
+(`SearchFieldFocus`) because `searchFocused` is macOS 15 and the app targets 14.
+
 ## 2026-12-19 — The recipe's unblock scope filters on type, assignee and repo (vbx-n8pu)
 
 The set a recipe pick may be credited with unblocking is built, as bv v0.30.0's `RecipeUnblockIDs` builds it, from the
