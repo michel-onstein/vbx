@@ -951,7 +951,7 @@ check turns it into something the build says out loud, with a one-line answer.
 
 ## ADR-019 — The graph's camera is a value, and the trackpad reaches it through a monitor
 
-**Date:** 2026-08-24 · **Status:** Accepted
+**Date:** 2026-08-24 · **Status:** Accepted; part two amended 2026-12-20 (vbx-81d6)
 
 **Context.** The graph could be zoomed only with two buttons and panned only by
 holding the mouse down and dragging. On a laptop that is the wrong shape for the
@@ -1021,6 +1021,23 @@ entirely to SwiftUI.
   outside it is refused. The failure this last one guards is an overlay that
   ends up zero-sized, which is indistinguishable from a gesture the system never
   delivered.
+
+**Amended 2026-12-20 (vbx-81d6): the scroll arrives through the window's
+dispatch, not a monitor.** In the running app a two-finger swipe moved nothing.
+The monitor matched a scroll to the graph by re-deriving what AppKit's dispatch
+already decides — which window, which rectangle — from `event.window` and
+`locationInWindow`, and any disagreement between the two copies drops the
+event silently. The catcher's view now answers `hitTest(_:)` only while
+`NSApp.currentEvent` is a `.scrollWheel`, and implements `scrollWheel(with:)`.
+The objection above to a hit-testing view was that it takes every click; one
+that hit-tests for scrolls alone takes none — a click, a drag, a hover and a
+pinch (`.magnify`) still fall through to SwiftUI. Consumption is unchanged:
+`scrollWheel(with:)` does not pass the event up. Delivery is now partly
+assertable after all: a synthesised scroll, dequeued so it becomes the current
+event and handed to an on-screen window's `sendEvent`, reaches the catcher over
+the graph and nothing beside it (`scrollReachesTheCatcherThroughTheWindow`).
+Whether the trackpad driver produces the event is still the one thing a test
+cannot answer.
 
 ---
 

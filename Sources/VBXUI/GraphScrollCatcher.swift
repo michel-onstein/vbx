@@ -10,96 +10,70 @@ import SwiftUI
 /// transform inside a `Canvas`, not a scrolled subview, and wrapping it would
 /// hand the offset to a container that knows nothing about the zoom.
 ///
-/// ## Why a monitor rather than a view that takes the event
+/// ## Why a view that hit-tests for scrolls only
 ///
-/// A scroll event is delivered to the view the pointer is over. An `NSView`
-/// that returns itself from `hitTest(_:)` would receive it — and would also
-/// receive every click, taking the tap-to-select and drag-to-pan gestures away
-/// from SwiftUI and putting them on the responder chain to be forwarded by
-/// hand. ADR-014 is the record of what that costs. A local monitor sees the
-/// event before delivery without being in the hit-testing path at all, so this
-/// view stays as invisible to the mouse as ``BeadLinkCursors``: it exists to be
-/// a rectangle in a window, and the rectangle is what scopes the monitor.
+/// A scroll event is delivered to the view the pointer is over: the window
+/// hit-tests its content at the event's location and sends `scrollWheel(with:)`
+/// to whatever answers. So the catcher answers — but only while the event being
+/// dispatched *is* a scroll. For a click, a drag, a hover or a pinch it returns
+/// `nil` and the hit test falls through to SwiftUI beneath it, so selection,
+/// the drag-pan and the pinch stay SwiftUI's gestures and nothing has to be
+/// forwarded along the responder chain (ADR-014 is the record of what that
+/// costs).
+///
+/// The window's own dispatch is the route because it is the route macOS
+/// guarantees. This used to be an `NSEvent` local monitor that matched a
+/// scroll against the catcher by `event.window` and `locationInWindow` — a
+/// second copy of the scoping AppKit already does when it dispatches — and in
+/// the running app a two-finger swipe moved nothing (vbx-81d6). Delivered by
+/// the window, a scroll cannot be matched to the wrong window or the wrong
+/// rectangle: the window that got it is the one it is dispatched in, and the
+/// view under the pointer is the one it goes to.
 struct GraphScrollCatcher: NSViewRepresentable {
     /// Called with the pan, in screen points, for each scroll event over the
     /// view.
     var onScroll: (CGSize) -> Void
 
-    func makeNSView(context: Context) -> NSView {
+    func makeNSView(context: Context) -> ScrollCatchingView {
         let view = ScrollCatchingView()
-        context.coordinator.view = view
-        context.coordinator.install()
+        view.onScroll = onScroll
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
+    func updateNSView(_ nsView: ScrollCatchingView, context: Context) {
         // The closure captures this render's state, so it has to be replaced
         // rather than installed once: a stale one pans a camera that no longer
         // exists.
-        context.coordinator.onScroll = onScroll
+        nsView.onScroll = onScroll
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onScroll: onScroll) }
-
-    /// A rectangle that never takes a click.
-    ///
-    /// The whole point is to leave the mouse to SwiftUI — selection, hover and
-    /// the drag-pan are all still its gestures — while giving the monitor a
-    /// frame to test a scroll's location against.
+    /// A rectangle that takes scrolls and never a click.
     final class ScrollCatchingView: NSView {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
+        var onScroll: ((CGSize) -> Void)?
 
-    final class Coordinator {
-        var onScroll: (CGSize) -> Void
-        weak var view: NSView?
-        private var monitor: Any?
-
-        init(onScroll: @escaping (CGSize) -> Void) {
-            self.onScroll = onScroll
-        }
-
-        func install() {
-            guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                MainActor.assumeIsolated { self?.handle(event) ?? event }
-            }
-        }
-
-        deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-        }
-
-        /// Consumes a scroll over the graph; passes everything else through.
+        /// Answers a hit test only while a scroll is being dispatched.
         ///
-        /// The local event monitor fires on the main thread, so hopping into
-        /// `MainActor` isolation is sound — the same reasoning as
-        /// ``TerminalKeyCatcher``.
-        @MainActor
-        func handle(_ event: NSEvent) -> NSEvent? {
-            // Scoped by window as well as by rectangle: with two workspaces
-            // open, both graphs have a catcher at the same place on screen, and
-            // the one being scrolled is the one whose window got the event.
-            guard let view, let window = view.window, event.window === window,
-                GraphScrollCatcher.isOverGraph(event.locationInWindow, in: view)
-            else { return event }
+        /// AppKit hit-tests for a scroll with `NSApp.currentEvent` set to the
+        /// scroll, and for a click, a hover or a cursor update with that event
+        /// instead — so the current event is what tells the two apart.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            GraphScrollCatcher.takes(NSApp.currentEvent) ? super.hitTest(point) : nil
+        }
 
+        override func scrollWheel(with event: NSEvent) {
+            guard let onScroll else { return super.scrollWheel(with: event) }
+            // Consumed: not passed up, so nothing enclosing the graph scrolls
+            // as well.
             onScroll(GraphScrollCatcher.translation(of: event))
-            // Consumed, so nothing enclosing the graph scrolls as well.
-            return nil
         }
     }
 
-    /// Whether a scroll at `locationInWindow` happened over the graph.
+    /// Whether the catcher answers a hit test made while `event` is dispatched.
     ///
-    /// Split out because it is the half of the monitor that can be asserted: a
-    /// synthesised scroll event carries no window, so a test cannot post one
-    /// and watch it arrive, but it *can* host the catcher for real and ask
-    /// whether a point lands on it. That covers what actually goes wrong here —
-    /// an overlay that ended up with a zero frame, or a coordinate conversion
-    /// that forgot AppKit's origin is the bottom-left.
-    static func isOverGraph(_ locationInWindow: CGPoint, in view: NSView) -> Bool {
-        view.bounds.contains(view.convert(locationInWindow, from: nil))
+    /// A scroll only. A click, a drag, a hover and a pinch (`.magnify`) belong
+    /// to SwiftUI's gestures on the canvas beneath.
+    static func takes(_ event: NSEvent?) -> Bool {
+        event?.type == .scrollWheel
     }
 
     /// The pan one scroll event asks for, in screen points.

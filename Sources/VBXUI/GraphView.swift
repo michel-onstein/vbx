@@ -15,6 +15,8 @@ struct GraphCanvas: View {
     var selection: String?
     var hovered: String?
     var camera = GraphCamera()
+    /// The toolbar search, whose matches are marked behind each node's label.
+    var searchText = ""
 
     /// The largest PageRank, taken once when the canvas is built. `radius(for:)`
     /// runs for every node in `draw` and again in `node(at:)`; scanning the
@@ -29,7 +31,8 @@ struct GraphCanvas: View {
         pageRank: [String: Double]?,
         selection: String? = nil,
         hovered: String? = nil,
-        camera: GraphCamera = GraphCamera()
+        camera: GraphCamera = GraphCamera(),
+        searchText: String = ""
     ) {
         self.layout = layout
         self.issuesByID = issuesByID
@@ -38,6 +41,7 @@ struct GraphCanvas: View {
         self.selection = selection
         self.hovered = hovered
         self.camera = camera
+        self.searchText = searchText
         self.maxPageRank = pageRank?.values.max() ?? 0
     }
 
@@ -107,10 +111,41 @@ struct GraphCanvas: View {
                 context.stroke(Circle().path(in: rect), with: .color(.yellow), lineWidth: 2)
             }
 
-            let label = Text(node.id).font(.system(size: 9, weight: .medium))
-            context.draw(
-                context.resolve(label.foregroundStyle(.primary)),
-                at: CGPoint(x: node.position.x, y: node.position.y + r + 9))
+            let labelCenter = CGPoint(x: node.position.x, y: node.position.y + r + 9)
+            drawSearchHighlight(for: node.id, centredAt: labelCenter, in: &context)
+            let label = Text(node.id).font(Self.labelFont)
+            context.draw(context.resolve(label.foregroundStyle(.primary)), at: labelCenter)
+        }
+    }
+
+    private static let labelFont = Font.system(size: 9, weight: .medium)
+
+    /// Marks the search's matches behind a node's label.
+    ///
+    /// A `Canvas` draws a resolved `Text` without its background attributes,
+    /// so the marks are rectangles measured from the label's own prefixes:
+    /// the width of the text up to each match's start and end.
+    private func drawSearchHighlight(
+        for id: String, centredAt center: CGPoint, in context: inout GraphicsContext
+    ) {
+        let ranges = IssueQuery.matchRanges(in: id, query: searchText)
+        guard !ranges.isEmpty else { return }
+        func width(_ s: Substring) -> CGFloat {
+            context.resolve(Text(String(s)).font(Self.labelFont))
+                .measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 100)).width
+        }
+        let full = context.resolve(Text(id).font(Self.labelFont))
+            .measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 100))
+        let left = center.x - full.width / 2
+        for range in ranges {
+            let start = width(id[..<range.lowerBound])
+            let end = width(id[..<range.upperBound])
+            let rect = CGRect(
+                x: left + start - 1, y: center.y - full.height / 2,
+                width: end - start + 2, height: full.height)
+            context.fill(
+                RoundedRectangle(cornerRadius: 2).path(in: rect),
+                with: .color(SearchHighlight.color))
         }
     }
 
@@ -171,7 +206,8 @@ struct GraphView: View {
             pageRank: store.metrics.pageRank,
             selection: store.focusedID,
             hovered: hovered,
-            camera: camera
+            camera: camera,
+            searchText: store.query.searchText
         )
     }
 

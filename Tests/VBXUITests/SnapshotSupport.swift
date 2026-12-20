@@ -285,6 +285,37 @@ struct RenderResult {
         return Double(differing) / Double((maxX - minX) * (maxY - minY))
     }
 
+    /// The fraction of pixels within `region` (points from the top-left) drawn
+    /// in the search highlight's yellow — strongly red and green, weakly blue.
+    ///
+    /// Ink coverage counts text too, so it cannot say a *highlight* was drawn;
+    /// this counts only the mark's own colour, which neither text nor the
+    /// window's neutral ground has.
+    func highlightCoverage(in region: CGRect) -> Double {
+        guard let data = image.dataProvider?.data, let ptr = CFDataGetBytePtr(data) else { return 0 }
+        let bytesPerPixel = image.bitsPerPixel / 8
+        let bytesPerRow = image.bytesPerRow
+        guard bytesPerPixel >= 3 else { return 0 }
+        let scale = CGFloat(width) / CGFloat(pointWidth)
+        let minX = max(0, Int(region.minX * scale))
+        let minY = max(0, Int(region.minY * scale))
+        let maxX = min(width, Int(region.maxX * scale))
+        let maxY = min(height, Int(region.maxY * scale))
+        guard minX < maxX, minY < maxY else { return 0 }
+        var yellow = 0
+        for y in minY..<maxY {
+            for x in minX..<maxX {
+                let o = y * bytesPerRow + x * bytesPerPixel
+                // Red and blue by magnitude rather than by offset, so the test
+                // holds whichever of RGBA and BGRA the bitmap was drawn in.
+                let p0 = Int(ptr[o]), g = Int(ptr[o + 1]), p2 = Int(ptr[o + 2])
+                let r = max(p0, p2), b = min(p0, p2)
+                if r > 170, g > 150, r - b > 50, g - b > 45 { yellow += 1 }
+            }
+        }
+        return Double(yellow) / Double((maxX - minX) * (maxY - minY))
+    }
+
     /// The mean colour, for comparing two renders of the same thing.
     ///
     /// Ink coverage cannot see a background tint — a plain row and a tinted row

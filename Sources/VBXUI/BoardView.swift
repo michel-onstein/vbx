@@ -95,7 +95,8 @@ struct BoardCard: View {
                 Image(systemName: issue.type.symbolName)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                Text(issue.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                SearchHighlight.text(issue.id, query: store.query.searchText)
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
                 Spacer()
                 if store.actionable.contains(issue.id) {
                     Image(systemName: "bolt.fill")
@@ -107,7 +108,7 @@ struct BoardCard: View {
                     .foregroundStyle(issue.priority <= 1 ? .orange : .secondary)
             }
 
-            Text(issue.title)
+            SearchHighlight.text(issue.title, query: store.query.searchText)
                 .font(.callout)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)

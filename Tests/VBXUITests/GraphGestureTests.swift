@@ -5,9 +5,10 @@ import VBXCore
 
 @testable import VBXUI
 
-/// The trackpad reaches the graph through two things that can be asserted —
-/// ``GraphCamera``'s arithmetic and ``GraphScrollCatcher``'s reading of a scroll
-/// event — and one that cannot: whether macOS delivers the gesture at all. That
+/// The trackpad reaches the graph through three things that can be asserted —
+/// ``GraphCamera``'s arithmetic, ``GraphScrollCatcher``'s reading of a scroll
+/// event, and the window's dispatch of a scroll to the catcher — and one that
+/// cannot: whether the trackpad driver produces the gesture at all. That
 /// is the same split ADR-014 records for a click inside a table, and the reason
 /// the camera is a value type rather than a pair of `@State` numbers.
 @MainActor
@@ -213,29 +214,56 @@ struct GraphGestureTests {
         #expect(GraphScrollCatcher.translation(of: wheel) == CGSize(width: 0, height: 16))
     }
 
-    @Test("The catcher covers the graph, and knows what is outside it")
-    func catcherGeometry() throws {
-        // Hosted for real, because this is the half of the monitor a test can
-        // reach: whether the overlay got a frame, and whether a window-space
-        // point converts into it correctly. A zero-sized overlay would match no
-        // scroll at all and look exactly like a gesture macOS never delivered.
-        let size = CGSize(width: 400, height: 300)
+    /// A scroll at `point` in a window placed at the screen's origin.
+    ///
+    /// A synthesised event carries no window, and its `locationInWindow` is
+    /// then in screen coordinates — so with the window at the origin the two
+    /// coincide, and the window dispatches it to the view under `point`.
+    private func scroll(at point: CGPoint, dx: Int32, dy: Int32) throws -> NSEvent {
+        let cg = try #require(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                wheel1: dy, wheel2: dx, wheel3: 0))
+        let screenHeight = try #require(NSScreen.screens.first).frame.height
+        cg.location = CGPoint(x: point.x, y: screenHeight - point.y)
+        return try #require(NSEvent(cgEvent: cg))
+    }
+
+    /// Dispatches `event` the way the run loop does: dequeued first, which is
+    /// what makes it `NSApp.currentEvent`, then sent to the window.
+    private static func dispatch(_ event: NSEvent, to window: NSWindow) {
+        NSApp.postEvent(event, atStart: true)
+        let dequeued = NSApp.nextEvent(
+            matching: .any, until: .distantPast, inMode: .default, dequeue: true)
+        window.sendEvent(dequeued ?? event)
+    }
+
+    @Test("A scroll the window dispatches over the graph pans it, and nowhere else")
+    func scrollReachesTheCatcherThroughTheWindow() throws {
+        // vbx-81d6: the catcher was a local event monitor, which matched a
+        // scroll to the graph by `event.window` and `locationInWindow`. It saw
+        // the events a test could post and none of a real trackpad's: a
+        // two-finger swipe moved nothing. The window's own dispatch is what
+        // macOS guarantees for a real swipe, so that is what is asserted here —
+        // the graph's left half catches, the right half is another pane.
+        var pans: [CGSize] = []
         let host = Self.hosted(
-            Color.clear.overlay { GraphScrollCatcher { _ in } }, size: size)
+            HStack(spacing: 0) {
+                Color.clear.overlay { GraphScrollCatcher { pans.append($0) } }
+                    .frame(width: 200)
+                Color.clear.frame(width: 200)
+            },
+            size: CGSize(width: 400, height: 300))
+        let window = try #require(host.window)
+        defer { window.close() }
 
-        let catcher = try #require(
-            Self.catcher(in: host), "the catcher was never added to the hierarchy")
-        #expect(catcher.bounds.width == size.width)
-        #expect(catcher.bounds.height == size.height)
+        Self.dispatch(try scroll(at: CGPoint(x: 100, y: 150), dx: -7, dy: 12), to: window)
+        #expect(pans == [CGSize(width: -7, height: 12)])
 
-        // Window coordinates: the hosting view fills the window, so the middle
-        // of one is the middle of the other.
-        #expect(GraphScrollCatcher.isOverGraph(CGPoint(x: 200, y: 150), in: catcher))
-        #expect(GraphScrollCatcher.isOverGraph(CGPoint(x: 1, y: 1), in: catcher))
         // Outside: a scroll over another pane must pass through untouched, or
         // the graph steals scrolling from the rest of the window.
-        #expect(!GraphScrollCatcher.isOverGraph(CGPoint(x: 460, y: 150), in: catcher))
-        #expect(!GraphScrollCatcher.isOverGraph(CGPoint(x: 200, y: -20), in: catcher))
+        Self.dispatch(try scroll(at: CGPoint(x: 300, y: 150), dx: 5, dy: 5), to: window)
+        #expect(pans.count == 1)
     }
 
     /// Hosts a view in a window, laid out — `Snapshot.render` draws and
@@ -247,31 +275,34 @@ struct GraphGestureTests {
         let window = NSWindow(
             contentRect: host.frame, styleMask: [.borderless],
             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = host
         window.setFrame(host.frame, display: true)
+        // On screen, because a window does not dispatch a scroll it is not
+        // showing.
+        window.orderFrontRegardless()
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         host.layoutSubtreeIfNeeded()
         return host
     }
 
-    /// The catcher's own view, wherever SwiftUI put it.
-    private static func catcher(in view: NSView) -> NSView? {
-        if view is GraphScrollCatcher.ScrollCatchingView { return view }
-        for subview in view.subviews {
-            if let found = catcher(in: subview) { return found }
-        }
-        return nil
-    }
-
-    @Test("The scroll catcher never takes a click")
-    func catcherIsInvisibleToTheMouse() {
+    @Test("The scroll catcher answers a hit test for a scroll, never for a click")
+    func catcherTakesOnlyScrolls() throws {
         // The mouse belongs to SwiftUI: selection is a tap, panning is a drag,
-        // and hover draws the highlight. A view that hit-tests would take all
-        // three and have to hand them back along the responder chain.
-        let view = GraphScrollCatcher.ScrollCatchingView(
-            frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-        #expect(view.hitTest(NSPoint(x: 200, y: 150)) == nil)
+        // hover draws the highlight, and a pinch is `MagnifyGesture`. A view
+        // that hit-tested for those would take them all and have to hand them
+        // back along the responder chain.
+        #expect(GraphScrollCatcher.takes(try scroll(dx: 0, dy: 3, units: .pixel)))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .mouseMoved, .rightMouseDown] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: 1))
+            #expect(!GraphScrollCatcher.takes(event), "took a \(type)")
+        }
+        #expect(!GraphScrollCatcher.takes(nil))
     }
 
     // MARK: - Pixels

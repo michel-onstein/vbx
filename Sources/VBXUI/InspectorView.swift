@@ -64,11 +64,11 @@ struct InspectorView: View {
     private func header(_ issue: Issue) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(issue.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                CopyableIDLabel(id: issue.id, store: store)
                 Spacer()
                 StatusChip(status: issue.status)
             }
-            Text(issue.title)
+            SearchHighlight.text(issue.title, query: store.query.searchText)
                 .font(.title3.weight(.medium))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

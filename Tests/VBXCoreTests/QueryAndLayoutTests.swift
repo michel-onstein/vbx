@@ -322,3 +322,38 @@ func searchKeysFallBackForUnknownBead() {
     let changed = Issue(id: "b", title: "Brand new")
     #expect(IssueQuery.rank([changed], query: "brand", keys: keys).map(\.id) == ["b"])
 }
+
+@Test("Match ranges follow the filter's own matching tiers")
+func matchRangesFollowTheFilter() {
+    let title = "Dependency Graph canvas"
+    func marked(_ text: String, _ query: String, subsequence: Bool = true) -> [String] {
+        IssueQuery.matchRanges(in: text, query: query, subsequence: subsequence).map { String(text[$0]) }
+    }
+    // Substring: one range, in the original case.
+    #expect(marked(title, "graph") == ["Graph"])
+    // Prefix and exact, after the trim and lowercasing `rank` applies.
+    #expect(marked(title, "  DEP ") == ["Dep"])
+    #expect(marked("vbx-12", "VBX-12") == ["vbx-12"])
+    // A scattered subsequence marks each run of matched characters.
+    #expect(marked("synchronise", "snc") == ["s", "nc"])
+    #expect(marked("abcxde", "abde") == ["ab", "de"])
+    // No match, an empty query and the description's substring-only rule.
+    #expect(marked(title, "zzz").isEmpty)
+    #expect(marked(title, "   ").isEmpty)
+    #expect(marked("alpha beta", "abt", subsequence: false).isEmpty)
+}
+
+@Test("A field has match ranges exactly when the filter scores it")
+func matchRangesAgreeWithTheScore() {
+    let titles = ["Swift facade over the C ABI", "Kanban board", "synchronise", "Time-travel scrubber"]
+    for title in titles {
+        for query in ["swift", "kb", "board", "snc", "zz", "trv", "c abi", "x"] {
+            let bead = Issue(id: "q1", title: title)
+            // The id cannot match any of these queries, so the score is the title's.
+            let scored = IssueQuery.fuzzyScore(issue: bead, query: query) != nil
+            #expect(
+                !IssueQuery.matchRanges(in: title, query: query).isEmpty == scored,
+                "\(query) in \(title)")
+        }
+    }
+}
