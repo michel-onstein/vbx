@@ -1335,6 +1335,35 @@ def test_version_bump() -> None:
               subprocess.run(["git", "tag"], cwd=failing, capture_output=True,
                              text=True).stdout.strip() == "")
 
+        # A merge-commit PR (vbx-6jt3): its side-branch commits carry no `(#N)`
+        # and the merge commit is the only place the PR number is. PR #207 was
+        # one, carried semver:minor, and was tagged a patch.
+        merged = Path(raw) / "merged"
+        bump_repo(merged)
+        commit(merged, "Base")
+        run_bump(merged)
+        env = {**os.environ, **GIT_ENV}
+        git = lambda *a: subprocess.run(["git", *a], cwd=merged, check=True,
+                                        capture_output=True, env=env)
+        git("checkout", "-qb", "side")
+        commit(merged, "feat: add a thing")
+        commit(merged, "fix: mend a thing")
+        git("checkout", "-q", "-")
+        git("merge", "--no-ff", "-q", "side", "-m",
+            "Merge pull request #9 from someone/side", "-m", "Add the thing")
+        gh = stub / "gh"
+        gh.write_text("#!/bin/sh\necho semver:minor\n")
+        result = subprocess.run([str(merged / "scripts" / "version-bump.sh"), "--dry-run"],
+                                cwd=merged, capture_output=True, text=True, env=stub_env)
+        check("a merge-commit PR's label sets the level",
+              "0.0.1 -> 0.1.0 (minor)" in result.stdout, result.stdout.strip())
+        check("...once, for the whole merge, titled from the PR",
+              result.stdout.count("Change: minor") == 1
+              and "Change: minor: Add the thing (#9)" in result.stdout, result.stdout.strip())
+        check("...and its side commits are not read as unlabelled",
+              "no-pr-reference" not in result.stdout, result.stdout.strip())
+        gh.write_text("#!/bin/sh\necho 'HTTP 401' >&2\nexit 1\n")
+
         again = Path(raw) / "again"
         bump_repo(again)
         commit(again, "Do a thing")

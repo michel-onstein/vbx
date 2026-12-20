@@ -176,6 +176,18 @@ them.
   `RawRepresentable` coding defaults encode the *raw value*, so `rawValue`
   re-enters itself and the stack overflows — SIGSEGV, no message, dead test
   runner. `BeadTableLayout` codes a private nested type for this reason.
+- **Long work never runs on the main actor, and it shows progress.** Engine
+  calls already run off it (``BeadsEngine`` is an actor on its own queue), and
+  graph layout is detached; what is left on the main actor is publishing and
+  SwiftUI layout, so a surface must not lay out work that scales with the
+  workspace eagerly — rows go straight into a `LazyVStack` (a `Section` per
+  group, never a `VStack` per group, which is one lazy child holding every
+  row). Anything a user waits for says so: a `ProgressView` where the result
+  will appear, or the status bar for a reload. `MainActorStallProbe`
+  (`Tests/VBXUITests/MainActorStallAuditTests.swift`) measures the longest
+  main-actor stall of an action on a generated 3,000-bead workspace; run
+  `VBX_STALL_AUDIT=3000 swift test --filter MainActorStallAuditTests/audit`
+  for the whole table. See WORK_LOG.md, 2026-12-20 (vbx-m39s.2).
 - **One `Text` holding a large string is seconds of layout.** SwiftUI lays a
   `Text` out in full before drawing any of it: the 227 KB acknowledgements took
   **7.1 s**, with a spinning cursor throughout. Split across a `LazyVStack` it

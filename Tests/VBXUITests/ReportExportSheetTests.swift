@@ -53,4 +53,22 @@ struct ReportExportSheetTests {
         #expect(result.inkCoverage() > 0.01, "sheet drew nothing")
         await store.close()
     }
+
+    @Test("While the engine renders, the sheet says so (vbx-m39s.2)")
+    func busySheetShowsProgress() async throws {
+        let store = await Fixture.loadedStore()
+        let size = CGSize(width: 480, height: 320)
+        let idle = try Snapshot.render(
+            ReportExportSheet(format: .markdown).environmentObject(store),
+            name: "report-export-sheet-idle", size: size)
+        let busy = try Snapshot.render(
+            ReportExportSheet(format: .markdown, busy: true).environmentObject(store),
+            name: "report-export-sheet-busy", size: size)
+        // The button bar, where the progress line is drawn: the left half of
+        // the bottom 60 points, which is empty while the sheet is idle.
+        let bar = CGRect(x: 0, y: size.height - 60, width: size.width / 2, height: 60)
+        #expect(busy.inkCoverage(in: bar) > idle.inkCoverage(in: bar) + 0.005,
+            "the busy sheet drew no progress in its button bar")
+        await store.close()
+    }
 }

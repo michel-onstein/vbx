@@ -83,3 +83,26 @@ func appReportError() async throws {
     #expect(store.reportError == nil)
     await store.close()
 }
+
+@MainActor
+@Test("An export reaches the save panel, and one cancelled while rendering does not (vbx-m39s.2)")
+func cancelledExportAsksForNoDestination() async throws {
+    let store = await loadedStore()
+    var asked: [String] = []
+    store.reportDestinationOverride = { name, _ in
+        asked.append(name)
+        return nil
+    }
+
+    // Not cancelled: the render finishes and the panel is asked for a place.
+    #expect(await store.exportReport(ReportRequest(format: .markdown)) == false)
+    #expect(asked.count == 1)
+
+    // Cancelled — the user pressed Cancel while the engine rendered: the
+    // result is dropped and no panel appears after the sheet has gone.
+    let task = Task { await store.exportReport(ReportRequest(format: .markdown)) }
+    task.cancel()
+    #expect(await task.value == false)
+    #expect(asked.count == 1, "a cancelled export still asked where to save")
+    await store.close()
+}

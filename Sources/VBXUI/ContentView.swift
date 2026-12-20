@@ -251,6 +251,14 @@ struct StatusBar: View {
                     systemImage: "point.3.connected.trianglepath.dotted"
                 )
 
+                if store.isReloading {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.small).scaleEffect(0.7)
+                        Text("reloading…")
+                    }
+                    .help("Re-reading the workspace; the beads shown are the last ones read")
+                }
+
                 phase2Indicator
 
                 // Colour alone is not an affordance, and tinted rows can be
