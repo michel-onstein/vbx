@@ -4,6 +4,19 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-20 — A two-finger swipe did not pan the graph (vbx-81d6)
+
+**Symptom:** in the Graph pane (⌘3) a two-finger trackpad swipe did nothing; drag-to-pan, the zoom buttons and the
+pinch worked. **Cause:** the scroll reached the camera through an `NSEvent` local monitor that re-derived, from
+`event.window` and `locationInWindow`, which window and rectangle a scroll belonged to — a second copy of AppKit's own
+dispatch, which drops the event silently whenever the two disagree. In-process, every link after that match (the
+camera, the redraw) was shown to work; the real swipe could not be injected here (no Accessibility permission), so the
+exact disagreement was not observed. **Fix:** `GraphScrollCatcher`'s view takes the scroll through the window's
+dispatch: `hitTest(_:)` answers only while `NSApp.currentEvent` is a scroll, and `scrollWheel(with:)` pans. Clicks,
+hover and the pinch still fall through to SwiftUI. In the built app a scroll dispatched by the window over the graph
+now moves the camera. **Regression tests:** `scrollReachesTheCatcherThroughTheWindow` and `catcherTakesOnlyScrolls`
+(`Tests/VBXUITests/GraphGestureTests.swift`); the first fails on the monitor.
+
 ## 2026-12-19 — A recipe's unblock credit ignored its type, assignee and repo filters (vbx-n8pu)
 
 **Symptom:** under a recipe filtering on type, assignee or repo, a pick was credited with unblocking beads the recipe

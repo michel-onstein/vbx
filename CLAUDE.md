@@ -157,11 +157,14 @@ them.
   clamped in one place, so the percentage readout means the same thing whichever
   input produced it. See ADR-019.
 - **SwiftUI has no scroll gesture, and a view that hit-tests to get one takes
-  every click with it.** Two-finger scrolling over the graph arrives through an
-  `NSEvent` local monitor scoped to the catcher's window and bounds, behind a
-  view that returns `nil` from `hitTest(_:)`; the mouse stays SwiftUI's. Also:
-  **a synthesised scroll event carries no window**, so delivery cannot be
-  asserted — test the deltas and the catcher's rectangle instead.
+  every click with it — unless it hit-tests for scrolls only.** Two-finger
+  scrolling over the graph reaches ``GraphScrollCatcher``'s view through the
+  window's own dispatch: its `hitTest(_:)` answers only while
+  `NSApp.currentEvent` is a scroll, so clicks, hover and the pinch stay
+  SwiftUI's. It was an `NSEvent` local monitor, and in the app a swipe moved
+  nothing (vbx-81d6) — do not go back to one. **A synthesised scroll event
+  carries no window**, so to test delivery post it, dequeue it (that is what
+  sets `currentEvent`) and hand it to an on-screen window's `sendEvent`.
 - **A synthetic click cannot activate anything inside a table.** It presses a
   plain SwiftUI `Button` in a hosting view, but inside a table it neither
   focuses a known-editable `NSTextField` nor fires a double-click action. So a

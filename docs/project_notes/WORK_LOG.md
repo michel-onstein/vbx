@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — Two-finger swipes pan the graph through the window's dispatch (vbx-81d6)
+
+`GraphScrollCatcher` no longer uses an `NSEvent` local monitor. Its view hit-tests for scroll events only and pans in
+`scrollWheel(with:)`, so the window delivers a swipe over the graph to it and every other event to SwiftUI. ADR-019 and
+the CLAUDE.md rule are amended; regression tests in `GraphGestureTests`.
+
 ## 2026-12-19 — The recipe's unblock scope filters on type, assignee and repo (vbx-n8pu)
 
 The set a recipe pick may be credited with unblocking is built, as bv v0.30.0's `RecipeUnblockIDs` builds it, from the
