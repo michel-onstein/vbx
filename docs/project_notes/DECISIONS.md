@@ -509,6 +509,11 @@ beginning, for the convenience of a script.
   the rule is "no file outside `.beads/`", not "any file inside it". Skipped
   commits are named `beads-only` in the output, because a commit that silently
   did not count reads exactly like one the script failed to see.
+- **A PR is one entry however it landed.** The walk is first-parent: a squash
+  commit's number is its `(#N)` suffix, a merge commit's is `Merge pull request
+  #N`, with the label applied once to the whole merge and beads-only judged
+  against its first parent. Walking `--no-merges` tagged PR #207 (`semver:minor`,
+  a merge commit) as 0.41.3, a patch (vbx-6jt3).
 - **`docs/RELEASES.md` is generated** from those tags, newest first, grouped
   into Features and Fixes.
 

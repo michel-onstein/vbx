@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-20 — A merge-commit PR labelled semver:minor was tagged a patch (vbx-6jt3)
+
+**Symptom:** PR #207, merged as a merge commit (`7b4bc5d`) with five commits including two `feat:`, carried
+`semver:minor` and was tagged 0.41.3, each commit listed `Change: patch`. **Cause:** `version-bump.sh` walked
+`git log --no-merges` and read the PR number from a `(#N)` subject suffix. A merge-commit PR's own commits carry no
+suffix (`no-pr-reference`, patch) and its `Merge pull request #N` commit, the only place the number is, was excluded.
+Confirmed against 7b4bc5d's real history. **Fix:** the walk is `--first-parent`, so a PR is one entry however it
+landed; a merge is read from `Merge pull request #N`, titled from its body, judged beads-only against its first
+parent, and a merge with no PR number is skipped. 0.41.3 was left as tagged. **Regression test:** `test_version_bump`
+in `scripts/test-packaging.py` ("a merge-commit PR's label sets the level").
+
 ## 2026-12-20 — A two-finger swipe did not pan the graph (vbx-81d6)
 
 **Symptom:** in the Graph pane (⌘3) a two-finger trackpad swipe did nothing; drag-to-pan, the zoom buttons and the

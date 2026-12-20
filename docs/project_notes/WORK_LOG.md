@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — The version bump reads a merge-commit PR's label (vbx-6jt3)
+
+`version-bump.sh` now walks first-parent history, so a PR landed as a merge commit is one entry whose number comes
+from `Merge pull request #N`, instead of its unlabelled side commits. ADR-013 and the bug log say why; the
+packaging test builds a merge-commit PR with a stub `gh`.
+
 ## 2026-12-20 — Search matches are highlighted on screen (vbx-ybyh)
 
 Typing in the toolbar search now marks the matched text in the list's ID and title cells, the inspector's title, board

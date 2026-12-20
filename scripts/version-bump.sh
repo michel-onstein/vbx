@@ -109,15 +109,20 @@ fi
 # What merged, and how big each one was
 # ---------------------------------------------------------------------------
 #
-# --no-merges because work lands squash-merged: the commit carrying `(#N)` is an
-# ordinary commit, and a real merge commit would be a duplicate of it.
+# First-parent history, so a pull request is one entry however it landed. A
+# squash-merged PR is one ordinary commit whose subject ends `(#N)`. A
+# merge-commit PR is one merge commit, `Merge pull request #N from ...`, whose
+# side-branch commits carry no PR reference at all: walking `--no-merges` saw
+# only those, found no label for any, and tagged a semver:minor PR as a patch
+# (0.41.3, from PR #207; vbx-6jt3). A merge with no PR number (a sync of main
+# into a branch) is not a change and is skipped, as `--no-merges` skipped it.
 
 # A read loop, not `mapfile`: macOS ships bash 3.2, which has none, and CI's
 # macOS runner runs this under it (vbx-cbhs).
 COMMITS=()
 while IFS= read -r line; do
   COMMITS+=("$line")
-done < <(git log ${RANGE:+"$RANGE"} --no-merges --format='%H %s')
+done < <(git log ${RANGE:+"$RANGE"} --first-parent --format='%H %s')
 if [[ ${#COMMITS[@]} -eq 0 ]]; then
   say "==> Nothing has landed since $LAST_TAG; nothing to bump"
   exit 0
@@ -165,9 +170,16 @@ pr_level() {
 # A commit with no files at all is *not* bead-only: it is an unknown case, and
 # the conservative answer keeps it on the default path where it is at least
 # reported.
+#
+# A merge commit is judged against its first parent: `git show` of a merge lists
+# only files that differ from *every* parent, which is usually nothing.
 beads_only() {
   local files
-  files="$(git show --pretty=format: --name-only "$1" | grep -v '^$' || true)"
+  if [[ -n "$(git rev-list --no-walk --merges "$1")" ]]; then
+    files="$(git diff --name-only "$1^1" "$1" | grep -v '^$' || true)"
+  else
+    files="$(git show --pretty=format: --name-only "$1" | grep -v '^$' || true)"
+  fi
   [[ -n "$files" ]] || return 1
   ! grep -qv '^\.beads/' <<<"$files"
 }
@@ -179,13 +191,23 @@ rank() { case "$1" in major) echo 3 ;; minor) echo 2 ;; *) echo 1 ;; esac; }
 for entry in "${COMMITS[@]}"; do
   sha="${entry%% *}"
   subject="${entry#* }"
+  number=""
+  if [[ -n "$(git rev-list --no-walk --merges "$sha")" ]]; then
+    # A merge commit counts only as GitHub's `Merge pull request #N`; its PR
+    # title is the first line of the body, which is what the notes should say.
+    number="$(sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' <<<"$subject")"
+    [[ -n "$number" ]] || continue
+    title="$(git show -s --format=%b "$sha" | sed -n '/./{p;q;}')"
+    subject="${title:-$subject}"
+    [[ "$subject" == *"(#$number)" ]] || subject="$subject (#$number)"
+  fi
   # Bookkeeping. Named on the way past, because a commit that silently did not
   # count is indistinguishable from one the script failed to see.
   if beads_only "$sha"; then
     say "  none   (beads-only)  $subject"
     continue
   fi
-  number="$(sed -nE 's/.*\(#([0-9]+)\)$/\1/p' <<<"$subject")"
+  [[ -n "$number" ]] || number="$(sed -nE 's/.*\(#([0-9]+)\)$/\1/p' <<<"$subject")"
   if [[ -z "$number" ]]; then
     level=patch
     why="no-pr-reference"
