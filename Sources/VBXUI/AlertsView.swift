@@ -168,20 +168,28 @@ struct AlertsView: View {
     }
 
     private var list: some View {
+        // The rows are the lazy stack's own children, through `Section`: a
+        // `VStack` per severity made each group one child holding every alert
+        // in it, laid out eagerly — thousands of rows of buttons on the main
+        // actor before the first frame, five seconds on a 3,000-bead
+        // workspace (vbx-m39s.2).
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(store.alerts.grouped, id: \.severity) { group in
-                    VStack(alignment: .leading, spacing: 5) {
+            LazyVStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(store.alerts.grouped.enumerated()), id: \.element.severity) { index, group in
+                    Section {
+                        ForEach(group.alerts) { alert in
+                            AlertRow(alert: alert)
+                        }
+                    } header: {
                         Label(
                             "\(group.severity.displayName) (\(group.alerts.count))",
                             systemImage: group.severity.symbolName
                         )
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(tint(group.severity))
-
-                        ForEach(group.alerts) { alert in
-                            AlertRow(alert: alert)
-                        }
+                        // The gap between groups, which the per-group stack's
+                        // spacing used to give.
+                        .padding(.top, index == 0 ? 0 : 7)
                     }
                 }
             }

@@ -222,6 +222,11 @@ public final class ProjectStore: ObservableObject {
     /// ``dismissOperationError()`` and by opening a workspace (vbx-ajn).
     @Published public private(set) var operationError: String?
     @Published public private(set) var isLoading = false
+    /// Re-reading a workspace that is already on screen — a reload, or
+    /// another workspace opening over it. The window keeps showing the
+    /// current beads meanwhile, so the status bar is where the wait is shown;
+    /// on a large workspace it is seconds (vbx-m39s.2).
+    public var isReloading: Bool { isLoaded && isLoading }
     @Published public private(set) var phase2InFlight = false
 
     @Published public var surface: ViewSurface = .list {
@@ -2639,14 +2644,27 @@ public final class ProjectStore: ObservableObject {
     @discardableResult
     public func exportReport(_ request: ReportRequest) async -> Bool {
         guard let info, let report = await renderReport(request) else { return false }
+        // Cancelled while the engine rendered: the user has left the sheet,
+        // and a save panel arriving afterwards would be a surprise.
+        guard !Task.isCancelled else { return false }
         let format = ReportFormat(rawValue: report.format) ?? .markdown
+        let name = "\(info.displayName)-beads.\(format.fileExtension)"
+        let destination = reportDestinationOverride ?? Self.askForReportDestination
+        guard let url = destination(name, format) else { return false }
+        return saveReport(report, to: url)
+    }
 
+    /// Answers the save panel in place of the user, so a test can see whether
+    /// the export reached it — the panel itself cannot run headlessly.
+    var reportDestinationOverride: (@MainActor (String, ReportFormat) -> URL?)?
+
+    private static func askForReportDestination(_ name: String, _ format: ReportFormat) -> URL? {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(info.displayName)-beads.\(format.fileExtension)"
+        panel.nameFieldStringValue = name
         panel.allowedContentTypes = [.init(filenameExtension: format.fileExtension) ?? .plainText]
         panel.message = "Save the \(format.displayName) report"
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
-        return saveReport(report, to: url)
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
     }
 
     /// Writes a rendered report, recording the path or the failure.

@@ -5,6 +5,36 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — Audit of long actions on a large workspace (vbx-m39s.2)
+
+Every surface and long command was measured on a generated 3,000-bead workspace (`LargeWorkspace`, committed to git so
+the dirty state and the history walk run) with `MainActorStallProbe`, which reports the longest stretch the main actor
+went without servicing its queue — the length of the beachball. Engine calls (`BeadsEngine` runs each on its own queue)
+and the graph layout (detached) were already off the main actor; the cost left on it is SwiftUI layout. Re-run with
+`VBX_STALL_AUDIT=3000 swift test --filter MainActorStallAuditTests/audit`. The rule is now in `CLAUDE.md`.
+
+| Action (3,000 beads) | Total | Main-actor stall | Fix or follow-up |
+|---|---|---|---|
+| Open workspace, incl. Phase 2 | 3.5 s | 0.02 s | none: "Loading…" and the status bar's metrics spinner |
+| Reload (forced) | 3.5 s | 0.01 s | fixed: the status bar now shows "reloading…" (`isReloading`) |
+| Dirty state against `HEAD` | 1.4 s | 0.01 s | none: the marks appear when it lands |
+| Alerts | 0.2 s | 0.01 s | none |
+| List search, typed and cleared | 0.01 s | 0.01 s | none |
+| History walk | 1.0 s | 0.01 s | none: History shows "Reading the object store…" |
+| Graph layout | 0.01 s | 0.01 s | none: detached, with "Laying out graph…" |
+| Surface: List | 0.43 s | 0.43 s | none: `NSTableView`'s first layout; held under 1.5 s by a test |
+| Surface: Alerts | 5.0 s | 5.0 s | fixed: rows are the lazy stack's own children — 0.06 s |
+| Surfaces: Board, Graph, Tree, Insights, Plan, Labels, Flow, History, Sprint | ≤ 0.07 s | ≤ 0.07 s | none |
+| Surface: Attention | 0.17 s | 0.17 s | none |
+| Sidebar, Inspector | ≤ 0.06 s | ≤ 0.06 s | none |
+| Export report (1,000 beads) | 34 s | 0.01 s | fixed: the sheet shows progress, and Cancel drops the result |
+| Export report (3,000 beads) | over 5 min | 0.01 s | follow-up: the engine's report intel (below) |
+
+`br` writes run through `BeadWriter.run`, off the main actor with a timeout, and were not re-measured. The export is the
+one large follow-up: off the main actor, but bv's `GetCycleFreeSuggestions`, reached from the engine's
+`attachReportIntel`, grows far faster than the workspace — 34 s at 1,000 beads, minutes at 3,000 — where `bv --export`
+on the same 3,000 beads takes 0.1 s. It needs its own bead under vbx-m39s.
+
 ## 2026-12-20 — The version bump reads a merge-commit PR's label (vbx-6jt3)
 
 `version-bump.sh` now walks first-parent history, so a PR landed as a merge commit is one entry whose number comes

@@ -15,14 +15,19 @@ public struct ReportExportSheet: View {
     @State private var format: ReportFormat
     @State private var includeGraph: Bool
     @State private var template: URL?
-    @State private var busy = false
+    @State private var busy: Bool
+    /// The render in flight, so Cancel can abandon it.
+    @State private var exportTask: Task<Void, Never>?
 
+    /// `busy` is for tests: the sheet as it is while the engine renders.
     public init(
-        format: ReportFormat = .markdown, includeGraph: Bool = true, template: URL? = nil
+        format: ReportFormat = .markdown, includeGraph: Bool = true, template: URL? = nil,
+        busy: Bool = false
     ) {
         _format = State(initialValue: format)
         _includeGraph = State(initialValue: includeGraph)
         _template = State(initialValue: template)
+        _busy = State(initialValue: busy)
     }
 
     /// The request the current controls describe. The graph setting is sent
@@ -87,12 +92,26 @@ public struct ReportExportSheet: View {
 
             Divider()
             HStack {
+                // Rendering runs in the engine, off the main actor, and on a
+                // large workspace its report intelligence takes a while: say
+                // so, rather than leave a greyed-out button (vbx-m39s.2).
+                if busy {
+                    ProgressView().controlSize(.small)
+                    Text("Rendering the report…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                Button("Cancel") {
+                    // The engine call runs to its end, but its result is
+                    // dropped: no save panel opens for an export abandoned.
+                    exportTask?.cancel()
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
                 Button("Export…") {
                     busy = true
-                    Task {
+                    exportTask = Task {
                         let saved = await store.exportReport(request)
                         busy = false
                         if saved { dismiss() }

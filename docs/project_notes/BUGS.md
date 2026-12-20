@@ -4,6 +4,15 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-20 — Selecting Alerts froze the app on a large workspace (vbx-m39s.2)
+
+**Symptom:** on a 3,000-bead workspace, choosing the Alerts surface held the main actor for five seconds. **Cause:** the
+list was a `LazyVStack` whose children were one `VStack` per severity, each holding every alert of that severity — so
+the lazy stack had three children and every row, buttons and all, was laid out before the first frame. **Fix:** a
+`Section` per severity, so the rows are the lazy stack's own children and only the visible ones are built: 0.06 s.
+**Regression test:** `Selecting List or Alerts on a large workspace does not hold the main actor`
+(`Tests/VBXUITests/MainActorStallAuditTests.swift`), which measures the stall with `MainActorStallProbe`.
+
 ## 2026-12-20 — A merge-commit PR labelled semver:minor was tagged a patch (vbx-6jt3)
 
 **Symptom:** PR #207, merged as a merge commit (`7b4bc5d`) with five commits including two `feat:`, carried

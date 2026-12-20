@@ -248,3 +248,21 @@ func storeBeadTitles() async {
 
     await store.close()
 }
+
+@MainActor
+@Test("A reload of the open workspace is shown as reloading, and only while it runs (vbx-m39s.2)")
+func reloadIsShownWhileItRuns() async {
+    let store = ProjectStore()
+    store.skipPhase2 = true
+    #expect(!store.isReloading, "nothing is open, so nothing is reloading")
+    await store.open(path: fixturePath)
+    #expect(!store.isReloading)
+
+    // Observed from inside the reload: the label report is read part-way.
+    var duringReload: Bool?
+    store.answerGate[.labelHealth] = { duringReload = store.isReloading }
+    #expect(await store.reload(force: true))
+    #expect(duringReload == true, "the status bar showed nothing while the workspace was re-read")
+    #expect(!store.isReloading, "the reload indicator outlived the reload")
+    await store.close()
+}
