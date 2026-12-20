@@ -64,7 +64,7 @@ struct InspectorView: View {
     private func header(_ issue: Issue) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(issue.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                CopyableIDLabel(id: issue.id, store: store)
                 Spacer()
                 StatusChip(status: issue.status)
             }

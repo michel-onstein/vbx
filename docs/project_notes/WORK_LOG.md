@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — Copy-ID button on hover in the inspector header (vbx-hz31)
+
+The inspector's bead id now shows a small `doc.on.doc` button while the pointer is over the id row (`CopyableIDLabel`).
+Clicking copies the bare id through `ProjectStore.copyIDs`, the path the list's Copy ID uses. The button is always laid out
+and only fades in, so the header does not shift. It carries a "Copy ID" tooltip and accessibility label.
+
 ## 2026-12-20 — Cmd-F focuses the bead search field (vbx-z2ly)
 
 An Edit-menu Find… (⌘F) command focuses the toolbar's "Search beads" field. It is enabled whenever the field is on screen
