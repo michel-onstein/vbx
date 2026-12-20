@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-20 — A report exports in seconds on a large workspace (vbx-m39s.3)
+
+The 3,000-bead export the audit below left as a follow-up drops from over five minutes to about five seconds. The time
+was bv v0.30.0's suggestion generator searching the graph once per dependency match to keep twenty; the engine now
+stops both its detection and its cycle filter at the cap, with the result held equal to bv's. The remaining time is
+bv's own duplicate and dependency detectors. Engine-side cancellation was not needed at that cost. See BUGS.md.
+
 ## 2026-12-20 — Audit of long actions on a large workspace (vbx-m39s.2)
 
 Every surface and long command was measured on a generated 3,000-bead workspace (`LargeWorkspace`, committed to git so
@@ -28,7 +35,7 @@ and the graph layout (detached) were already off the main actor; the cost left o
 | Surface: Attention | 0.17 s | 0.17 s | none |
 | Sidebar, Inspector | ≤ 0.06 s | ≤ 0.06 s | none |
 | Export report (1,000 beads) | 34 s | 0.01 s | fixed: the sheet shows progress, and Cancel drops the result |
-| Export report (3,000 beads) | over 5 min | 0.01 s | follow-up: the engine's report intel (below) |
+| Export report (3,000 beads) | over 5 min | 0.01 s | fixed by vbx-m39s.3 (above): about 5 s |
 
 `br` writes run through `BeadWriter.run`, off the main actor with a timeout, and were not re-measured. The export is the
 one large follow-up: off the main actor, but bv's `GetCycleFreeSuggestions`, reached from the engine's
