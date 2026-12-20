@@ -62,7 +62,7 @@ func (s *Session) attachReportIntel(
 	config.MinConfidence = 0.6
 	config.MaxSuggestions = 20
 	config.CandidateIDs = visible
-	if set := analysis.GenerateAllSuggestionsAt(graphIssues, config, options.DataHash, now); len(set.Suggestions) > 0 {
+	if set := generateSuggestions(graphIssues, config, options.DataHash, now); len(set.Suggestions) > 0 {
 		strip := !s.claimsProven()
 		for _, sug := range set.Suggestions {
 			if visible[sug.TargetBead] && (sug.RelatedBead == "" || visible[sug.RelatedBead]) {

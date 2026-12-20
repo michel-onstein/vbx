@@ -4,6 +4,20 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-20 — Exporting a report took minutes on a large workspace (vbx-m39s.3)
+
+**Symptom:** `export_report` took 34 s at 1,000 beads and over five minutes at 3,000. **Cause:** the report's suggestions
+come from bv v0.30.0's `GenerateAllSuggestionsAt`, whose dependency branch lifts the detector's cap to `MaxInt` whenever
+`CandidateIDs` is set — the report always sets it — then runs `GetCycleFreeSuggestions` over every match: one
+depth-first search per suggestion, each clearing a map the size of the workspace, to keep the first twenty. The audit's
+`bv --export` at 0.1 s was bv v0.29.1, which renders no decision intel and never reaches that path; v0.30.0's export
+calls the same function. **Fix:** the engine's `generateSuggestions` runs bv's other detectors through bv's function and
+the dependency branch itself, detecting under a growing cap and stopping the cycle filter once it holds the cap — both
+forward-only over a total order, so the prefix is bv's. 3,000 beads now export in about five seconds, nearly all of it
+bv's own detectors. **Regression tests:** `TestExportReportOnALargeWorkspaceIsFast` bounds the 3,000-bead export, and
+`TestGenerateSuggestionsMatchesBV` holds the result byte-equal to bv's
+(`Engine/bridge/engine/report_large_test.go`).
+
 ## 2026-12-20 — Selecting Alerts froze the app on a large workspace (vbx-m39s.2)
 
 **Symptom:** on a 3,000-bead workspace, choosing the Alerts surface held the main actor for five seconds. **Cause:** the
