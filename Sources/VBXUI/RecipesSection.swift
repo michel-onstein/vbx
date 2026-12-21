@@ -57,7 +57,10 @@ struct SidebarRecipesSection: View {
             .foregroundStyle(.secondary)
         }
         .sheet(item: $editing) { recipe in
-            RecipeEditor(recipe: recipe) { saved in
+            RecipeEditor(
+                recipe: recipe,
+                choices: RecipeChoices(issues: store.issues, repos: store.repos)
+            ) { saved in
                 Task { await store.saveRecipe(saved) }
             }
         }
@@ -105,9 +108,89 @@ struct SidebarRecipesSection: View {
     }
 }
 
+/// The values the editor's type, assignee and repo pickers offer.
+///
+/// Read from the workspace, so a picker lists what a filter could match.
+/// The editor adds whatever the recipe already names, so a value that matches
+/// nothing today is still shown — and kept — rather than dropped.
+struct RecipeChoices: Equatable {
+    var types: [String] = []
+    var assignees: [String] = []
+    var repos: [String] = []
+
+    init(types: [String] = [], assignees: [String] = [], repos: [String] = []) {
+        self.types = types
+        self.assignees = assignees
+        self.repos = repos
+    }
+
+    init(issues: [VBXCore.Issue], repos: RepoList) {
+        types = Set(issues.map(\.type.rawValue)).sorted()
+        // bv's `unassigned` matches a blank assignee.
+        assignees =
+            ["unassigned"]
+            + Set(issues.compactMap { $0.assignee?.trimmingCharacters(in: .whitespaces) })
+            .filter { !$0.isEmpty }.sorted()
+        // bv matches `repo` against `source_repo`, or the id prefix when a
+        // bead has none — so those are the values that can select something.
+        var names = Set(repos.repos.map(\.name).filter { !$0.isEmpty })
+        for issue in issues {
+            if let source = issue.sourceRepo?.trimmingCharacters(in: .whitespaces),
+                !source.isEmpty
+            {
+                names.insert(source)
+            } else if let dash = issue.id.firstIndex(of: "-") {
+                names.insert(String(issue.id[..<dash]))
+            }
+        }
+        self.repos = names.sorted()
+    }
+}
+
+/// A multi-select picker for one list-valued recipe filter.
+struct RecipeMultiPicker: View {
+    let title: String
+    let choices: [String]
+    @Binding var selection: [String]
+
+    /// The choices, plus anything the recipe names that the workspace does
+    /// not, so opening and saving a recipe never discards a value.
+    var options: [String] {
+        choices + selection.filter { !choices.contains($0) }
+    }
+
+    var body: some View {
+        LabeledContent(title) {
+            Menu(selection.isEmpty ? "Any" : selection.joined(separator: ", ")) {
+                ForEach(options, id: \.self) { value in
+                    Toggle(value, isOn: binding(for: value))
+                }
+                if !selection.isEmpty {
+                    Divider()
+                    Button("Any") { selection = [] }
+                }
+            }
+            .fixedSize()
+        }
+    }
+
+    private func binding(for value: String) -> Binding<Bool> {
+        Binding(
+            get: { selection.contains(value) },
+            set: { on in
+                if on {
+                    if !selection.contains(value) { selection.append(value) }
+                } else {
+                    selection.removeAll { $0 == value }
+                }
+            })
+    }
+}
+
 /// Form editor for a project recipe.
 struct RecipeEditor: View {
     @State var recipe: Recipe
+    var choices = RecipeChoices()
     let onSave: (Recipe) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -134,6 +217,15 @@ struct RecipeEditor: View {
 
                 Section("Filters") {
                     TextField("Statuses (comma separated)", text: $statusText)
+                    RecipeMultiPicker(
+                        title: "Types", choices: choices.types,
+                        selection: $recipe.filters.types)
+                    RecipeMultiPicker(
+                        title: "Assignees", choices: choices.assignees,
+                        selection: $recipe.filters.assignees)
+                    RecipeMultiPicker(
+                        title: "Repositories", choices: choices.repos,
+                        selection: $recipe.filters.repos)
                     TextField("Must have all tags", text: $tagsText)
                     TextField("Exclude tags", text: $excludeTagsText)
                     TextField("Title contains", text: $recipe.filters.titleContains)
@@ -193,7 +285,7 @@ struct RecipeEditor: View {
             }
             .padding(16)
         }
-        .frame(width: 520, height: 620)
+        .frame(width: 520, height: 700)
         .onAppear {
             tagsText = recipe.filters.tags.joined(separator: ", ")
             excludeTagsText = recipe.filters.excludeTags.joined(separator: ", ")

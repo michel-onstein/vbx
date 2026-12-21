@@ -15,6 +15,13 @@ triage call failed (`unavailableReason(.triage)`), and says no repository blocks
 
 ---
 
+## 2026-12-21 — The recipe editor keeps and edits bv 0.30's recipe keys (vbx-v71u.6)
+
+The app's recipe model now holds bv 0.30's `type`, `assignee` and `repo` filters and the `export` block, so saving a
+recipe no longer strips them from its file (the loss was real; see BUGS.md). The editor sets the three filters with
+multi-select pickers listing the workspace's types, assignees and repositories, and its sort picker offers every field
+bv 0.30 sorts by, `risk`, `eta`, `slack` and `kcore` included. The engine already applied them through bv's own code.
+
 ## 2026-12-21 — Dependency edits show the engine's check_dep verdict first (vbx-v71u.3)
 
 The app had no way to add or remove a dependency; the Inspector's Dependencies section now has "Add Dependency…" and a
