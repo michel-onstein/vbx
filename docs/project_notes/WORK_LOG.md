@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — FEATURE_PARITY stops marking unbuilt capabilities as built (vbx-ab8k)
+
+The 2026-12-21 audit found rows marked built that are not. Each was checked against the sources: `vbx-cli`'s command
+table (`Sources/vbx-cli/main.swift`), the engine's method switch, `BeadsEngine.swift`, the Inspector, the Help menu
+and the Export surfaces. Corrected to **Not built**: by-track and by-label triage, the four protocol-discovery
+commands, correlation explain/confirm/reject as commands, `--priority-brief`, `--agent-brief`, `--export-graph`,
+`--export-pages`, `--emit-script`; and in the app the Inspector forecast and suggestions, the priority-hints overlay,
+duplicates, what-if mode, the briefs, graph export, script emission, the AGENTS.md blurb and Sparkle. The "every
+capability is built" paragraph now says so. Docs only; the bv 0.26–0.30 epic (vbx-v71u) covers the newer gaps.
+
+---
+
 ## 2026-12-20 — A report exports in seconds on a large workspace (vbx-m39s.3)
 
 The 3,000-bead export the audit below left as a follow-up drops from over five minutes to about five seconds. The time
