@@ -654,7 +654,13 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 	case "correlation_reject":
 		return s.recordFeedback(req, correlation.FeedbackReject)
 	case "robot_correlation_ignore":
-		return s.robotCorrelationIgnore(req)
+		return s.robotCorrelationVerdict(req, correlation.FeedbackIgnore)
+	case "robot_correlation_confirm":
+		return s.robotCorrelationVerdict(req, correlation.FeedbackConfirm)
+	case "robot_correlation_reject":
+		return s.robotCorrelationVerdict(req, correlation.FeedbackReject)
+	case "robot_correlation_explain":
+		return s.robotCorrelationExplain(req)
 	case "correlation_ignore":
 		return s.recordFeedback(req, correlation.FeedbackIgnore)
 	default:

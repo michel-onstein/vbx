@@ -733,9 +733,10 @@ def test_feedback_recording(parity) -> None:
     print("\nRecording triage feedback (vbx-rt3)")
     flags = {parity.feedback_step(step)[1][0]
              for entry in parity.FEEDBACK_COMPARISONS for step in entry["steps"]}
-    check("all four of bv's feedback flags, and --robot-ignore-correlation, are compared",
+    check("all four of bv's feedback flags, and the four correlation commands, are compared",
           flags == {"--feedback-accept", "--feedback-ignore", "--feedback-reset", "--feedback-show",
-                    "--robot-ignore-correlation"},
+                    "--robot-ignore-correlation", "--robot-confirm-correlation",
+                    "--robot-reject-correlation", "--robot-explain-correlation"},
           str(flags))
 
     steps = [["--feedback-accept", "fb-5"], ["--feedback-show"]]
@@ -798,6 +799,26 @@ def test_feedback_recording(parity) -> None:
     wrong = parity.feedback_differences(ignored(), ignored(status="rejected"), link)
     check("a robot verdict's status is compared",
           any("status" in difference for difference in wrong), str(wrong))
+    # vbx-2wsb: an explanation's derived fields are host facts, its link and
+    # stored verdict are not.
+    explain = [["--robot-explain-correlation", "abc:hist-1"]]
+
+    def explained(**fields):
+        out = parity.json.dumps({"commit_sha": "abc", "bead_id": "hist-1", "confidence": 0.9,
+                                 "signals": [1], "summary": "s", "recommendation": "r",
+                                 "data_hash": "h", **fields})
+        return ([(0, out, "", False)], {})
+
+    check("an explanation's derived fields are not differences",
+          parity.feedback_differences(
+              explained(), explained(confidence=0.5, signals=[1, 2], summary="t"), explain) == [])
+    check("an explanation's recommendation is dropped without a verdict, compared with one",
+          parity.feedback_differences(explained(), explained(recommendation="x"), explain) == []
+          and parity.feedback_differences(
+              explained(feedback={"type": "reject"}),
+              explained(feedback={"type": "reject"}, recommendation="x"), explain) != [])
+    check("an explanation's link is compared",
+          parity.feedback_differences(explained(), explained(commit_sha="def"), explain) != [])
     check("a step run from a folder is named with it",
           parity.feedback_step_text({"cwd": "notes", "args": ["--feedback-show"]})
           == "(in notes) --feedback-show")

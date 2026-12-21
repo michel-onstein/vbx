@@ -215,6 +215,19 @@ func groupedTriageRequest(_ key: String) -> (Options) -> [String: Any]? {
     }
 }
 
+/// The correlation commands that take bv's `SHA:ID` as their value.
+let correlationFlags: Set<String> = [
+    "--robot-explain-correlation", "--robot-confirm-correlation",
+    "--robot-reject-correlation", "--robot-ignore-correlation",
+]
+
+/// Their request: the link, and who is recording the verdict and why.
+let correlationRequest: (Options) throws -> [String: Any]? = { options in
+    var request = options.fields(["correlation-by", "correlation-reason"])
+    request["arg"] = options.string("correlation") ?? ""
+    return request
+}
+
 let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
@@ -466,19 +479,27 @@ let robotCommands: [RobotCommand] = [
         "robot-correlation-stats", method: "correlation_feedback",
         summary: "Correlation feedback accuracy", scope: .validated),
 
-    // Records a verdict on one commit-to-bead link without an accuracy penalty
-    // (bv 0.27). It takes SHA:ID as its value, as bv's flag does, and writes
-    // the workspace's correlation feedback file; --label and --recipe scope
-    // bv's lookup, which vbx does not port, so they are refused.
+    // Why a commit is linked to a bead, and the verdicts that feed
+    // --robot-correlation-stats: confirm, reject and ignore (bv 0.27). Each
+    // takes SHA:ID as its value, as bv's flag does; the verdicts write the
+    // workspace's correlation feedback file. --label and --recipe scope bv's
+    // lookup, which vbx does not port, so they are refused.
+    RobotCommand(
+        "robot-explain-correlation", method: "robot_correlation_explain",
+        summary: "Why a commit is linked to a bead", scope: .unported,
+        bvErrorText: true, request: correlationRequest),
+    RobotCommand(
+        "robot-confirm-correlation", method: "robot_correlation_confirm",
+        summary: "Confirm a commit-to-bead link is correct", scope: .unported,
+        bvErrorText: true, request: correlationRequest),
+    RobotCommand(
+        "robot-reject-correlation", method: "robot_correlation_reject",
+        summary: "Reject an incorrect commit-to-bead link", scope: .unported,
+        bvErrorText: true, request: correlationRequest),
     RobotCommand(
         "robot-ignore-correlation", method: "robot_correlation_ignore",
         summary: "Ignore a commit-to-bead link, with no accuracy penalty", scope: .unported,
-        bvErrorText: true,
-        request: { options in
-            var request = options.fields(["correlation-by", "correlation-reason"])
-            request["arg"] = options.string("correlation") ?? ""
-            return request
-        }),
+        bvErrorText: true, request: correlationRequest),
 
     // Time travel
     RobotCommand("robot-revisions", method: "revisions", summary: "Bead-changing commits"),
@@ -826,7 +847,7 @@ func isBooleanFlag(_ arg: String) -> Bool {
     }
     switch arg {
     case "--json", "--toon", "--feedback-reset", "--feedback-show": return true
-    case "--robot-ignore-correlation": return false
+    case _ where correlationFlags.contains(arg): return false
     default: return arg.hasPrefix("--robot-")
     }
 }
@@ -917,7 +938,7 @@ func parseArguments() throws -> Options {
             options.values["id"] = .string(bead)
         case "--feedback-reset", "--feedback-show":
             try select(arg)
-        case "--robot-ignore-correlation":
+        case _ where correlationFlags.contains(arg):
             try select(arg)
             // bv's spelling: SHA:ID is the flag's value.
             let link = try value(arg)

@@ -1400,11 +1400,20 @@ FEEDBACK_TIME_KEYS = {"created_at", "updated_at", "timestamp", "last_updated"}
 # path whose `\s` the macOS git regex reads as a literal s (see
 # HISTORY_RUNS), so bv's number there is a fact about the host's git, not
 # about the command.
-CORRELATION_FEEDBACK_FLAGS = {"--robot-ignore-correlation"}
+CORRELATION_FEEDBACK_FLAGS = {
+    "--robot-ignore-correlation", "--robot-confirm-correlation",
+    "--robot-reject-correlation", "--robot-explain-correlation"}
 CORRELATION_FEEDBACK_VOLATILE = {
     "orig_conf", "original_conf", "generated_at", "data_hash", "output_format", "source_path",
     "source_kind", "scope", "scope_hash", "load_stats", "version", "feedback_at",
     *ENVELOPE_ONLY_KEYS}
+# --robot-explain-correlation scores the commit from the same confidence, and
+# so from the same strategy match, as orig_conf above: on this fixture bv's
+# git reads one signal fewer, so everything derived from the commit's methods
+# differs by host, not by command. What is compared is the link, the stored
+# verdict, and the recommendation once a verdict has replaced the derived one.
+CORRELATION_EXPLAIN_DERIVED = {
+    "confidence", "confidence_pct", "level", "method", "signals", "total_weight", "summary"}
 FEEDBACK_COMPARISONS = [
     # Over every fixture: most have no feedback.json, so these prove the
     # defaults, an unknown bead, and that reset creates the file bv creates.
@@ -1431,6 +1440,26 @@ FEEDBACK_COMPARISONS = [
                ["--robot-ignore-correlation", "deadbeef:hist-1"],
                ["--robot-ignore-correlation", "nocolon"],
                ["--robot-ignore-correlation", "161bdd0:"]]},
+    # The other verdicts and the explanation (vbx-2wsb): each by a short SHA,
+    # an explanation after a verdict carrying it, a confirmation of a commit
+    # the bead does not link (resolved in the repository, recorded at
+    # confidence 0), and bv's refusals — an unlinked commit for a reject or an
+    # explain, an unknown commit anywhere, an unknown bead, a malformed link.
+    {"name": "confirm-reject-explain-correlation", "only": {"history"}, "whole_workspace": True,
+     "steps": [["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-reject-correlation", "161bdd0:hist-1",
+                "--correlation-by", "parity", "--correlation-reason", "wrong"],
+               ["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:hist-1",
+                "--correlation-reason", "after all"],
+               ["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-confirm-correlation", "HEAD:hist-1"],
+               ["--robot-reject-correlation", "HEAD:hist-2"],
+               ["--robot-explain-correlation", "deadbeef:hist-1"],
+               ["--robot-confirm-correlation", "deadbeef:hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:no-such-bead"],
+               ["--robot-explain-correlation", "nocolon"],
+               ["--robot-confirm-correlation", "161bdd0:"]]},
     # A tombstone is not found; the bead it blocked is.
     {"name": "feedback-accept tombstone", "only": {"readiness", "readiness (beads.db)"},
      "steps": [["--feedback-accept", "rdy-10"], ["--feedback-accept", "rdy-11"]]},
@@ -1994,9 +2023,14 @@ def feedback_differences(vbx_run, bv_run, steps: list) -> list[str]:
             # A robot payload: bv's envelope keys (and the two vbx does not
             # port) are not what is under test here, and orig_conf is dropped
             # for the reason on CORRELATION_FEEDBACK_VOLATILE.
+            dropped = set(CORRELATION_FEEDBACK_VOLATILE)
+            if step[0] == "--robot-explain-correlation":
+                dropped |= CORRELATION_EXPLAIN_DERIVED
+                if '"feedback"' not in vo + bo:
+                    dropped.add("recommendation")
             try:
-                left = strip_keys(json.loads(vo), CORRELATION_FEEDBACK_VOLATILE)
-                right = strip_keys(json.loads(bo), CORRELATION_FEEDBACK_VOLATILE)
+                left = strip_keys(json.loads(vo), dropped)
+                right = strip_keys(json.loads(bo), dropped)
             except json.JSONDecodeError as error:
                 found.append(f"{where}: could not parse output: {error}")
                 continue
