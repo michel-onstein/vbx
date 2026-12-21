@@ -69,6 +69,9 @@ struct UnavailableReportTests {
         case .listSignals:
             await store.loadListSignals()
             return store.listSignals == nil
+        case .operationalRisk:
+            await store.loadOperationalRisk()
+            return store.operationalRisk == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -103,6 +106,8 @@ struct UnavailableReportTests {
             // Nothing cached either: an empty list would be "unblocks 0".
             return await store.unblocks(uncachedBead) == nil
                 && store.knownUnblocks(uncachedBead) == nil
+        case .whatIf:
+            return await store.whatIf(["vbx-4", "vbx-12"]) == nil
         case .dependencyCheck:
             return await store.checkDependency("vbx-14", dependsOn: "vbx-12", remove: false) == nil
         case .cloudflareInstructions:
@@ -187,7 +192,7 @@ struct UnavailableReportTests {
     // MARK: - Snapshots
 
     /// The reports with a pane, panel, bar or section to draw. Not here: the
-    /// revisions (a menu, which a snapshot does not open), unblocks (one glyph
+    /// revisions (a menu, which a snapshot does not open), the batch what-if (`BatchWhatIfTests`), unblocks (one glyph
     /// in the inspector, where the store test asserts nothing is cached), the
     /// list's Risk and ETA (a dash per cell, asserted by `RiskETAColumnTests`)
     /// and the Cloudflare instructions (a wizard step behind its own state).
@@ -195,7 +200,7 @@ struct UnavailableReportTests {
         .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
-        .fileLookup,
+        .fileLookup, .operationalRisk,
     ]
 
     /// The view that shows `report`, its size, and the region it draws in.
@@ -256,10 +261,13 @@ struct UnavailableReportTests {
         case .searchPresets, .search:
             let size = CGSize(width: 900, height: 40)
             return (AnyView(SearchScopeBar()), size, CGRect(origin: .zero, size: size))
+        case .operationalRisk:
+            let size = CGSize(width: 520, height: 160)
+            return (AnyView(HighRiskPanel()), size, CGRect(origin: .zero, size: size))
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
-        case .revisions, .unblocks, .dependencyCheck, .patch, .cloudflareInstructions,
+        case .revisions, .unblocks, .dependencyCheck, .whatIf, .patch, .cloudflareInstructions,
             .listSignals:
             preconditionFailure("\(report) is not drawn by this test")
         }

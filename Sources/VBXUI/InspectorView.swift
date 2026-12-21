@@ -25,7 +25,9 @@ struct InspectorView: View {
 
     var body: some View {
         Group {
-            if let issue = store.selectedIssue {
+            if store.selection.count > 1 {
+                BatchWhatIfView(ids: store.orderedSelection())
+            } else if let issue = store.selectedIssue {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         header(issue)

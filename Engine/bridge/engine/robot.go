@@ -648,6 +648,17 @@ func (s *Session) insights(req []byte) ([]byte, error) {
 	if len(highRisk) > 0 {
 		payload["high_risk"] = highRisk
 	}
+	// bv's advanced_insights carries the collateral-ranked cycle cuts
+	// (cycle_break). Its live-tracker actions are only ever attached by
+	// bv's own gate, which vbx does not run: the app shows the cut, never a
+	// command to run (ADR-020).
+	if adv := analyzer.GenerateAdvancedInsightsFromStats(stats, analysis.DefaultAdvancedInsightsConfig()); adv != nil {
+		if adv.ParallelGain != nil {
+			// Measured wall time is not reproducible.
+			adv.ParallelGain.Status.DurationMs = 0
+		}
+		payload["advanced_insights"] = adv
+	}
 	return s.envelope(payload, v.dataHash, v.scope, envelopeFull)
 }
 

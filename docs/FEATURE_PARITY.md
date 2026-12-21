@@ -220,6 +220,8 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | ID namespacing across repos | Displayed prefix badges on rows | Engine + Native | 2 |
 | Cross-repository dependency edges | Graph edges styled as cross-repo | Engine + Native | 3 |
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
+| High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
+| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
 | Live reload (fsnotify + debounce) | FSEvents watcher, hash-gated reload | Native | 2 |
 | Polling fallback (`BV_FORCE_POLLING`) | Auto-detected network volumes; Settings override | Native | 2 |
 | Background snapshot worker | Always-on: the engine runs off the main actor by construction | Engine + Native | 1 |
@@ -275,7 +277,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Duplicate detection | **Not built** in the Inspector (no "Possible duplicates" section); the Alerts panel shows the `potential_duplicate` alert type | Engine + Native | 4 |
 | Dependency suggestions | **Not built**: the Inspector "Suggested dependencies" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
 | Label suggestions | **Not built**: the Inspector "Suggested labels" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
-| What-if analysis | **Not built**: the Graph "what if this closes" mode; `vbx-cli --robot-whatif` has it, the app does not (vbx-v71u.4 is the batch form) | Engine + Native | 4 |
+| What-if analysis | **Batch built** (vbx-v71u.4): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. **Not built**: the Graph "what if this closes" mode for one bead; `vbx-cli --robot-whatif` has it | Engine + Native | 4 |
 | Risk scoring | Insights, the Sprint view's at-risk list, and the list's Risk and ETA columns, sortable as bv's `Risk ↓` / `ETA ↑` (engine `list_signals`, vbx-v71u.5) | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
 | Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's `feedback.json` lives in its `.bv` directory, and `vbx-cli` and the app read the same file (vbx-987b.1.2, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |

@@ -193,8 +193,8 @@ struct SelectionTests {
         await store.close()
     }
 
-    @Test("The inspector shows the focused bead when several are selected")
-    func inspectorShowsFocused() async throws {
+    @Test("The inspector shows the batch what-if when several are selected")
+    func inspectorShowsBatch() async throws {
         let store = await Fixture.loadedStore()
         let first = store.visibleIssues[0].id
         store.select(id: first)
@@ -207,7 +207,9 @@ struct SelectionTests {
             name: "inspector-multi-selection",
             size: CGSize(width: 340, height: 700)
         )
-        #expect(result.inkCoverage() > 0.01)
+        // The title and ids draw; the figures arrive from `.task`, which a
+        // snapshot never runs (BatchWhatIfTests draws them).
+        #expect(result.inkCoverage(in: CGRect(x: 0, y: 0, width: 340, height: 100)) > 0.01)
         await store.close()
     }
 }
