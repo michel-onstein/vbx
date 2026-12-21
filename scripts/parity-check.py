@@ -594,6 +594,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-triage", ["--search-min-score", "0.3"]),
         ("robot-triage", ["--search-mode", "text"]),
         ("robot-triage", ["--search-preset", "default"]),
+        ("robot-triage", ["--schema-command", "robot-triage"]),
         ("robot-plan", ["--suggest-type", "cycle"]),
         ("robot-plan", ["--suggest-confidence", "0.5"]),
         ("robot-plan", ["--suggest-bead", "vbx-3"]),
@@ -1399,11 +1400,20 @@ FEEDBACK_TIME_KEYS = {"created_at", "updated_at", "timestamp", "last_updated"}
 # path whose `\s` the macOS git regex reads as a literal s (see
 # HISTORY_RUNS), so bv's number there is a fact about the host's git, not
 # about the command.
-CORRELATION_FEEDBACK_FLAGS = {"--robot-ignore-correlation"}
+CORRELATION_FEEDBACK_FLAGS = {
+    "--robot-ignore-correlation", "--robot-confirm-correlation",
+    "--robot-reject-correlation", "--robot-explain-correlation"}
 CORRELATION_FEEDBACK_VOLATILE = {
     "orig_conf", "original_conf", "generated_at", "data_hash", "output_format", "source_path",
     "source_kind", "scope", "scope_hash", "load_stats", "version", "feedback_at",
     *ENVELOPE_ONLY_KEYS}
+# --robot-explain-correlation scores the commit from the same confidence, and
+# so from the same strategy match, as orig_conf above: on this fixture bv's
+# git reads one signal fewer, so everything derived from the commit's methods
+# differs by host, not by command. What is compared is the link, the stored
+# verdict, and the recommendation once a verdict has replaced the derived one.
+CORRELATION_EXPLAIN_DERIVED = {
+    "confidence", "confidence_pct", "level", "method", "signals", "total_weight", "summary"}
 FEEDBACK_COMPARISONS = [
     # Over every fixture: most have no feedback.json, so these prove the
     # defaults, an unknown bead, and that reset creates the file bv creates.
@@ -1430,6 +1440,26 @@ FEEDBACK_COMPARISONS = [
                ["--robot-ignore-correlation", "deadbeef:hist-1"],
                ["--robot-ignore-correlation", "nocolon"],
                ["--robot-ignore-correlation", "161bdd0:"]]},
+    # The other verdicts and the explanation (vbx-2wsb): each by a short SHA,
+    # an explanation after a verdict carrying it, a confirmation of a commit
+    # the bead does not link (resolved in the repository, recorded at
+    # confidence 0), and bv's refusals — an unlinked commit for a reject or an
+    # explain, an unknown commit anywhere, an unknown bead, a malformed link.
+    {"name": "confirm-reject-explain-correlation", "only": {"history"}, "whole_workspace": True,
+     "steps": [["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-reject-correlation", "161bdd0:hist-1",
+                "--correlation-by", "parity", "--correlation-reason", "wrong"],
+               ["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:hist-1",
+                "--correlation-reason", "after all"],
+               ["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-confirm-correlation", "HEAD:hist-1"],
+               ["--robot-reject-correlation", "HEAD:hist-2"],
+               ["--robot-explain-correlation", "deadbeef:hist-1"],
+               ["--robot-confirm-correlation", "deadbeef:hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:no-such-bead"],
+               ["--robot-explain-correlation", "nocolon"],
+               ["--robot-confirm-correlation", "161bdd0:"]]},
     # A tombstone is not found; the bead it blocked is.
     {"name": "feedback-accept tombstone", "only": {"readiness", "readiness (beads.db)"},
      "steps": [["--feedback-accept", "rdy-10"], ["--feedback-accept", "rdy-11"]]},
@@ -1469,6 +1499,34 @@ FEEDBACK_COMPARISONS = [
 # file are compared. Only created_at is the wall clock on both sides (bv's
 # baseline.New never reads SOURCE_DATE_EPOCH); it is dropped from the file and
 # its line from the summary.
+# bv's self-description: --robot-capabilities, --robot-schema, --robot-docs
+# and --robot-help print static text, answered before any workspace is read.
+# vbx serves bv's own output, captured at the engine's version by
+# scripts/vendor-selfdescribe.py, so each is compared byte for byte — exit
+# status, stdout and stderr — with the clock pinned. bv's topic is the flag's
+# value; vbx's is --id. --format toon is not compared: the engine's TOON
+# encoder lays out a schema's anyOf lists differently from bv's tru (vbx-vk5k).
+DESCRIBE_ONLY = {"only": {"demo"}}
+DESCRIBE_COMPARISONS = [
+    {"name": "robot-capabilities", "vbx": "robot-capabilities",
+     "vbx_args": ["--robot-capabilities"], "bv_args": ["--robot-capabilities"], **DESCRIBE_ONLY},
+    {"name": "robot-schema", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema"], "bv_args": ["--robot-schema"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --schema-command robot-triage", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--schema-command", "robot-triage"],
+     "bv_args": ["--robot-schema", "--schema-command", "robot-triage"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --schema-command robot-trige", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--schema-command", "robot-trige"],
+     "bv_args": ["--robot-schema", "--schema-command", "robot-trige"], **DESCRIBE_ONLY},
+    *({"name": f"robot-docs {topic}", "vbx": "robot-docs",
+       "vbx_args": ["--robot-docs", "--id", topic], "bv_args": ["--robot-docs", topic],
+       **DESCRIBE_ONLY}
+      for topic in ("guide", "commands", "examples", "env", "exit-codes", "all", "gide", "nonsense")),
+    {"name": "robot-help", "vbx": "robot-help",
+     "vbx_args": ["--robot-help"], "bv_args": ["--robot-help"], **DESCRIBE_ONLY},
+]
+
+
 BASELINE_SAVE_COMPARISONS = [
     {"name": "save-baseline", "only": {"history"},
      "args": ["--save-baseline", "parity baseline"]},
@@ -1965,9 +2023,14 @@ def feedback_differences(vbx_run, bv_run, steps: list) -> list[str]:
             # A robot payload: bv's envelope keys (and the two vbx does not
             # port) are not what is under test here, and orig_conf is dropped
             # for the reason on CORRELATION_FEEDBACK_VOLATILE.
+            dropped = set(CORRELATION_FEEDBACK_VOLATILE)
+            if step[0] == "--robot-explain-correlation":
+                dropped |= CORRELATION_EXPLAIN_DERIVED
+                if '"feedback"' not in vo + bo:
+                    dropped.add("recommendation")
             try:
-                left = strip_keys(json.loads(vo), CORRELATION_FEEDBACK_VOLATILE)
-                right = strip_keys(json.loads(bo), CORRELATION_FEEDBACK_VOLATILE)
+                left = strip_keys(json.loads(vo), dropped)
+                right = strip_keys(json.loads(bo), dropped)
             except json.JSONDecodeError as error:
                 found.append(f"{where}: could not parse output: {error}")
                 continue
@@ -2662,6 +2725,20 @@ def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
     return undeclared, accepted
 
 
+def compare_describe(entry: dict, vbx: str, bv: str, workspace: Path,
+                     label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Runs one DESCRIBE_COMPARISONS entry: status, stdout and stderr, byte for byte."""
+    vbx_run = run(vbx, entry["vbx_args"], workspace)
+    bv_run = run(bv, entry["bv_args"], workspace)
+    differences = []
+    for index, what in enumerate(("exit status", "stdout", "stderr")):
+        if vbx_run[index] != bv_run[index]:
+            excerpt = (lambda value: str(value)[:80])
+            differences.append(f"{what} differs: {excerpt(vbx_run[index])!r} vs "
+                               f"{excerpt(bv_run[index])!r}")
+    return differences, []
+
+
 def compare_feedback(entry: dict, vbx: str, bv: str, workspace: Path,
                      label: str) -> tuple[list[str], list[tuple[str, str]]]:
     with tempfile.TemporaryDirectory(prefix="vbx-parity-feedback-") as scratch:
@@ -2743,6 +2820,8 @@ def _export_flag(entry: dict) -> str:
 KINDS = [
     Kind("COMPARISONS", lambda e: e.get("name", e["vbx"]),
          lambda e, available: e["vbx"] in available, compare_command, command_precheck),
+    Kind("DESCRIBE_COMPARISONS", lambda e: e["name"],
+         lambda e, available: e["vbx"] in available, compare_describe),
     Kind("FEEDBACK_COMPARISONS", lambda e: e["name"],
          lambda e, available: {feedback_step(step)[1][0].removeprefix("--")
                                for step in e["steps"]} <= available,

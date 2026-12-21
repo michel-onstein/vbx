@@ -1,0 +1,1 @@
+{"exit_codes":{"0":"Success","1":"Error (general failure, drift critical)","2":"Invalid arguments or drift warning"},"generated_at":"1970-01-01T00:00:01Z","output_format":"json","topic":"exit-codes","version":"v0.30.0"}

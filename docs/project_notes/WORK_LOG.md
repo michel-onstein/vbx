@@ -5,6 +5,37 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --robot-explain-correlation`, `--robot-confirm-correlation`, `--robot-reject-correlation` (vbx-2wsb)
+
+The three join `--robot-ignore-correlation` on one engine handler (`robotCorrelationVerdict`, `robotCorrelationExplain`
+in `correlation_robot.go`): bv's result map and error lines, short SHAs, `--correlation-by` / `--correlation-reason`.
+An explanation scores the commit from the strategy's own report, so a rejected pair is still explained, and carries
+the stored verdict as its recommendation. A confirmation may name a commit the bead does not link: it is resolved in
+the object store (`objgit.ResolveCommit`, since objgit refuses the `rev-parse --verify` line bv's
+`ResolveCommitInRepo` issues) and recorded at confidence 0. Parity over the `history` fixture compares all four;
+an explanation's signals are not compared, because bv's own differ by the host's git there (the `\s` regex noted at
+`HISTORY_RUNS`). Known gap: a later history read does not synthesise a confirmed unlinked commit into the bead's
+history, because `applyFeedback` calls `ResolveCommitInRepo`, which objgit refuses. Tests:
+`TestRobotCorrelationConfirmAndReject`, `TestRobotCorrelationExplain`, `test-parity-check.py`.
+
+## 2026-12-21 — `vbx-cli --robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` (vbx-vk5k)
+
+bv prints these from tables in its `package main`, which cannot be imported, so the engine serves bv's own output:
+`scripts/vendor-selfdescribe.py` captures it from the `bv` at go.mod's version into
+`Engine/bridge/engine/selfdescribe/` (`--check` proves the copy; `generated_at` is a sentinel the engine replaces with
+the clock per call). A session opened with `OpenConfig.Describe` loads nothing and answers only `describe` and `toon`,
+so the commands work outside any workspace, as bv's do. `--robot-docs` takes the topic as `--id`; an unknown topic is a
+payload with `error` and exit 2, an unknown `--schema-command` bv's stderr text and exit 1. Parity compares all four
+byte for byte (status, stdout, stderr). Known gap: `--robot-schema --format toon` differs from bv's in how the TOON
+encoder nests `anyOf` lists. Tests: `selfdescribe_test.go`, `selfDescriptionNeedsNoWorkspace`.
+
+## 2026-12-21 — The static site carries bv 0.28-0.30's viewer additions (vbx-v71u.15)
+
+Checked, no code change: `export_site` copies the viewer through `export.CopyEmbeddedAssets` from the bv module the
+engine pins, so the readiness filters, Hygiene tab, batch what-if, check-dep HUD, Tree mode and CSV/JSON/Markdown
+export arrive with it. The demo fixture's bundle from the engine and from `bv --export-pages` hold the same viewer
+files. Test: `TestExportSiteViewerCarriesBVsAdditions` (byte-equal to bv's embedded copy, plus a marker per feature).
+
 ## 2026-12-21 — Robot protocol reference in the Help menu (vbx-wqil)
 
 Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `vbx-cli --help` documents. The text is

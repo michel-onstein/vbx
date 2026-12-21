@@ -27,8 +27,7 @@ the robot protocol with TOON output.
 **Not built, corrected 2026-12-21 (vbx-ab8k).** This section once claimed every
 capability in the matrix; rows marked **Not built** were never built, and the
 claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
-`--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help`, the
-correlation explain, confirm and reject commands, `--priority-brief`,
+`--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
 briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.
@@ -296,7 +295,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Bead ↔ commit correlation (co-commit, explicit id, temporal author) | History view — bv's own correlator, vendored at the engine's bv version, its git calls answered from the object store (ADR-027) | Engine + Native | 5 |
 | `--id-pattern` (custom bead-id regexes for explicit-id matching and orphan detection) | ✓ `vbx-cli --id-pattern`, repeatable, bv's error and exit 2 (vbx-znj). The app registers one pattern per id prefix from `.beads/config.yaml` — an app-side default bv does not have (ADR-027) | Engine + Native | 5 |
 | Confidence scoring | Confidence badges on each link | Engine + Native | 5 |
-| Correlation feedback: explain / confirm / reject | Inline controls in the History view | Engine + Native | 5 |
+| Correlation feedback: explain / confirm / reject | Inline controls in the History view; `vbx-cli --robot-explain-correlation`, `--robot-confirm-correlation` and `--robot-reject-correlation` (vbx-2wsb) | Engine + Native | 5 |
 | Correlation statistics | History view header | Engine + Native | 5 |
 | Timeline panel | Custom `Canvas` timeline synced with the commit table | Engine + Native | 5 |
 | Causality markers and causal-chain analysis | Inspector "Causal chain" section | Engine + Native | 5 |
@@ -382,7 +381,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-orphans` (+ `--orphans-min-score`, label and recipe scope) | ✓ bv's detector (vbx-k7j) | History orphans tab | 6 |
 | `--robot-correlation-stats` | ✓ | History feedback controls | 6 |
 | `--robot-ignore-correlation SHA:ID` (+ `--correlation-by`, `--correlation-reason`) | ✓ bv's feedback store, through the engine's `correlation_ignore` (app) and `robot_correlation_ignore` (`vbx-cli`: bv's result map and error lines, short SHAs, compared in `parity-check`); recorded with no accuracy penalty (vbx-v71u.2). `--label` and `--recipe` are refused | History ignore button | 6 |
-| `--robot-explain-correlation`, `--robot-confirm-correlation`, `--robot-reject-correlation` | **Not built** in `vbx-cli`: the engine has confirm and reject (`correlation_confirm`, `correlation_reject`) and the History view's buttons use them, but no command exposes them; explain exists nowhere | History confirm and reject buttons | 6 |
+| `--robot-explain-correlation SHA:ID`, `--robot-confirm-correlation SHA:ID`, `--robot-reject-correlation SHA:ID` (+ `--correlation-by`, `--correlation-reason`) | ✓ `vbx-cli`, through the engine's `robot_correlation_explain`, `_confirm` and `_reject`, sharing the ignore command's handler: bv's result map and error lines, short SHAs, the stored verdict in an explanation, compared in `parity-check` (vbx-2wsb). A confirmation may name a commit the bead does not link, which is resolved in the object store and recorded at confidence 0; `--label` and `--recipe` are refused. An explanation's signals are bv's own, which differ by the host's git over the `history` fixture, so only the link and the verdict are compared | History confirm and reject buttons | 6 |
 | `--robot-search` (+ mode, preset, weights, `--search-limit`) | ✓ | Search field | 6 |
 | `--search-min-score`, guaranteed exact-ID hit (bv 0.25) | ✓ through bv's `SearchTopKWithOptions`; `vbx-cli --search-min-score` with bv's validation and `min_score` echo (vbx-52c). In the app, a Min score menu in the search scope bar, hybrid mode only, off by default; a threshold that excludes everything says so in the empty list (vbx-c1j) | Search field (hybrid mode gets the exact-ID hit) + scope bar | 6 |
 | `--robot-suggest` (+ `--suggest-type`, `--suggest-bead`, `--suggest-confidence`) | ✓ | **Not built**: Inspector suggestions | 6 |
@@ -396,7 +395,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-recipes` | ✓ | Recipe sidebar | 6 |
 | `--recipe <name or path.yaml>` as a global scope on robot commands (bv 0.25) | ✓ `vbx-cli` triage, next, plan, priority, insights, suggest, alerts, graph, capacity, the three label commands, blocker-chain, search, sprint-list, sprint-show, burndown, diff, drift and forecast, diff, drift, forecast and the nine history commands, alone or with `--label`, with `scope.recipe` and `scope_hash`; a path wherever a name goes (also `--robot-recipe-apply` and `--export`); an unknown recipe refused with bv's message and list. Matched in `parity-check.py` (vbx-7d5, vbx-shz, vbx-9gl, vbx-k7j). **Not built:** `--save-baseline`, which refuses either flag | Recipe sidebar applies by name | — |
 | `--robot-by-label`, `--robot-by-assignee` | ✓ (refused beside any command but `--robot-priority`, as in bv — vbx-uao) | Grouping controls | 6 |
-| `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | **Not built**: `vbx-cli` answers unknown command (`--help` is vbx-cli's own usage text) | Help > Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil); the engine's own `--robot-docs` is still not built | 6 |
+| `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | **Built** (vbx-vk5k): `vbx-cli` prints bv's own output, captured at the engine's version and answered with no workspace; `--robot-docs` takes its topic as `--id`; byte-identical to bv in the parity check (`--format toon` of the schema is not: the engine's TOON encoder lays out `anyOf` lists differently) | Help > Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil) | 6 |
 | `--robot-not-ready-labels` (+ `BV_ROBOT_NOT_READY_LABELS`), `--robot-max-results`, `--robot-min-confidence` | ✓ (not-ready labels on triage, `--robot-next` and `--robot-plan`, as in bv; the other two read by `--robot-priority`) | ✓ Not-ready labels only (vbx-v71u.7): a per-workspace Settings field, passed to the engine, and a `not-ready` badge in list, board and Inspector. The other two have no control | 6 |
 | `--brief`, `--robot-include-inactive`, `--robot-history-timeout-ms` (bv 0.27) | ✓ (vbx-tk8c) `--brief` compacts `--robot-triage` to its decision fields; `--robot-include-inactive` adds parked, blocked and container-epic diagnostics to triage, priority, insights, forecast and capacity; the timeout (or `BV_ROBOT_HISTORY_TIMEOUT_MS`) bounds triage's history walk, 0 for unbounded, default 10 s. `--robot-next` accepts the timeout but does not walk history. `--brief` is not carried to bv's script and export surfaces (`--emit-script`, `--priority-brief`, `--agent-brief`, `--export-pages`), which do not read it in vbx-cli | `vbx-cli` | 6 |
 | `--robot-whatif` (one bead, or a batch with `synergy_issue_ids`), `--robot-check-dep` (`from:to` and `remove:from:to`, each edge checked with the safe ones before it applied) (bv 0.29) | ✓ `vbx-cli`, bv's ids or edges through `--id`; label, recipe and `--graph-root` scope, `--robot-not-ready-labels` on what-if, and the `br dep` command only where bv offers it — the live tracker, which the app never resolves (ADR-020). Matched in `parity-check.py` (vbx-6e7q) | `vbx-cli` | 6 |
@@ -424,6 +423,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | Static site preview / `--watch-export` | Preview window + live reload (the engine's preview server); `--watch-export` itself is not a `vbx-cli` command | Engine + Native | 7 |
 | GitHub Pages deploy | Deploy sheet; token in the Keychain | Engine + Native | 7 |
 | Cloudflare deploy | Deploy sheet; token in the Keychain | Engine + Native | 7 |
+| Static site viewer features of bv 0.28-0.30 (readiness filters, Hygiene tab, batch what-if, check-dep HUD, Blocking Tree mode, CSV/JSON export) | ✓ The engine's `export_site` copies bv's embedded viewer, byte-identical to `bv --export-pages`'s; asserted by `TestExportSiteViewerCarriesBVsAdditions` (vbx-v71u.15) | Engine | 7 |
 | WASM hybrid search scorer for the static bundle | Built and embedded as `bv` does | Engine | 7 |
 | Graph snapshots (SVG/PNG) | Export + drag-out from the canvas + Share sheet | Engine + Native | 3 |
 | Shell script emission (`--emit-script`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |

@@ -3,13 +3,15 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"github.com/qjam/vbx/engine/objgit"
 	"sort"
 	"strings"
 
 	"github.com/qjam/vbx/engine/correlation"
 )
 
-// robotCorrelationRequest is bv's `--robot-ignore-correlation SHA:ID`, with its
+// robotCorrelationRequest is bv's `--robot-{ignore,confirm,reject,explain}-correlation
+// SHA:ID`, with its
 // `--correlation-by` and `--correlation-reason` modifiers.
 type robotCorrelationRequest struct {
 	Arg    string `json:"arg"`
@@ -17,29 +19,38 @@ type robotCorrelationRequest struct {
 	Reason string `json:"reason"`
 }
 
-// robotCorrelationIgnore is bv's handleRobotCorrelationFeedback for the
-// ignore verdict (bv 0.27): the link is recorded without an accuracy
-// penalty, and the result is bv's own map under its robot envelope. The
-// commit may be named by a prefix, as in bv, and must already be one of the
-// bead's correlated commits — only a confirmation may name a commit the
-// report has not linked.
-func (s *Session) robotCorrelationIgnore(req []byte) ([]byte, error) {
-	out, err := s.ignoreCorrelation(req)
+// robotCorrelationVerdict is bv's handleRobotCorrelationFeedback (bv 0.27): a
+// verdict is recorded on one link and the result is bv's own map under its
+// robot envelope. The commit may be named by a prefix, as in bv, and must
+// already be one of the bead's correlated commits — only a confirmation may
+// name a commit the report has not linked, which is then resolved in the
+// repository and recorded at confidence 0.
+func (s *Session) robotCorrelationVerdict(req []byte, verdict correlation.FeedbackType) ([]byte, error) {
+	flag := "--robot-" + map[correlation.FeedbackType]string{
+		correlation.FeedbackConfirm: "confirm",
+		correlation.FeedbackReject:  "reject",
+		correlation.FeedbackIgnore:  "ignore",
+	}[verdict] + "-correlation"
+	out, err := s.correlationVerdict(req, verdict, flag)
+	return out, dispatchedError(flag, err)
+}
+
+// dispatchedError is bv's dispatcher naming the flag in front of any error its
+// handler returns, except one it has already printed itself.
+func dispatchedError(flag string, err error) error {
 	var reported reportedError
 	if err != nil && !errors.As(err, &reported) {
-		// bv's dispatcher names the flag in front of any error its handler
-		// returns, except one it has already printed itself.
-		return nil, fmt.Errorf("Error handling --robot-ignore-correlation: %w", err)
+		return fmt.Errorf("Error handling %s: %w", flag, err)
 	}
-	return out, err
+	return err
 }
 
 // reportedError is a failure bv prints as a bare line of its own and exits 1
 // on, which its dispatcher does not wrap.
 type reportedError struct{ error }
 
-func (s *Session) ignoreCorrelation(req []byte) ([]byte, error) {
-	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("--robot-ignore-correlation requires SHA:beadID"))
+func (s *Session) correlationVerdict(req []byte, verdict correlation.FeedbackType, flag string) ([]byte, error) {
+	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("%s requires SHA:beadID", flag))
 	if err != nil {
 		return nil, err
 	}
@@ -69,25 +80,149 @@ func (s *Session) ignoreCorrelation(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if target == nil {
-		return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations", sha, beadID)}
+	var commit string
+	var original float64
+	if target != nil {
+		commit, original = target.SHA, target.Confidence
+	} else {
+		if verdict != correlation.FeedbackConfirm {
+			return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations", sha, beadID)}
+		}
+		resolved, resolveErr := s.resolveRepositoryCommit(sha)
+		if resolveErr != nil {
+			return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations or repository: %v", sha, beadID, resolveErr)}
+		}
+		commit = resolved
 	}
 
 	by := strings.TrimSpace(r.By)
 	if by == "" {
 		by = "cli"
 	}
-	if err := store.Ignore(target.SHA, beadID, by, target.Confidence, r.Reason); err != nil {
+	switch verdict {
+	case correlation.FeedbackReject:
+		err = store.Reject(commit, beadID, by, original, r.Reason)
+	case correlation.FeedbackIgnore:
+		err = store.Ignore(commit, beadID, by, original, r.Reason)
+	default:
+		err = store.Confirm(commit, beadID, by, original, r.Reason)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("saving feedback: %w", err)
 	}
+	status := map[correlation.FeedbackType]string{
+		correlation.FeedbackConfirm: "confirmed",
+		correlation.FeedbackReject:  "rejected",
+		correlation.FeedbackIgnore:  "ignored",
+	}[verdict]
 	return s.envelope(map[string]any{
-		"status":    "ignored",
-		"commit":    target.SHA,
+		"status":    status,
+		"commit":    commit,
 		"bead":      beadID,
 		"by":        by,
 		"reason":    r.Reason,
-		"orig_conf": target.Confidence,
+		"orig_conf": original,
 	}, report.DataHash, v.scope, envelopeFull)
+}
+
+// robotCorrelationExplain is bv's handleRobotExplainCorrelation: why a commit
+// is linked to a bead, scored from the strategy's own report (a rejected pair
+// is absent from the feedback-applied one) with the stored verdict, if any.
+func (s *Session) robotCorrelationExplain(req []byte) ([]byte, error) {
+	const flag = "--robot-explain-correlation"
+	out, err := s.explainCorrelation(req, flag)
+	return out, dispatchedError(flag, err)
+}
+
+func (s *Session) explainCorrelation(req []byte, flag string) ([]byte, error) {
+	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("%s requires SHA:beadID", flag))
+	if err != nil {
+		return nil, err
+	}
+	sha, beadID, err := parseCorrelationArg(r.Arg)
+	if err != nil {
+		return nil, err
+	}
+	v := s.wholeView()
+	if !s.hasBead(beadID) {
+		return nil, reportedError{fmt.Errorf("Bead not found: %s", beadID)}
+	}
+	store, err := s.feedbackStore()
+	if err != nil {
+		return nil, err
+	}
+	report, _, err := s.historyReport(v.issues,
+		correlation.CorrelatorOptions{BeadID: beadID}, false, true)
+	if err != nil {
+		return nil, fmt.Errorf("generating report: %w", err)
+	}
+	history, ok := report.Histories[beadID]
+	if !ok {
+		return nil, reportedError{fmt.Errorf("Bead not found: %s", beadID)}
+	}
+	target, err := resolveCorrelatedCommit(history.Commits, sha)
+	if err != nil {
+		return nil, err
+	}
+	if target == nil {
+		return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations", sha, beadID)}
+	}
+	explanation := correlation.NewScorer().BuildExplanation(*target, beadID)
+	if fb, ok := store.Get(target.SHA, beadID); ok {
+		fb.BeadID = beadID
+		explanation.Feedback = &fb
+		explanation.Recommendation = describeCorrelationFeedback(fb)
+	}
+	return s.envelope(explanation, report.DataHash, v.scope, envelopeFull)
+}
+
+// describeCorrelationFeedback is bv's: the stored verdict as the explanation's
+// recommendation.
+func describeCorrelationFeedback(fb correlation.CorrelationFeedback) string {
+	verb := string(fb.Type)
+	switch fb.Type {
+	case correlation.FeedbackConfirm:
+		verb = "confirmed"
+	case correlation.FeedbackReject:
+		verb = "rejected"
+	case correlation.FeedbackIgnore:
+		verb = "ignored"
+	}
+	out := verb + " by feedback"
+	if by := strings.TrimSpace(fb.FeedbackBy); by != "" {
+		out += " (" + by + ")"
+	}
+	if reason := strings.TrimSpace(fb.Reason); reason != "" {
+		out += ": " + reason
+	}
+	return out
+}
+
+// resolveRepositoryCommit is bv's correlation.ResolveCommitInRepo for a
+// confirmation: the full hash of the one commit the revision names, read from
+// the object store (the sandbox cannot spawn git, and objgit does not answer
+// that function's `rev-parse --verify` and `show --numstat` command line).
+// Only the hash is needed, since an unlinked commit is recorded at confidence
+// 0. A revision that is a range, tree or blob is refused, as git's
+// `--verify <rev>^{commit}` refuses it.
+func (s *Session) resolveRepositoryCommit(ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if strings.HasPrefix(ref, "-") {
+		return "", fmt.Errorf("invalid commit ref %q", ref)
+	}
+	s.mu.RLock()
+	source := s.source
+	s.mu.RUnlock()
+	extractor, err := openObjectStore(source)
+	if err != nil {
+		return "", err
+	}
+	h, err := objgit.ResolveCommit(extractor.repo, ref)
+	if err != nil {
+		// What bv prints is the exit of its rev-parse, which carries no more.
+		return "", fmt.Errorf("commit %s not found in git repository: exit status 1", ref)
+	}
+	return h.String(), nil
 }
 
 // hasBead reports whether the analysis set holds the bead.

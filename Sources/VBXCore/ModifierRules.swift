@@ -114,6 +114,7 @@ public enum ModifierRules {
             "search-min-score", requires: ["search"], section: .search,
             usage: "--search-min-score S",
             help: "Minimum text similarity before hybrid ranking (-1..1); exact ids also obey it"),
+        ModifierRule("schema-command", requires: ["robot-schema"], section: nil),
         ModifierRule(
             "suggest-type", requires: ["robot-suggest"], section: .suggest,
             usage: "--suggest-type T", help: "Only duplicate, dependency, label or cycle"),

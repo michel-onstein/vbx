@@ -1,0 +1,294 @@
+bv (Beads Viewer) AI Agent Interface
+====================================
+Use --robot-* flags for deterministic automation output.
+Bare bv launches the interactive TUI.
+
+Start here:
+  --robot-triage        Unified triage output (recommended entry point)
+  --robot-next          Single top recommendation
+  --robot-capabilities  Machine-readable command/contract manifest
+  --robot-schema        JSON Schema definitions for robot outputs
+  --robot-docs <topic>  Long-form agent documentation
+
+Every payload carries: generated_at, data_hash, source_path, source_kind,
+as_of/as_of_commit (with --as-of), scope (with --label/--recipe/--repo/--graph-root,
+plus scope.unsupported for flags a command cannot honour), load_stats (when records
+were dropped during load).
+Issue-backed responses also carry source_authority, authority_hash, and
+scope_hash. Partial or stale sources retain exploratory output with provisional
+readiness; source_authority.claim_safe must be true before claiming work.
+
+All robot commands:
+-------------------
+  --robot-help                 Show AI agent help
+  --robot-capabilities         Output machine-readable command capabilities
+  --robot-recipes              Output recipe summaries for AI agents
+  --robot-schema               Output JSON schema definitions for robot commands
+  --robot-metrics              Output runtime performance metrics
+  --robot-docs                 Output machine-readable robot documentation
+  --robot-plan                 Output dependency-respecting execution plan
+  --robot-priority             Output enhanced priority recommendations
+  --robot-graph                Output dependency graph in JSON, DOT, or Mermaid
+  --robot-alerts               Output drift and proactive alerts
+  --robot-drift                Output drift check from saved baseline as JSON (with --check-drift)
+  --robot-suggest              Output smart suggestions
+  --robot-sprint-list          Output all sprints as JSON with computed status, progress, and at-risk summary
+  --robot-burndown             Output sprint burndown as JSON
+  --robot-forecast             Output ETA forecasts as JSON
+  --robot-search               Output keyword or hybrid search results as JSON
+  --robot-diff                 Output snapshot diff as JSON
+  --robot-insights             Output deep graph analysis and insights
+  --robot-next                 Output only the single top recommendation
+  --robot-triage               Output unified triage as JSON
+  --robot-triage-by-track      Output triage grouped by execution track
+  --robot-triage-by-label      Output triage grouped by label
+  --robot-history              Output bead-to-commit correlations as JSON
+  --bead-history               Output history for a specific bead as JSON
+  --robot-correlation-stats    Output correlation feedback statistics as JSON
+  --robot-explain-correlation  Explain why a commit is linked to a bead
+  --robot-confirm-correlation  Confirm a correlation is correct
+  --robot-reject-correlation   Reject an incorrect correlation
+  --robot-ignore-correlation   Mark a correlation as ignored without accuracy penalty
+  --robot-label-health         Output label health metrics as JSON
+  --robot-label-flow           Output cross-label dependency flow as JSON
+  --robot-label-attention      Output attention-ranked labels as JSON
+  --robot-orphans              Output orphan commit candidates as JSON
+  --robot-file-beads           Output beads that touched a file path as JSON
+  --robot-commit               Output beads correlated with a git commit SHA or revision as JSON
+  --robot-file-hotspots        Output files touched by most beads as JSON
+  --robot-impact               Analyze impact of modifying files
+  --robot-file-relations       Output files that frequently co-change with a target file
+  --robot-related              Output work related to a specific bead
+  --robot-blocker-chain        Output blocker chain analysis for an issue
+  --robot-whatif               Simulate completing one or more comma-separated issues and output downstream unblock impact as JSON
+  --robot-check-dep            Validate proposed blocking dependency edge addition(s) or removal(s) (remove:FROM:TO) for cycles and readiness impact
+  --robot-cass                 Output correlated coding-agent sessions (cass) for a bead as JSON
+  --robot-impact-network       Output bead impact network as JSON
+  --robot-causality            Output causal chain analysis for a bead
+  --robot-sprint-show          Output details for a specific sprint as JSON
+  --robot-capacity             Output capacity simulation and projection as JSON
+
+Modifiers (combine with a command above):
+  --format                     Structured output format for robot commands (json|toon)
+  --brief                      Emit compact decision-only triage payload (with --robot-triage)
+  --robot-include-inactive     Include non-actionable or historical issues in diagnostics
+  --robot-max-results          Cap items returned by list-producing robot commands
+  --robot-min-confidence       Filter robot recommendations or correlations by minimum confidence (0.0-1.0)
+  --robot-by-label             Filter --robot-priority recommendations by label
+  --robot-by-assignee          Filter --robot-priority recommendations by assignee
+  --robot-not-ready-labels     Comma-separated labels withheld from robot-next/triage claimable recommendations
+  --robot-history-timeout-ms   Time budget (ms) for git history correlation in triage/next/export (0 = unbounded)
+  --schema-command             Output JSON Schema for a single robot command (with --robot-schema)
+
+TUI Key Bindings:
+-----------------
+
+[Navigation]
+  j            Move down                 (all)
+  k            Move up                   (all)
+  G            Go to end                 (list,detail,board,graph,insights,tree,actionable,history,flow,attention,label,velocity)
+  home         Go to start               (list,detail,board,graph,insights,tree,actionable,history,flow,attention,label,velocity)
+  gg           Go to start               (board,tree)
+  ctrl+d       Page down                 (list,detail,board,graph,insights,tree,actionable,history,flow,attention,label,velocity,sprint)
+  ctrl+u       Page up                   (list,detail,board,graph,insights,tree,actionable,history,flow,attention,label,velocity,sprint)
+  enter        Open details              (list,detail,board,graph,insights,actionable,history)
+  esc          Back/close (list: clear filters) (all)
+  q            Quit / close view         (all)
+  g            Go to top                 (detail)
+
+[Actions]
+  ctrl+r       Refresh issues from disk  (all)
+  f5           Refresh issues from disk  (all)
+  t            Time travel (custom revision) (list,detail)
+  T            Time travel (HEAD~5)      (list,detail)
+  n            Next changed issue (time travel) (list)
+  N            Previous changed issue (time travel) (list)
+  x            Export to markdown        (list,detail)
+  y            Copy issue ID             (list,detail,board,graph,insights,tree,actionable,flow,sprint)
+  Y            Copy verified tracker command (claim/priority/show) (list,detail,board,graph,insights,tree,actionable,flow,history,sprint)
+  +            Accept triage recommendation (tune weights) (list,detail,insights)
+  -            Ignore triage recommendation (tune weights) (list,detail,insights)
+  C            Copy full issue           (list,detail,board,graph,insights,tree,actionable,flow,history,sprint)
+  O            Open in $EDITOR           (list,detail,board,graph,tree,actionable,insights,flow,sprint)
+  '            Recipe picker             (list)
+  U            Self-update check         (list)
+  V            Cass sessions             (list,detail,board,graph,insights,tree,actionable,flow,history,sprint)
+  W            Toggle issue in batch What-If (list,detail,sprint)
+  B            Jump to root blocker      (detail)
+
+[Views]
+  a            Actionable view           (list,detail)
+  b            Board view                (list,detail)
+  g            Graph view                (list)
+  h            History view              (list,detail)
+  i            Insights panel            (list,detail)
+  E            Tree view (parent-child hierarchy) (list,detail)
+  f            Flow matrix (cross-label dependencies) (list,detail)
+  P            Sprint dashboard          (list,detail)
+  [            Label dashboard           (list,detail)
+  ]            Attention view            (list,detail)
+  !            Alerts & hygiene suggestions panel (Tab switches) (list,detail,board,graph,insights,tree,actionable,sprint,flow)
+  w            Repo picker (workspace mode) (list)
+  ?            Help overlay              (all)
+  `            Interactive tutorial      (all)
+  ~            Context-sensitive help    (all)
+  ;            Shortcuts sidebar         (all)
+  p            Priority hints            (list,detail)
+  \            Toggle split view         (list,detail)
+
+[Filters]
+  o            Open issues only          (list)
+  c            Closed issues only        (list)
+  r            Ready (unblocked)         (list)
+  l            Label picker              (list)
+  /            Search/filter             (list)
+  ctrl+s       Toggle semantic search    (list)
+  H            Toggle hybrid search ranking (list)
+  alt+h        Cycle hybrid search preset (list)
+  s            Cycle sort mode           (list)
+  S            Sort by triage score (triage recipe) (list)
+
+[Split View]
+  tab          Switch split pane focus   (list,detail)
+  <            Narrow list pane          (list,detail)
+  >            Widen list pane           (list,detail)
+
+[Graph]
+  hjkl         Navigate graph            (graph)
+  H            Scroll left               (graph)
+  L            Scroll right              (graph)
+  J/K          Scroll graph vertically   (graph)
+  space        Expand/collapse dependency paths (graph)
+  W            Toggle issue in batch What-If (graph)
+  D            Check add dependency (A → B) (graph)
+  X            Preflight remove dep / cycle cut (graph)
+  c            Copy checked dep / cycle-cut command (graph)
+  PgUp         Page nodes (prev 10)      (graph)
+  PgDn         Page nodes (next 10)      (graph)
+
+[Board]
+  h            Previous column           (board)
+  l            Next column               (board)
+  H            First column              (board)
+  0            First item in column      (board)
+  L            Last column               (board)
+  $            Last item in column       (board)
+  1-4          Jump to column 1-4        (board)
+  /            Search cards              (board)
+  n            Next search match         (board)
+  N            Previous search match     (board)
+  o            Open cards filter         (board)
+  c            Closed cards filter       (board)
+  r            Ready cards filter        (board)
+  s            Cycle swimlane mode       (board)
+  e            Toggle empty columns      (board)
+  d            Expand/collapse card inline (board)
+  W            Toggle issue in batch What-If (board)
+  tab          Toggle detail             (board)
+  ctrl+j       Scroll detail down        (board)
+  ctrl+k       Scroll detail up          (board)
+
+[Tree]
+  enter        Expand/collapse node      (tree)
+  space        Expand/collapse node      (tree)
+  h            Collapse or jump to parent (tree)
+  l            Expand or move to child   (tree)
+  o            Expand all nodes          (tree)
+  X            Expand all nodes          (tree)
+  Z            Collapse all nodes        (tree)
+  d            Toggle inline details pane (tree)
+  \            Toggle inline details pane (tree)
+  ctrl+j       Scroll details pane down  (tree)
+  ctrl+k       Scroll details pane up    (tree)
+  tab          Open full details (exit tree) (tree)
+  PgUp         Page up                   (tree)
+  PgDn         Page down                 (tree)
+  b            Toggle hierarchy / blocking tree mode (tree)
+  m            Toggle hierarchy / blocking tree mode (tree)
+  W            Toggle issue in batch What-If (tree)
+  E            Exit tree view            (tree)
+
+[Actionable]
+  W            Toggle issue in batch What-If (actionable)
+  PgUp         Page up                   (actionable)
+  PgDn         Page down                 (actionable)
+  a            Close actionable view     (actionable)
+
+[Insights]
+  g            Go to top                 (insights)
+  h            Previous panel            (insights)
+  l            Next panel                (insights)
+  tab          Next panel                (insights)
+  shift+tab    Previous panel            (insights)
+  ctrl+j       Scroll detail down        (insights)
+  ctrl+k       Scroll detail up          (insights)
+  e            Toggle explanations       (insights)
+  x            Calculation proof         (insights)
+  m            Heatmap toggle            (insights)
+  H            Heatmap toggle            (insights)
+  <            Widen detail panel        (insights)
+  >            Narrow detail panel       (insights)
+  X            Preflight cycle-cut removal (insights)
+  W            Toggle issue in batch What-If (insights)
+  c            Copy cycle-cut / priority / claim command (insights)
+
+[History]
+  g            Jump to graph view        (history)
+  v            Toggle git/bead mode      (history)
+  /            Search history            (history)
+  A            Filter by commit author   (history)
+  c            Cycle confidence filter   (history)
+  tab          Toggle focus              (history)
+  t            Toggle timeline pane      (history)
+  f            Toggle file tree          (history)
+  J            Detail scroll down / next hotspot bead (history)
+  K            Detail scroll up / prev hotspot bead (history)
+  y            Copy commit SHA / hotspot path (history)
+  +            Confirm commit correlation (history)
+  -            Reject commit correlation (history)
+  x            Ignore commit correlation (history)
+  O            Toggle orphan commits audit (history)
+  H            Toggle code hotspots & co-change view (history)
+  W            Toggle causality & wait analysis (history)
+  o            Open commit in browser / hotspot bead (history)
+  h            Close history view        (history)
+
+[Flow]
+  g            Go to top                 (flow)
+  tab          Switch matrix/list panel  (flow)
+  u            Select top cascade unblocker (flow)
+  enter        Label drilldown / issue detail (flow)
+  f            Back / close flow matrix  (flow)
+
+[Attention]
+  g            Go to top                 (attention)
+  enter        Label drilldown           (attention)
+  1-9          Filter list by rank       (attention)
+  ]            Close attention view      (attention)
+
+[Label]
+  g            Go to top                 (label)
+  enter        Filter list by label      (label)
+  h            Label health detail       (label)
+  d            Label drilldown           (label)
+  v            Velocity comparison       (label)
+  [            Close label dashboard     (label)
+
+[Velocity]
+  g            Go to top                 (velocity)
+  j            Next label row            (velocity)
+  k            Previous label row        (velocity)
+  enter        Filter list by label      (velocity)
+  v            Return to label dashboard (velocity)
+
+[Sprint]
+  P            Close sprint dashboard    (sprint)
+  j            Next sprint               (sprint)
+  k            Previous sprint           (sprint)
+  tab          Next sprint bead          (sprint)
+  shift+tab    Previous sprint bead      (sprint)
+  n            Next sprint bead          (sprint)
+  p            Previous sprint bead      (sprint)
+  enter        Jump to selected sprint bead (sprint)
+
+Run bv --help for all options.
