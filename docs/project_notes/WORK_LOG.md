@@ -14,6 +14,21 @@ list's title cell, the board card and the Inspector; `IssueRow.isNotReady` is ha
 because the badge comes from a setting and the engine, not the record. Not done: a `claimable` badge, since the app
 never proves claim authority (ADR-020) and bv would report none.
 
+## 2026-12-21 — History can ignore a commit-to-bead link (vbx-v71u.2)
+
+bv 0.27's `--robot-ignore-correlation SHA:ID` records a link as ignored without the accuracy penalty a reject carries.
+The engine gains `correlation_ignore` (the app's verdict, beside confirm and reject) and `robot_correlation_ignore`,
+which answers `vbx-cli --robot-ignore-correlation` in bv's own words: the result map under the robot envelope, a short
+SHA resolved against the bead's commits, "Bead not found" and "Commit … not found" as bare lines, and any other failure
+prefixed `Error handling --robot-ignore-correlation:`. `--correlation-by` and `--correlation-reason` are modifiers with
+bv's rules; `--label` and `--recipe` are refused (bv scopes the lookup, vbx does not port that). `parity-check` runs the
+command against bv over the history fixture, dropping `orig_conf`: bv's single-bead report on macOS takes the git-regex
+path HISTORY_RUNS describes and reports a different confidence. `ProjectStore.recordCorrelation` takes a
+`CorrelationAction` (confirm, reject, ignore) in place of a Bool, and History shows an Ignore button and an "Ignored" mark.
+Not done: `--robot-confirm-correlation` and `--robot-reject-correlation` in `vbx-cli`.
+
+---
+
 ## 2026-12-21 — Insights gains the high-risk watchlist and cycle cuts (vbx-v71u.9)
 
 bv 0.28/0.29's operational-risk watchlist and collateral-ranked cycle cuts are two new Insights panels. The engine's

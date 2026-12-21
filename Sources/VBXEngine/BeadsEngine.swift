@@ -627,25 +627,15 @@ public actor BeadsEngine {
         try await call("correlation_feedback", as: CorrelationFeedbackReport.self)
     }
 
-    /// Confirms a link. The link is raised to the top of its method's
-    /// confidence band and the verdict is recorded for future reports.
+    /// Records a verdict on a link: confirm raises it to the top of its
+    /// method's confidence band, reject removes it from the report, and
+    /// ignore records it without an accuracy penalty.
     @discardableResult
-    public func confirmCorrelation(
-        sha: String, beadID: String, reason: String = ""
+    public func recordCorrelation(
+        _ action: CorrelationAction, sha: String, beadID: String, reason: String = ""
     ) async throws -> CorrelationVerdict {
         try await call(
-            "correlation_confirm",
-            request: ["sha": sha, "bead_id": beadID, "reason": reason],
-            as: CorrelationVerdict.self)
-    }
-
-    /// Rejects a link, removing it from the report entirely.
-    @discardableResult
-    public func rejectCorrelation(
-        sha: String, beadID: String, reason: String = ""
-    ) async throws -> CorrelationVerdict {
-        try await call(
-            "correlation_reject",
+            action.engineMethod,
             request: ["sha": sha, "bead_id": beadID, "reason": reason],
             as: CorrelationVerdict.self)
     }

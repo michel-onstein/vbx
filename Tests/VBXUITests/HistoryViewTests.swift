@@ -357,6 +357,34 @@ struct HistoryViewTests {
         await store.close()
     }
 
+    @Test("Ignoring a link records it without an accuracy penalty")
+    func ignoringALinkCarriesNoPenalty() async throws {
+        let (store, directory) = try await Fixture.historyStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await store.loadHistory()
+        let commit = try #require(store.commits(for: "vbx-4").first)
+
+        await store.recordCorrelation(.ignore, sha: commit.sha, beadID: "vbx-4", reason: "noise")
+
+        #expect(store.historyError == nil, "\(store.historyError ?? "")")
+        let verdict = try #require(store.feedback.verdict(sha: commit.sha, beadID: "vbx-4"))
+        #expect(verdict.type == "ignore")
+        #expect(store.feedback.stats.ignored == 1)
+        #expect(store.feedback.stats.rejected == 0)
+        // Unlike a reject, the link stays attributed to the bead.
+        #expect(store.commits(for: "vbx-4").contains { $0.sha == commit.sha })
+        await store.close()
+    }
+
+    @Test("Each recorded verdict reads differently beside its commit")
+    func verdictLooks() {
+        let looks = ["confirm", "reject", "ignore"].map { HistoryView.verdictLook($0) }
+        #expect(looks.map(\.title) == ["Confirmed", "Rejected", "Ignored"])
+        #expect(Set(looks.map(\.symbol)).count == 3)
+        #expect(CorrelationAction.allCases.map(\.engineMethod)
+            == ["correlation_confirm", "correlation_reject", "correlation_ignore"])
+    }
+
     @Test("A ten-thousand-line diff lays out quickly")
     func bigDiffLaysOutQuickly() {
         // A timing bound, like the acknowledgements pane's: the bug was the

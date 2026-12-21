@@ -513,6 +513,7 @@ type feedbackShape struct {
 	Stats        struct {
 		Confirmed int `json:"confirmed"`
 		Rejected  int `json:"rejected"`
+		Ignored   int `json:"ignored"`
 	} `json:"stats"`
 }
 
@@ -542,6 +543,26 @@ func TestRejectingALinkRemovesIt(t *testing.T) {
 		if id == "proj-1" {
 			t.Error("the commit index still points the rejected commit at proj-1")
 		}
+	}
+}
+
+// An ignore is recorded as its own verdict, with no accuracy penalty: the
+// link stays attributed, and the reject count does not move (bv 0.27).
+func TestIgnoringALinkRecordsNoPenalty(t *testing.T) {
+	s := openHistorySession(t)
+	before := call[historyPayloadShape](t, s, "history", nil)
+	target := before.Histories["proj-1"].Commits[0]
+
+	result := call[feedbackShape](t, s, "correlation_ignore",
+		map[string]any{"sha": target.SHA, "bead_id": "proj-1", "reason": "noise"})
+	if result.Type != "ignore" || result.Stats.Ignored != 1 || result.Stats.Rejected != 0 {
+		t.Errorf("verdict %+v", result)
+	}
+	if result.OriginalConf != target.Confidence {
+		t.Errorf("recorded confidence %v, engine said %v", result.OriginalConf, target.Confidence)
+	}
+	if _, err := s.Call("correlation_ignore", []byte(`{"sha":"abc"}`)); err == nil {
+		t.Error("an ignore without a bead id was accepted")
 	}
 }
 
@@ -794,6 +815,49 @@ func BenchmarkHistoryCall(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		if _, err := s.Call("file_hotspots", nil); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// bv's --robot-ignore-correlation: the commit may be a prefix, the result is
+// bv's map under the robot envelope, and a commit the bead does not carry or
+// a malformed argument is an error rather than a recorded verdict.
+func TestRobotCorrelationIgnore(t *testing.T) {
+	s := openHistorySession(t)
+	before := call[historyPayloadShape](t, s, "history", nil)
+	target := before.Histories["proj-1"].Commits[0]
+
+	got := call[struct {
+		Status   string  `json:"status"`
+		Commit   string  `json:"commit"`
+		Bead     string  `json:"bead"`
+		By       string  `json:"by"`
+		Reason   string  `json:"reason"`
+		OrigConf float64 `json:"orig_conf"`
+		DataHash string  `json:"data_hash"`
+	}](t, s, "robot_correlation_ignore",
+		map[string]any{"arg": target.SHA[:8] + ":proj-1", "reason": "noise"})
+	if got.Status != "ignored" || got.Commit != target.SHA || got.Bead != "proj-1" ||
+		got.By != "cli" || got.Reason != "noise" || got.OrigConf != target.Confidence {
+		t.Errorf("result %+v", got)
+	}
+	if got.DataHash == "" {
+		t.Error("the result carries no robot envelope")
+	}
+	stats := call[feedbackShape](t, s, "correlation_feedback", nil)
+	if stats.Stats.Ignored != 1 || stats.Stats.Rejected != 0 {
+		t.Errorf("stats after ignore %+v", stats.Stats)
+	}
+
+	for arg, want := range map[string]string{
+		"nocolon":               "expected format: SHA:beadID",
+		target.SHA + ":":        "expected non-empty SHA and bead ID",
+		target.SHA + ":no-such": "Bead not found: no-such",
+		"deadbeef0:proj-1":      "Commit deadbeef0 not found in bead proj-1 correlations",
+	} {
+		_, err := s.Call("robot_correlation_ignore", []byte(fmt.Sprintf(`{"arg":%q}`, arg)))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want %q", arg, err, want)
 		}
 	}
 }

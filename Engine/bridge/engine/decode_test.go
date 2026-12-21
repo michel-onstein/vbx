@@ -15,7 +15,7 @@ func TestMalformedRequestIsAnErrorEverywhere(t *testing.T) {
 		"baseline_save", "capacity", "forecast", "export_report", "export_site",
 		"search", "recipe_apply", "recipe_resolve", "recipe_save", "recipe_delete",
 		"history", "causality", "commit_patch", "triage_feedback_record",
-		"correlation_confirm", "correlation_reject", "probe", "toon",
+		"correlation_confirm", "correlation_reject", "correlation_ignore", "probe", "toon",
 		"sprint_show", "snapshot_at", "diff",
 	}
 	for _, m := range methods {
