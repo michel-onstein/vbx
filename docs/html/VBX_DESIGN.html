@@ -1145,7 +1145,7 @@ refresh was built for are the marks recomputed and the history re-walked (vbx-s5
 <td><strong>Update modal</strong></td>
 <td>Sparkle</td>
 <td>Sparkle 2</td>
-<td>Native, signed, delta updates</td>
+<td>Native, signed, delta updates; <code>.dmg</code> only, not built (ADR-032)</td>
 </tr>
 <tr>
 <td><strong>Agent prompt / cass modals</strong></td>
@@ -1428,8 +1428,11 @@ repository: there is no tagged release, no published <code>.dmg</code>, and no
 <code>homebrew-tap</code> repository — so <code>brew install --cask vbx</code> does not work today.
 See <a href="../project_notes/DECISIONS.md">ADR-012</a> for why the cask goes to a personal
 tap rather than <code>homebrew/homebrew-cask</code>.</p>
-<p>Not built: the <strong>Sparkle appcast</strong>. The diagram above describes the intended end
-state, not today's pipeline — there is no xcframework, and <code>build-app.sh</code>
+<p>Not built: the <strong>Sparkle appcast</strong>. <a href="../project_notes/DECISIONS.md">ADR-032</a>
+decides it ships in the <code>.dmg</code> only — the App Store updates its own build — and
+that it waits on an EdDSA signing key and a feed URL only the owner can supply,
+because an updater shipped with a placeholder key can never accept an update.
+The diagram above describes the intended end state, not today's pipeline — there is no xcframework, and <code>build-app.sh</code>
 assembles the bundle directly from SwiftPM output rather than through
 <code>xcodebuild archive</code>.</p>
 <hr />

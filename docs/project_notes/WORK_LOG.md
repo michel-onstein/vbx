@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Self-update decided: Sparkle, `.dmg` only, waiting on a key (vbx-h1p4)
+
+ADR-032 records that Sparkle 2 ships in the Developer ID `.dmg` and never in the App Store build, that its EdDSA
+public key and feed URL come from `signing.env`, and that nothing is built until the owner generates the key pair —
+an updater shipped with a placeholder key can never accept an update. `FEATURE_PARITY.md`, §17 and the README now
+cite it; the update rows stay **Not built**.
+
 ## 2026-12-21 — HistoryView tests stable under --filter (vbx-8vr9)
 
 `ProjectStore.loadHistory()` now awaits the walk the open started in the background instead of returning at its
