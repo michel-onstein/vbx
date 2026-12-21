@@ -259,7 +259,6 @@ claim was wrong for them: in <code>vbx-cli</code> the by-track and by-label tria
 <code>--robot-capabilities</code>, <code>--robot-schema</code>, <code>--robot-docs</code>, <code>--robot-help</code>, the
 correlation explain, confirm and reject commands, <code>--priority-brief</code>,
 <code>--agent-brief</code>, <code>--export-graph</code>, <code>--export-pages</code> and <code>--emit-script</code>; in the app the
-Inspector's forecast and suggestions, duplicates,
 what-if mode, the Robot protocol reference, the briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.</p>
 <p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.30.0, and the
@@ -775,7 +774,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>ETA forecasting per bead</td>
-<td><strong>Not built</strong>: the Inspector "Forecast" section; the engine (<code>eta</code>, <code>forecast</code>) and <code>vbx-cli --robot-forecast</code> have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5), and so is the Sprint view's per-bead ETA and risk (vbx-v71u.14)</td>
+<td><strong>Built</strong> (vbx-j3i4) — the Inspector's Forecast section shows the engine's ETA with its range, estimate and confidence, read per bead through <code>ProjectStore.fetch</code>; a failed read shows a dash with the reason. The list's ETA column (vbx-v71u.5) and the Sprint view's per-bead ETA (vbx-v71u.14) are built too</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
@@ -823,7 +822,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>Duplicate detection</td>
-<td><strong>Not built</strong> in the Inspector (no "Possible duplicates" section); the Alerts panel shows the <code>potential_duplicate</code> alert type</td>
+<td><strong>Built</strong> (vbx-j3i4, with vbx-v71u.11) — a <code>potential_duplicate</code> hygiene suggestion or alert naming the bead shows in its Inspector, beside the Alerts panel row</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
@@ -841,13 +840,13 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>Dependency suggestions</td>
-<td><strong>Not built</strong>: the Inspector "Suggested dependencies" section; <code>vbx-cli --robot-suggest</code> has it, the app does not</td>
+<td><strong>Built</strong> (vbx-v71u.11) — the Inspector's Hygiene section lists the suggestions naming the bead, <code>missing_dependency</code> among them, with bv's reason</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
 <tr>
 <td>Label suggestions</td>
-<td><strong>Not built</strong>: the Inspector "Suggested labels" section; <code>vbx-cli --robot-suggest</code> has it, the app does not</td>
+<td><strong>Built</strong> (vbx-v71u.11) — a <code>label_suggestion</code> naming the bead shows in the Inspector's Hygiene section</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>

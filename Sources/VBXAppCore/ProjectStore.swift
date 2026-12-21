@@ -475,7 +475,7 @@ public final class ProjectStore: ObservableObject {
         case .revisions:
             await loadRevisions()
         case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .whatIf,
-            .cloudflareInstructions:
+            .cloudflareInstructions, .beadForecast:
             // Read for one bead, path or commit, so the view that asked
             // repeats its own question.
             break
@@ -3028,6 +3028,19 @@ public final class ProjectStore: ObservableObject {
         }
         unblocksCache[id] = fetched
         return fetched
+    }
+
+    /// The engine's ETA forecast for one bead, for the Inspector.
+    ///
+    /// Nil when the engine has none for it, or the read failed — the failure is
+    /// in ``unavailable`` under ``EngineReport/beadForecast``, so the view can
+    /// tell "no forecast" from "could not read one".
+    public func beadForecast(_ id: String) async -> BeadForecast? {
+        guard isLoaded else { return nil }
+        let agents = capacityAgents
+        return await fetch(.beadForecast) {
+            try await engine.beadForecast(id: id, agents: agents)
+        } ?? nil
     }
 
     /// Synchronous lookup for views that must render without awaiting.

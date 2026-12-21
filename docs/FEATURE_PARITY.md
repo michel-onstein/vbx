@@ -30,7 +30,6 @@ claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
 `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help`, the
 correlation explain, confirm and reject commands, `--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
-Inspector's forecast and suggestions, duplicates,
 what-if mode, the Robot protocol reference, the briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.
 
@@ -270,7 +269,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Project health and counts | Header cards on the Insights dashboard | Engine + Native | 4 |
 | Velocity (weekly) | Sprint dashboard chart | Engine + Native | 4 |
 | Staleness | Node opacity, list column, alerts | Engine + Native | 4 |
-| ETA forecasting per bead | **Not built**: the Inspector "Forecast" section; the engine (`eta`, `forecast`) and `vbx-cli --robot-forecast` have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5), and so is the Sprint view's per-bead ETA and risk (vbx-v71u.14) | Engine + Native | 4 |
+| ETA forecasting per bead | **Built** (vbx-j3i4) — the Inspector's Forecast section shows the engine's ETA with its range, estimate and confidence, read per bead through `ProjectStore.fetch`; a failed read shows a dash with the reason. The list's ETA column (vbx-v71u.5) and the Sprint view's per-bead ETA (vbx-v71u.14) are built too | Engine + Native | 4 |
 | Capacity simulation | Sprint dashboard scenario panel, with bv 0.30's Graham bounds; the sprint's status chip and a per-bead ETA/risk list beside it (vbx-v71u.14) | Engine + Native | 4 |
 | Label health scores and levels | Label dashboard cards | Engine + Native | 4 |
 | Cross-label flow matrix and bottleneck scores | Flow Matrix heat map with drill-down | Engine + Native | 4 |
@@ -278,11 +277,11 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Alerts (drift + proactive health) | Alerts list, severity-grouped | Engine + Native | 4 |
 | bv 0.25 alert types (`velocity_drop`, `high_impact_unblock`, `abandoned_claim`, `potential_duplicate`, `priority_mismatch`, `scope_creep`) with `suggested_action` and `labels` | **Built** — bv's `drift.Calculator` emits them through the engine and `vbx-cli`, parity-checked. The Alerts panel names each type with its own symbol (unknown types fall back to a generic one), shows `suggested_action` verbatim under each alert, `labels` as chips, and `related_issue_id` as a bead link; its label picker offers the bead labels `--alert-label` matches; a notification carries the action (vbx-fc7) | Engine + Native | — |
 | Baseline save / show / drift check | Toolbar menu + Alerts integration | Engine + Native | 4 |
-| Duplicate detection | **Not built** in the Inspector (no "Possible duplicates" section); the Alerts panel shows the `potential_duplicate` alert type | Engine + Native | 4 |
+| Duplicate detection | **Built** (vbx-j3i4, with vbx-v71u.11) — a `potential_duplicate` hygiene suggestion or alert naming the bead shows in its Inspector, beside the Alerts panel row | Engine + Native | 4 |
 | bv 0.30 per-bead context | **Built** (vbx-v71u.11) — the Inspector lists the alerts naming the bead, its hygiene suggestions, history milestones and cycle time; a failed alerts or hygiene read shows a dash with the reason, and a section the engine left empty is hidden. **Not built**: `blocked_hours` — bv's Go correlation record carries no such field (only its web viewer reads one) | Engine + Native | — |
 | bv 0.30 Alerts Hygiene tab | **Built** — the Alerts panel's second tab lists the engine's `suggest` findings (type, confidence, reason, related bead, bv's command shown verbatim); a failed read is "Hygiene suggestions unavailable" (vbx-v71u.12) | Engine + Native | — |
-| Dependency suggestions | **Not built**: the Inspector "Suggested dependencies" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
-| Label suggestions | **Not built**: the Inspector "Suggested labels" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
+| Dependency suggestions | **Built** (vbx-v71u.11) — the Inspector's Hygiene section lists the suggestions naming the bead, `missing_dependency` among them, with bv's reason | Engine + Native | 4 |
+| Label suggestions | **Built** (vbx-v71u.11) — a `label_suggestion` naming the bead shows in the Inspector's Hygiene section | Engine + Native | 4 |
 | What-if analysis | **Batch built** (vbx-v71u.4): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. **Not built**: the Graph "what if this closes" mode for one bead; `vbx-cli --robot-whatif` has it | Engine + Native | 4 |
 | Risk scoring | Insights, the Sprint view's at-risk list, and the list's Risk and ETA columns, sortable as bv's `Risk ↓` / `ETA ↑` (engine `list_signals`, vbx-v71u.5) | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |

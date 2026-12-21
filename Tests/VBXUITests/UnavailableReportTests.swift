@@ -109,6 +109,8 @@ struct UnavailableReportTests {
             store.selectedSprintID = "s1"
             await store.loadSprints()
             return store.sprintForecast.forecasts.isEmpty
+        case .beadForecast:
+            return await store.beadForecast(uncachedBead) == nil
         case .capacity:
             await store.loadCapacity()
             return store.capacity.openIssueCount == 0
@@ -218,7 +220,8 @@ struct UnavailableReportTests {
     /// revisions (a menu, which a snapshot does not open), the batch what-if (`BatchWhatIfTests`), unblocks (one glyph
     /// in the inspector, where the store test asserts nothing is cached), the
     /// list's Risk and ETA (a dash per cell, asserted by `RiskETAColumnTests`)
-    /// and the Cloudflare instructions (a wizard step behind its own state).
+    /// the Cloudflare instructions (a wizard step behind its own state) and the
+    /// Inspector's forecast (`BeadForecastTests`, which draws its dash).
     static let drawn: [EngineReport] = [
         .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
@@ -299,7 +302,7 @@ struct UnavailableReportTests {
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
         case .revisions, .unblocks, .dependencyCheck, .whatIf, .patch, .cloudflareInstructions,
-            .listSignals, .sprintForecast:
+            .listSignals, .sprintForecast, .beadForecast:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }

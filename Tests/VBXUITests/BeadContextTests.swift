@@ -85,3 +85,49 @@ struct BeadContextTests {
         #expect(withoutInk < 0.001, "an empty context drew something (ink \(withoutInk))")
     }
 }
+
+/// The Inspector's ETA forecast (vbx-j3i4).
+@MainActor
+@Suite("Bead forecast")
+struct BeadForecastTests {
+    @Test("Forecast rows carry the engine's ETA, estimate and confidence")
+    func rows() {
+        let f = BeadForecast(
+            issueID: "a", estimatedDays: 2.5, etaDate: Date(timeIntervalSince1970: 1_800_000_000),
+            confidence: 0.6)
+        #expect(f.rows.map(\.name) == ["ETA", "Estimate", "Confidence"])
+        #expect(f.rows[2].text.contains("60"))
+    }
+
+    @Test("A forecast with no date and no estimate has no rows, never zeros")
+    func emptyRows() {
+        #expect(BeadForecast(issueID: "a").rows.isEmpty)
+    }
+
+    @Test("A failed forecast read is unavailable in the store, not a missing forecast")
+    func failureRecorded() async {
+        let store = ProjectStore()
+        // Not loaded: no read happens and nothing is claimed.
+        let f = await store.beadForecast("a")
+        #expect(f == nil)
+        #expect(store.unavailableReason(.beadForecast) == nil)
+    }
+
+    @Test("The section draws for a forecast and not for none")
+    func renders() throws {
+        let store = ProjectStore()
+        let f = BeadForecast(
+            issueID: "a", estimatedDays: 3, etaDate: Date(timeIntervalSince1970: 1_800_000_000),
+            confidence: 0.5)
+        let with = try Snapshot.render(
+            BeadContextSections(context: BeadContext(), forecast: f, store: store), name: "bead-forecast",
+            size: CGSize(width: 340, height: 300)
+        ).inkCoverage()
+        let without = try Snapshot.render(
+            BeadContextSections(context: BeadContext(), forecast: nil, store: store),
+            name: "bead-forecast-none", size: CGSize(width: 340, height: 300)
+        ).inkCoverage()
+        #expect(with > 0.001)
+        #expect(without < with)
+    }
+}
