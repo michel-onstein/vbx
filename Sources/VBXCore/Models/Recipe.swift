@@ -4,6 +4,14 @@ import Foundation
 public struct RecipeFilters: Codable, Sendable, Hashable {
     public var status: [String]
     public var priority: [Int]
+    /// Issue types, any of which matches (bv 0.30, `type`).
+    public var types: [String]
+    /// Assignees, any of which matches; `unassigned` matches a blank one
+    /// (bv 0.30, `assignee`).
+    public var assignees: [String]
+    /// Repositories, matched against `source_repo` or the id prefix
+    /// (bv 0.30, `repo`).
+    public var repos: [String]
     /// All of these must be present — bv's rule, unlike the sidebar's
     /// label filter, which takes any.
     public var tags: [String]
@@ -19,6 +27,9 @@ public struct RecipeFilters: Codable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case status, priority, tags, actionable
+        case types = "type"
+        case assignees = "assignee"
+        case repos = "repo"
         case excludeTags = "exclude_tags"
         case createdAfter = "created_after"
         case createdBefore = "created_before"
@@ -33,6 +44,9 @@ public struct RecipeFilters: Codable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         status = try c.decodeIfPresent([String].self, forKey: .status) ?? []
         priority = try c.decodeIfPresent([Int].self, forKey: .priority) ?? []
+        types = try c.decodeIfPresent([String].self, forKey: .types) ?? []
+        assignees = try c.decodeIfPresent([String].self, forKey: .assignees) ?? []
+        repos = try c.decodeIfPresent([String].self, forKey: .repos) ?? []
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         excludeTags = try c.decodeIfPresent([String].self, forKey: .excludeTags) ?? []
         createdAfter = try c.decodeIfPresent(String.self, forKey: .createdAfter) ?? ""
@@ -48,6 +62,9 @@ public struct RecipeFilters: Codable, Sendable, Hashable {
     public init() {
         status = []
         priority = []
+        types = []
+        assignees = []
+        repos = []
         tags = []
         excludeTags = []
         createdAfter = ""
@@ -64,6 +81,9 @@ public struct RecipeFilters: Codable, Sendable, Hashable {
         // set, not as every field they left alone.
         if !status.isEmpty { try c.encode(status, forKey: .status) }
         if !priority.isEmpty { try c.encode(priority, forKey: .priority) }
+        if !types.isEmpty { try c.encode(types, forKey: .types) }
+        if !assignees.isEmpty { try c.encode(assignees, forKey: .assignees) }
+        if !repos.isEmpty { try c.encode(repos, forKey: .repos) }
         if !tags.isEmpty { try c.encode(tags, forKey: .tags) }
         if !excludeTags.isEmpty { try c.encode(excludeTags, forKey: .excludeTags) }
         if !createdAfter.isEmpty { try c.encode(createdAfter, forKey: .createdAfter) }
@@ -80,6 +100,9 @@ public struct RecipeFilters: Codable, Sendable, Hashable {
     public var summary: String {
         var parts: [String] = []
         if !status.isEmpty { parts.append(status.joined(separator: "/")) }
+        if !types.isEmpty { parts.append(types.joined(separator: "/")) }
+        if !assignees.isEmpty { parts.append("@" + assignees.joined(separator: " @")) }
+        if !repos.isEmpty { parts.append("in " + repos.joined(separator: "/")) }
         if let actionable { parts.append(actionable ? "actionable" : "blocked") }
         if let hasBlockers, actionable == nil {
             parts.append(hasBlockers ? "blocked" : "unblocked")
@@ -176,9 +199,11 @@ public struct RecipeSort: Codable, Sendable, Hashable {
         keys.map(\.summary).joined(separator: ", ")
     }
 
-    /// Sort fields a recipe may name.
+    /// Sort fields a recipe may name: bv 0.30's `knownSortFields`, in its
+    /// order. A field missing here cannot be picked in the editor.
     public static let fields = [
-        "priority", "created", "updated", "title", "id", "pagerank", "betweenness",
+        "priority", "created", "updated", "title", "id", "status", "assignee",
+        "pagerank", "betweenness", "impact", "triage", "risk", "eta", "slack", "kcore",
     ]
 }
 
@@ -241,6 +266,46 @@ public struct RecipeView: Codable, Sendable, Hashable {
     }
 }
 
+/// Defaults a recipe supplies when an export is asked for (bv's
+/// `ExportConfig`). vbx does not act on them; it carries them so that saving
+/// a recipe does not delete them from its file.
+public struct RecipeExport: Codable, Sendable, Hashable {
+    public var format: String
+    /// `nil` leaves the format's own default.
+    public var includeGraph: Bool?
+    public var includeActions: Bool?
+    public var template: String
+
+    private enum CodingKeys: String, CodingKey {
+        case format, template
+        case includeGraph = "include_graph"
+        case includeActions = "include_actions"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
+        includeGraph = try c.decodeIfPresent(Bool.self, forKey: .includeGraph)
+        includeActions = try c.decodeIfPresent(Bool.self, forKey: .includeActions)
+        template = try c.decodeIfPresent(String.self, forKey: .template) ?? ""
+    }
+
+    public init() {
+        format = ""
+        template = ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if !format.isEmpty { try c.encode(format, forKey: .format) }
+        if let includeGraph { try c.encode(includeGraph, forKey: .includeGraph) }
+        if let includeActions { try c.encode(includeActions, forKey: .includeActions) }
+        if !template.isEmpty { try c.encode(template, forKey: .template) }
+    }
+
+    public var isEmpty: Bool { self == RecipeExport() }
+}
+
 /// A reusable view configuration: filter, sort and presentation together.
 public struct Recipe: Codable, Sendable, Hashable, Identifiable {
     public var name: String
@@ -248,12 +313,13 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
     public var filters: RecipeFilters
     public var sort: RecipeSort
     public var view: RecipeView
+    public var export: RecipeExport
     public var metrics: [String]
 
     public var id: String { name }
 
     private enum CodingKeys: String, CodingKey {
-        case name, description, filters, sort, view, metrics
+        case name, description, filters, sort, view, export, metrics
     }
 
     public init(from decoder: Decoder) throws {
@@ -263,6 +329,7 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         filters = try c.decodeIfPresent(RecipeFilters.self, forKey: .filters) ?? RecipeFilters()
         sort = try c.decodeIfPresent(RecipeSort.self, forKey: .sort) ?? RecipeSort()
         view = try c.decodeIfPresent(RecipeView.self, forKey: .view) ?? RecipeView()
+        export = try c.decodeIfPresent(RecipeExport.self, forKey: .export) ?? RecipeExport()
         metrics = try c.decodeIfPresent([String].self, forKey: .metrics) ?? []
     }
 
@@ -275,6 +342,7 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         self.filters = filters
         self.sort = sort
         self.view = view
+        self.export = RecipeExport()
         self.metrics = metrics
     }
 
@@ -285,6 +353,7 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         try c.encode(filters, forKey: .filters)
         if !sort.isEmpty { try c.encode(sort, forKey: .sort) }
         try c.encode(view, forKey: .view)
+        if !export.isEmpty { try c.encode(export, forKey: .export) }
         if !metrics.isEmpty { try c.encode(metrics, forKey: .metrics) }
     }
 }
