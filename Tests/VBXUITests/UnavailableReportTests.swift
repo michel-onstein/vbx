@@ -75,6 +75,9 @@ struct UnavailableReportTests {
         case .hygiene:
             await store.loadHygiene()
             return store.hygiene == nil
+        case .priorityHints:
+            await store.loadPriorityHints()
+            return store.priorityHints == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -106,6 +109,8 @@ struct UnavailableReportTests {
             store.selectedSprintID = "s1"
             await store.loadSprints()
             return store.sprintForecast.forecasts.isEmpty
+        case .beadForecast:
+            return await store.beadForecast(uncachedBead) == nil
         case .capacity:
             await store.loadCapacity()
             return store.capacity.openIssueCount == 0
@@ -215,12 +220,13 @@ struct UnavailableReportTests {
     /// revisions (a menu, which a snapshot does not open), the batch what-if (`BatchWhatIfTests`), unblocks (one glyph
     /// in the inspector, where the store test asserts nothing is cached), the
     /// list's Risk and ETA (a dash per cell, asserted by `RiskETAColumnTests`)
-    /// and the Cloudflare instructions (a wizard step behind its own state).
+    /// the Cloudflare instructions (a wizard step behind its own state) and the
+    /// Inspector's forecast (`BeadForecastTests`, which draws its dash).
     static let drawn: [EngineReport] = [
         .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
-        .fileLookup, .operationalRisk, .hygiene,
+        .fileLookup, .operationalRisk, .hygiene, .priorityHints,
     ]
 
     /// The view that shows `report`, its size, and the region it draws in.
@@ -287,11 +293,16 @@ struct UnavailableReportTests {
         case .hygiene:
             // Below the header and its tabs, where the list draws.
             return (AnyView(AlertsView(tab: .hygiene)), wide, CGRect(x: 0, y: 60, width: 900, height: 540))
+        case .priorityHints:
+            let size = CGSize(width: 260, height: 90)
+            return (
+                AnyView(PriorityHintsControl(isOn: .constant(true)).padding(8)), size,
+                CGRect(origin: .zero, size: size))
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
         case .revisions, .unblocks, .dependencyCheck, .whatIf, .patch, .cloudflareInstructions,
-            .listSignals, .sprintForecast:
+            .listSignals, .sprintForecast, .beadForecast:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }

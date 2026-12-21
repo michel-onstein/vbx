@@ -247,7 +247,7 @@ func unhonouredAccepted() {
 }
 
 @Test(
-    "--as-of is read by each of the nine history commands (vbx-nvs7)",
+    "--as-of is read by each of the history commands and --robot-cass (vbx-nvs7)",
     arguments: ModifierRules.asOfHistoryCommands)
 func asOfReadByHistoryCommands(command: String) {
     #expect(ModifierRules.unhonouredViolation(

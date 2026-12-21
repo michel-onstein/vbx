@@ -10,6 +10,9 @@ struct InspectorView: View {
     /// until it answers, and when it could not — never an empty list, which
     /// would read as "unblocks nothing".
     @State private var unblocks: [String]?
+    /// The bead's ETA forecast. Nil: not read, none, or unavailable — the
+    /// store's `unavailableReason(.beadForecast)` tells the last two apart.
+    @State private var forecast: BeadForecast?
     /// The dependency edit awaiting the engine's verdict, if one is open.
     @State private var dependencyEdit: DependencyEdit?
 
@@ -35,6 +38,9 @@ struct InspectorView: View {
                         metrics(issue)
                         Divider()
                         dependencies(issue)
+                        BeadContextSections(
+                            context: store.beadContext(for: issue.id), forecast: forecast,
+                            store: store)
                         if !issue.description.isEmpty {
                             Divider()
                             section("Description") {
@@ -54,7 +60,10 @@ struct InspectorView: View {
                     // Forget the previous bead's answer first, or it shows
                     // against this one until the engine replies.
                     unblocks = nil
+                    forecast = nil
                     unblocks = await store.unblocks(issue.id)
+                    forecast = await store.beadForecast(issue.id)
+                    if store.hygiene == nil { await store.loadHygiene() }
                 }
                 .sheet(item: $dependencyEdit) { edit in
                     DependencyEditSheet(issue: issue, mode: edit.mode)

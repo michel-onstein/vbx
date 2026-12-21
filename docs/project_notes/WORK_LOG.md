@@ -5,6 +5,61 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Graph gains a priority-hints overlay (vbx-ncte)
+
+`FEATURE_PARITY.md` listed the overlay as built; it was not. A "Priority hints" switch in the graph's controls now
+reads the engine's `priority` report (`BeadsEngine.priorityHints`, `ProjectStore.loadPriorityHints`, a new
+`EngineReport.priorityHints`) and `GraphCanvas` marks each node whose hint has a direction: a green up or orange
+down triangle and the engine's `P2→P1`. Swift draws the engine's direction and suggested priority and computes
+nothing; a hint with direction `none` is not drawn, and a failed read is unavailable, not "no changes". Tests:
+`PriorityHintsTests`, `PriorityHintsOverlayTests`, `priorityHintsDecode` and the `UnavailableReportTests` sweep.
+
+## 2026-12-21 — `vbx-cli --robot-cass`: agent sessions correlated to a bead (vbx-v71u.1)
+
+bv 0.27's `--robot-cass` lists the coding-agent (cass) sessions that correlate to a bead. The engine now has a `cass`
+method over bv's own `pkg/cass` (detector, searcher, correlator), producing bv's payload and envelope, and `vbx-cli`
+has `--robot-cass --id ID` (with `--label`, `--recipe`, `--robot-max-results` and `--as-of`, which reads the commit's
+time as bv does). cass is an external program, so the method runs only for a session opened with the new `cass` open
+option, which only `vbx-cli` sets, as for live tracker actions (ADR-020); the app's open refuses, so the app never
+spawns cass. Parity compares it with bv over the demo, history and recipe fixtures (both answer `not_installed`
+where cass is absent). Tests: `Engine/bridge/engine/cass_test.go`, `cassCrossesTheBridgeOnlyForTheCLI` in
+`EngineTests.swift`. FEATURE_PARITY.md's cass row states what is and is not built.
+
+---
+
+## 2026-12-21 — Inspector shows the bead's ETA forecast (vbx-j3i4)
+
+The Inspector gains a Forecast section: the engine's `forecast` for the one bead (`BeadsEngine.beadForecast`),
+read through `ProjectStore.beadForecast`, which records a failure under the new `EngineReport.beadForecast` so
+the section draws a dash with the reason rather than vanish. `BeadForecast.rows` only formats the engine's ETA,
+range, estimate and confidence; a date or estimate the engine did not give is absent, never zero. Suggestions
+and duplicate candidates were already shown per bead by vbx-v71u.11's Hygiene section, so FEATURE_PARITY's
+duplicate, dependency-suggestion and label-suggestion rows now say Built. Tests: `BeadForecastTests`, and
+`UnavailableReportTests` covers the new report.
+
+---
+
+## 2026-12-21 — Inspector shows per-bead alerts, hygiene, milestones and cycle time (vbx-v71u.11)
+
+The Inspector gains a context block fed by what the store already holds: the unfiltered alert report (alerts whose
+bead or related bead is this one), the hygiene report (read when the Inspector first needs it), and the bead's
+history record (milestones and the three cycle-time durations). `BeadContext` selects the rows by id and computes
+nothing; a failed alerts or hygiene read draws a dash with the reason, an answered-but-empty section is hidden, and
+a duration never reached is absent rather than "0s". `blocked_hours` is not shown: bv's Go `CycleTime` has no such
+field, only its web viewer reads one, so the engine cannot supply it. Tests: `BeadContextTests`.
+
+## 2026-12-21 — Insights shows bv 0.30's top-k set, k-paths and parallel cut (vbx-v71u.10)
+
+The engine's `insights` payload already carried `advanced_insights` whole (it is bv's own generator), and
+`export_report` already carries `global_capacity` and `label_cascades` in every format (vbx-987b.4.7), so there was
+no parity gap to fix. The app showed only `cycle_break`. `OperationalRisk` now also decodes `topk_set`, `k_paths`
+and `parallel_cut`, and three Insights panels draw them (`TopKPanel`, `KPathsPanel`, `ParallelCutPanel`); a
+section the engine skipped shows its reason rather than an empty list. `global_capacity` and `label_cascades`
+stay export-only: they are report sections, not interactive lists. Tests: `OperationalRiskTests` (decoding, the
+store against the demo, panel snapshots).
+
+---
+
 ## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
 
 bv 0.30's sprint view reports a status, capacity bounds and a per-bead ETA. The Sprint dashboard now shows the

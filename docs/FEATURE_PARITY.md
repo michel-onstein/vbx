@@ -30,7 +30,6 @@ claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
 `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help`, the
 correlation explain, confirm and reject commands, `--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
-Inspector's forecast and suggestions, the priority-hints overlay, duplicates,
 what-if mode, the Robot protocol reference, the briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.
 
@@ -222,6 +221,10 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
 | Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
+| Top-k set (`advanced_insights.topk_set`) | Insights panel "Best beads to finish" (vbx-v71u.10) | Engine + Native | 4 |
+| Critical k-paths (`advanced_insights.k_paths`) | Insights panel "Critical paths" (vbx-v71u.10) | Engine + Native | 4 |
+| Parallel cut (`advanced_insights.parallel_cut`) | Insights panel "Parallel cut" (vbx-v71u.10) | Engine + Native | 4 |
+| Global capacity and label cascades in the report | `export_report` in markdown, HTML and JSON, as bv's (vbx-987b.4.7); no Insights panel | Engine | — |
 | Live reload (fsnotify + debounce) | FSEvents watcher, hash-gated reload | Native | 2 |
 | Polling fallback (`BV_FORCE_POLLING`) | Auto-detected network volumes; Settings override | Native | 2 |
 | Background snapshot worker | Always-on: the engine runs off the main actor by construction | Engine + Native | 1 |
@@ -260,13 +263,13 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | `bv` capability | `vbx` surface | Mechanism | Phase |
 |---|---|---|---|
 | Composite impact/triage scoring | List column + inspector score breakdown | Engine + Native | 4 |
-| Priority recommendations with confidence | Insights panel. **Not built**: the priority-hints overlay on the list; the engine and `vbx-cli --robot-priority` have it, the app does not draw it | Engine + Native | 4 |
+| Priority recommendations with confidence | Insights panel, and a priority-hints overlay on the graph: a switch in its controls reads `--robot-priority`'s recommendations and marks each node the engine asks to raise or lower, with its `P2→P1` (vbx-ncte). A failed read is unavailable, not "no changes" | Engine + Native | 4 |
 | Execution plan: actionable set, unblocks, tracks | Actionable Plan view with one lane per track | Engine + Native | 4 |
 | Quick wins, blockers-to-clear, top picks | Triage section of the Insights dashboard | Engine + Native | 4 |
 | Project health and counts | Header cards on the Insights dashboard | Engine + Native | 4 |
 | Velocity (weekly) | Sprint dashboard chart | Engine + Native | 4 |
 | Staleness | Node opacity, list column, alerts | Engine + Native | 4 |
-| ETA forecasting per bead | **Not built**: the Inspector "Forecast" section; the engine (`eta`, `forecast`) and `vbx-cli --robot-forecast` have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5), and so is the Sprint view's per-bead ETA and risk (vbx-v71u.14) | Engine + Native | 4 |
+| ETA forecasting per bead | **Built** (vbx-j3i4) — the Inspector's Forecast section shows the engine's ETA with its range, estimate and confidence, read per bead through `ProjectStore.fetch`; a failed read shows a dash with the reason. The list's ETA column (vbx-v71u.5) and the Sprint view's per-bead ETA (vbx-v71u.14) are built too | Engine + Native | 4 |
 | Capacity simulation | Sprint dashboard scenario panel, with bv 0.30's Graham bounds; the sprint's status chip and a per-bead ETA/risk list beside it (vbx-v71u.14) | Engine + Native | 4 |
 | Label health scores and levels | Label dashboard cards | Engine + Native | 4 |
 | Cross-label flow matrix and bottleneck scores | Flow Matrix heat map with drill-down | Engine + Native | 4 |
@@ -274,10 +277,11 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Alerts (drift + proactive health) | Alerts list, severity-grouped | Engine + Native | 4 |
 | bv 0.25 alert types (`velocity_drop`, `high_impact_unblock`, `abandoned_claim`, `potential_duplicate`, `priority_mismatch`, `scope_creep`) with `suggested_action` and `labels` | **Built** — bv's `drift.Calculator` emits them through the engine and `vbx-cli`, parity-checked. The Alerts panel names each type with its own symbol (unknown types fall back to a generic one), shows `suggested_action` verbatim under each alert, `labels` as chips, and `related_issue_id` as a bead link; its label picker offers the bead labels `--alert-label` matches; a notification carries the action (vbx-fc7) | Engine + Native | — |
 | Baseline save / show / drift check | Toolbar menu + Alerts integration | Engine + Native | 4 |
-| Duplicate detection | **Not built** in the Inspector (no "Possible duplicates" section); the Alerts panel shows the `potential_duplicate` alert type | Engine + Native | 4 |
+| Duplicate detection | **Built** (vbx-j3i4, with vbx-v71u.11) — a `potential_duplicate` hygiene suggestion or alert naming the bead shows in its Inspector, beside the Alerts panel row | Engine + Native | 4 |
+| bv 0.30 per-bead context | **Built** (vbx-v71u.11) — the Inspector lists the alerts naming the bead, its hygiene suggestions, history milestones and cycle time; a failed alerts or hygiene read shows a dash with the reason, and a section the engine left empty is hidden. **Not built**: `blocked_hours` — bv's Go correlation record carries no such field (only its web viewer reads one) | Engine + Native | — |
 | bv 0.30 Alerts Hygiene tab | **Built** — the Alerts panel's second tab lists the engine's `suggest` findings (type, confidence, reason, related bead, bv's command shown verbatim); a failed read is "Hygiene suggestions unavailable" (vbx-v71u.12) | Engine + Native | — |
-| Dependency suggestions | **Not built**: the Inspector "Suggested dependencies" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
-| Label suggestions | **Not built**: the Inspector "Suggested labels" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
+| Dependency suggestions | **Built** (vbx-v71u.11) — the Inspector's Hygiene section lists the suggestions naming the bead, `missing_dependency` among them, with bv's reason | Engine + Native | 4 |
+| Label suggestions | **Built** (vbx-v71u.11) — a `label_suggestion` naming the bead shows in the Inspector's Hygiene section | Engine + Native | 4 |
 | What-if analysis | **Batch built** (vbx-v71u.4): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. **Not built**: the Graph "what if this closes" mode for one bead; `vbx-cli --robot-whatif` has it | Engine + Native | 4 |
 | Risk scoring | Insights, the Sprint view's at-risk list, and the list's Risk and ETA columns, sortable as bv's `Risk ↓` / `ETA ↑` (engine `list_signals`, vbx-v71u.5) | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
@@ -303,7 +307,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Impact network with clusters | Graph view "Impact network" mode | Engine + Native | 5 |
 | Related-work discovery | Inspector "Related work" | Engine + Native | 5 |
 | Incremental per-commit disk caches | Not used: the git extraction is cached in memory per session, keyed by HEAD (ADR-027); bv's disk caches stay off so a second binary never shares bv's files | Engine | 5 |
-| cass session correlation + preview modal | Optional; sheet showing matched sessions | Engine + Native | 5 |
+| cass session correlation + preview modal | `vbx-cli --robot-cass --id ID` is built (engine `cass` method, `vbx-cli` only: cass is a subprocess the App Sandbox forbids, ADR-020). The app never spawns cass and has no sheet; an app surface needs its own decision | Engine (CLI only) | 5 |
 | Git subprocess usage | Replaced, in the app and `vbx-cli` alike, by `objgit`: each git command line bv's correlator runs is answered from the object store with git's own bytes (ADR-027) | Engine | 5 |
 
 ---
@@ -368,7 +372,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-next` (+ `--graph-root`) | ✓ (claim command from the live tracker, CLI only — ADR-020) | "Next bead" toolbar action + Shortcuts intent | 6 |
 | `--robot-plan` | ✓ (since bv 0.29 each item carries `claimable`, `not_ready` and its actions, and `--robot-not-ready-labels` and `--robot-max-results` apply — vbx-987b.3) | Actionable Plan view | 6 |
 | `--robot-insights`, `--robot-metrics` | ✓ (bv 0.29's operational risk: `full_stats.risk_score` and `high_risk` — vbx-987b.3) | Insights dashboard | 6 |
-| `--robot-priority` | ✓ | **Not built**: the priority hints overlay | 6 |
+| `--robot-priority` | ✓ | Graph priority-hints overlay (vbx-ncte) | 6 |
 | `--robot-impact`, `--robot-impact-network` (+ `--network-depth`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Graph impact-network mode | 6 |
 | `--robot-blocker-chain` | ✓ | Inspector chain walk | 6 |
 | `--robot-related` (+ `--related-*`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Inspector related work | 6 |

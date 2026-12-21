@@ -89,6 +89,19 @@ func envelopedPayloadsStillDecode() async throws {
     #expect(metrics.nodeCount == 4)
 }
 
+@Test("The engine answers the priority hints, decoded from bv's recommendations")
+func priorityHintsDecode() async throws {
+    let engine = BeadsEngine()
+    _ = try await engine.open(path: fixturePath)
+    defer { Task { await engine.close() } }
+
+    let hints = try await engine.priorityHints()
+    #expect(!hints.recommendations.isEmpty)
+    let first = try #require(hints.recommendations.first)
+    #expect(!first.id.isEmpty)
+    #expect(first.confidence > 0)
+}
+
 @Test("A load's stderr crosses the bridge as bv prints it, and a clean load has none")
 func loadStderrCrossesTheBridge() async throws {
     let dropped = URL(fileURLWithPath: fixturePath)
@@ -266,6 +279,28 @@ func liveTrackerActionsCrossTheBridge() async throws {
     // ever run `br`. A different reason is the proof the flag crossed the ABI.
     let cli = try await firstUnavailableReason(liveTrackerActions: true)
     #expect(cli == "source has no readable tracker metadata")
+}
+
+@Test("cass is vbx-cli's alone: the app's open refuses, the CLI's reaches bv's answer")
+func cassCrossesTheBridgeOnlyForTheCLI() async throws {
+    // The app's open: the method refuses rather than looking for the program.
+    let app = BeadsEngine()
+    _ = try await app.open(path: fixturePath, skipPhase2: true)
+    defer { Task { await app.close() } }
+    await #expect(throws: (any Error).self) {
+        _ = try await app.rawJSON("cass", request: ["id": "vbx-3"])
+    }
+
+    // The CLI's open answers, whether or not cass is installed here: a status
+    // and an (empty or ranked) session list, never a refusal.
+    let cli = BeadsEngine()
+    _ = try await cli.open(path: fixturePath, skipPhase2: true, cass: true)
+    defer { Task { await cli.close() } }
+    let data = try await cli.rawJSON("cass", request: ["id": "vbx-3"])
+    let payload = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(payload["bead_id"] as? String == "vbx-3")
+    #expect(payload["cass_status"] is String)
+    #expect(payload["sessions"] is [Any])
 }
 
 /// Exports the demo, from a copy holding a `.bv/hooks.yaml` whose pre-export
