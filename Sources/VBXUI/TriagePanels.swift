@@ -307,3 +307,81 @@ struct BlockersPanel: View {
         }
     }
 }
+
+/// The blocking handoffs between a workspace's repositories, as the engine
+/// reports them in `project_health.cross_repo_flow`.
+///
+/// Absent for a single-repository workspace; "unavailable" rather than empty
+/// when the triage call failed; and a short line, not nothing, when a
+/// workspace has no cross-repository blocker.
+struct CrossRepoFlowPanel: View {
+    @EnvironmentObject var store: ProjectStore
+
+    var body: some View {
+        Panel(
+            title: "Cross-repository handoffs",
+            subtitle: "Blockers in one repository holding up work in another"
+        ) {
+            if let reason = store.unavailableReason(.triage) {
+                UnavailableReportLabel(report: .triage, reason: reason)
+            } else if let flow = store.triage.crossRepoFlow {
+                CrossRepoFlowContent(flow: flow)
+            } else {
+                Text("No repository is blocking another.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The body of ``CrossRepoFlowPanel``, split out so it renders without a store.
+struct CrossRepoFlowContent: View {
+    let flow: CrossRepoFlow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(flow.totalCrossRepoDeps) blocking handoffs")
+                .font(.caption).foregroundStyle(.secondary)
+            VStack(spacing: 4) {
+                ForEach(flow.dependencies) { handoff in
+                    HStack(spacing: 6) {
+                        Text(handoff.fromRepo).font(.caption.monospaced())
+                        Image(systemName: "arrow.right").font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(handoff.toRepo).font(.caption.monospaced())
+                        Spacer()
+                        Text("\(handoff.issueCount)")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .help("Blocked: \(handoff.issueIDs.joined(separator: ", "))")
+                }
+            }
+            if !flow.bottleneckRepos.isEmpty {
+                Text("Bottleneck: \(flow.bottleneckRepos.joined(separator: ", "))")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if !flow.topHandoffBlockers.isEmpty {
+                Divider()
+                Text("Top handoff blockers").font(.caption.weight(.semibold))
+                VStack(spacing: 4) {
+                    ForEach(flow.topHandoffBlockers.prefix(5)) { blocker in
+                        BeadLink(id: blocker.id) {
+                            HStack(spacing: 8) {
+                                Image(systemName: blocker.claimable ? "bolt.fill" : "lock.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(blocker.claimable ? .yellow : .red)
+                                Text(blocker.id).font(.caption.monospaced())
+                                Text(blocker.title).font(.caption).lineLimit(1)
+                                Spacer()
+                                Text("\(blocker.blockedCount)")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
