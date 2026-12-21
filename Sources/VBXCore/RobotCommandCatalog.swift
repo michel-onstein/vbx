@@ -63,6 +63,8 @@ public enum RobotCommandCatalog {
         Entry(flag: "robot-sprint-show", summary: "One sprint"),
         Entry(flag: "robot-suggest", summary: "Duplicates, deps, labels, cycles"),
         Entry(flag: "robot-triage", summary: "Ranked recommendations"),
+        Entry(flag: "robot-triage-by-label", summary: "Recommendations grouped by label"),
+        Entry(flag: "robot-triage-by-track", summary: "Recommendations grouped by execution track"),
         Entry(flag: "robot-unblocks", summary: "What closing a bead unblocks"),
         Entry(flag: "robot-whatif", summary: "What completing one bead, or several jointly (--id a,b), unblocks"),
         Entry(flag: "save-baseline", summary: "Save the current metrics as the drift baseline"),
