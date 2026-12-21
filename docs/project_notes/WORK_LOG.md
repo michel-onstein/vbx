@@ -14,6 +14,18 @@ list's title cell, the board card and the Inspector; `IssueRow.isNotReady` is ha
 because the badge comes from a setting and the engine, not the record. Not done: a `claimable` badge, since the app
 never proves claim authority (ADR-020) and bv would report none.
 
+## 2026-12-21 — Insights gains the high-risk watchlist and cycle cuts (vbx-v71u.9)
+
+bv 0.28/0.29's operational-risk watchlist and collateral-ranked cycle cuts are two new Insights panels. The engine's
+`insights` payload now carries bv's `advanced_insights` beside `high_risk` (parity compares only `full_stats`, so it is
+unchanged); `BeadsEngine.operationalRisk` decodes `OperationalRisk`, read by `ProjectStore.loadOperationalRisk` with
+Phase 2 and published as `EngineReport.operationalRisk`, so a failed read draws "Operational risk unavailable" and never
+"no risk" or "no cycle". Each cut shows its edge, the cycles it breaks and its collateral, as the engine ranked them.
+Cuts are shown, never run: the engine does not resolve the live tracker, so no command is carried. Not done: a cut
+does not yet open the dependency preflight (`OperationalRisk.Cut.removeToken` is the `check_dep` token for it).
+
+---
+
 ## 2026-12-21 — Selecting several beads shows their batch what-if (vbx-v71u.4)
 
 With two or more beads selected the inspector now shows bv's batch what-if instead of one bead's detail: the synergy

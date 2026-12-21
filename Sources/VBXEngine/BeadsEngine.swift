@@ -255,6 +255,12 @@ public actor BeadsEngine {
         try await call("check_dep", request: ["edges": edge], as: DependencyCheckReport.self)
     }
 
+    /// The operational-risk watchlist and the collateral-ranked cycle cuts,
+    /// from the engine's `insights`. Waits for Phase 2, as that report does.
+    public func operationalRisk() async throws -> OperationalRisk {
+        try await call("insights", as: OperationalRisk.self)
+    }
+
     /// What completing `ids` together would unblock — bv's batch what-if. Two
     /// or more ids, or the engine answers the single-bead result instead.
     public func whatIfBatch(_ ids: [String]) async throws -> WhatIfBatch {

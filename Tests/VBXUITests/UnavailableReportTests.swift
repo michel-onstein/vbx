@@ -69,6 +69,9 @@ struct UnavailableReportTests {
         case .listSignals:
             await store.loadListSignals()
             return store.listSignals == nil
+        case .operationalRisk:
+            await store.loadOperationalRisk()
+            return store.operationalRisk == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -197,7 +200,7 @@ struct UnavailableReportTests {
         .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
-        .fileLookup,
+        .fileLookup, .operationalRisk,
     ]
 
     /// The view that shows `report`, its size, and the region it draws in.
@@ -258,6 +261,9 @@ struct UnavailableReportTests {
         case .searchPresets, .search:
             let size = CGSize(width: 900, height: 40)
             return (AnyView(SearchScopeBar()), size, CGRect(origin: .zero, size: size))
+        case .operationalRisk:
+            let size = CGSize(width: 520, height: 160)
+            return (AnyView(HighRiskPanel()), size, CGRect(origin: .zero, size: size))
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
