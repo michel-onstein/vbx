@@ -2699,7 +2699,15 @@ public final class ProjectStore: ObservableObject {
     ///
     /// Idempotent, so a view can call it from `.task` on every appearance
     /// without paying for a second walk. Pass `refresh` to force one.
+    ///
+    /// **Returns only once the report is there.** A walk the open started in
+    /// the background is awaited rather than skipped: the `historyLoading`
+    /// guard below drops a second caller, and a caller that returned with the
+    /// report still empty read `historyLoaded == false` — which is how two
+    /// tests failed under `--filter` and passed in the full suite, where the
+    /// timing happened to let the background walk finish first (vbx-8vr9).
     public func loadHistory(refresh: Bool = false) async {
+        if historyLoading, !refresh, let task = historyTask { await task.value }
         await loadHistory(refresh: refresh, generation: historyGeneration)
     }
 
