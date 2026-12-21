@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Alerts gains a Hygiene tab (vbx-v71u.12)
+
+bv 0.30's Alerts modal has a Hygiene tab beside the alerts; so does the Alerts panel now. A segmented picker in its header
+switches to `HygieneTab`, which lists the engine's `suggest` findings (duplicates, missing dependencies, labels, stale
+cleanup, cycles) with each one's confidence, reason, related bead and bv's action command, shown and never run.
+`BeadsEngine.hygiene` decodes `HygieneReport`, read by `ProjectStore.loadHygiene` and published as `EngineReport.hygiene`,
+so a failed read draws "Hygiene suggestions unavailable" and never "Nothing to tidy". Tests: `HygieneTests` (store read,
+decoding, snapshot) and `UnavailableReportTests` for the new case.
+
+---
+
 ## 2026-12-21 — Insights gains the high-risk watchlist and cycle cuts (vbx-v71u.9)
 
 bv 0.28/0.29's operational-risk watchlist and collateral-ranked cycle cuts are two new Insights panels. The engine's

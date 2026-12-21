@@ -11,12 +11,24 @@ struct AlertsView: View {
     @EnvironmentObject var store: ProjectStore
     @State private var savingBaseline = false
     @State private var baselineDescription = ""
+    @State private var tab: Tab
+
+    /// The panel's two tabs, as bv's Alerts modal has them.
+    enum Tab: String, CaseIterable, Identifiable {
+        case alerts = "Alerts"
+        case hygiene = "Hygiene"
+        var id: String { rawValue }
+    }
+
+    init(tab: Tab = .alerts) { _tab = State(initialValue: tab) }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            if let reason = store.unavailableReason(.alerts) {
+            if tab == .hygiene {
+                HygieneTab()
+            } else if let reason = store.unavailableReason(.alerts) {
                 // Never "No alerts": nothing was checked.
                 UnavailableReportView(report: .alerts, reason: reason)
             } else if store.alerts.alerts.isEmpty, store.alertFiltersActive,
@@ -46,17 +58,24 @@ struct AlertsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Alerts").font(.headline)
+                Picker("View", selection: $tab) {
+                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 170)
                 Spacer()
-                if store.unavailableReason(.alerts) == nil {
+                if tab == .alerts, store.unavailableReason(.alerts) == nil {
                     severityCount(.critical, store.alerts.summary.critical)
                     severityCount(.warning, store.alerts.summary.warning)
                     severityCount(.info, store.alerts.summary.info)
                 }
             }
 
-            baselineRow
-            filters
+            if tab == .alerts {
+                baselineRow
+                filters
+            }
         }
         .padding(12)
     }
@@ -315,5 +334,88 @@ struct AlertRow: View {
     private func beadLink(_ id: String) -> some View {
         BeadLink(id: id)
             .buttonStyle(.link)
+    }
+}
+
+/// bv's hygiene suggestions, the Alerts panel's second tab: what the engine
+/// thinks is untidy, with the command it would run — shown, never run.
+struct HygieneTab: View {
+    @EnvironmentObject var store: ProjectStore
+
+    var body: some View {
+        Group {
+            if let reason = store.unavailableReason(.hygiene) {
+                // Never "Nothing to tidy": nothing was checked.
+                UnavailableReportView(report: .hygiene, reason: reason)
+            } else if let report = store.hygiene {
+                if report.suggestions.isEmpty {
+                    EmptyStateView(
+                        symbol: "checkmark.seal",
+                        title: "Nothing to tidy",
+                        message: "The engine found no duplicates, missing dependencies, labels or cycles.")
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 5) {
+                            ForEach(report.suggestions) { HygieneRow(suggestion: $0) }
+                        }
+                        .padding(12)
+                    }
+                }
+            } else {
+                ProgressView("Checking hygiene…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task { if store.hygiene == nil { await store.loadHygiene() } }
+    }
+}
+
+/// One hygiene suggestion: the summary, the beads, why, and bv's command.
+struct HygieneRow: View {
+    let suggestion: HygieneSuggestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(suggestion.summary).font(.callout)
+                Spacer(minLength: 8)
+                Text(suggestion.typeDisplayName)
+                    .font(.caption2)
+                    .padding(.horizontal, 5)
+                    .background(.quaternary, in: Capsule())
+            }
+            HStack(spacing: 10) {
+                if !suggestion.targetBead.isEmpty {
+                    BeadLink(id: suggestion.targetBead).buttonStyle(.link)
+                }
+                if !suggestion.relatedBead.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        BeadLink(id: suggestion.relatedBead).buttonStyle(.link)
+                    }
+                    .help("Related bead")
+                }
+                Text(String(format: "%.0f%% confident", suggestion.confidence * 100))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            if !suggestion.reason.isEmpty {
+                Text(suggestion.reason).font(.caption2).foregroundStyle(.tertiary)
+            }
+            if let command = suggestion.actionCommand {
+                Label {
+                    Text(command).textSelection(.enabled).font(.caption.monospaced())
+                } icon: {
+                    Image(systemName: "terminal")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 }
