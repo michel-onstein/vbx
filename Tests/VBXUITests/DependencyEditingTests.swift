@@ -102,4 +102,20 @@ struct DependencyEditingTests {
         #expect(!absent.isAllowed)
         #expect(!(await store.applyDependency(absent)))
     }
+
+    @Test("The graph's menu lists a bead's blocking edges, cycle edges first")
+    func graphMenuListsRemovableEdges() {
+        let edges = [
+            GraphEdge(from: "a", to: "z", type: .blocks),
+            GraphEdge(from: "a", to: "b", type: .blocks),
+            GraphEdge(from: "a", to: "r", type: .related),
+            GraphEdge(from: "b", to: "a", type: .blocks),
+        ]
+        let entries = GraphDependencyMenu.removable(
+            for: "a", edges: edges, cycles: [["a", "b"]])
+        #expect(entries.map(\.target) == ["b", "z"])
+        #expect(entries.map(\.inCycle) == [true, false])
+        #expect(entries[0].title == "b (cycle cut)")
+        #expect(GraphDependencyMenu.removable(for: "q", edges: edges, cycles: []).isEmpty)
+    }
 }

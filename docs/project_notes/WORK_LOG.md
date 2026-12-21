@@ -5,6 +5,14 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Dependency edits from the graph and the cycle cuts (vbx-p2vc)
+
+The graph's context menu (on the hovered bead, else the selected one) offers "Add Dependency…" and a "Remove
+Dependency" submenu listing the bead's blocking edges, those inside a cycle first and marked "(cycle cut)". Insights'
+Cycle cuts panel gets a "Cut…" button per suggested edge. All three open the Inspector's `DependencyEditSheet`, so the
+engine's `check_dep` verdict comes before `br` writes anything, and an unavailable check still never reads as safe.
+`GraphDependencyMenu.removable` is the one place the list is built, tested in `DependencyEditingTests`.
+
 ## 2026-12-21 — Graph what-if mode (vbx-ax74)
 
 A "What if completed" switch in the graph's controls simulates completing the selected bead or beads through the
