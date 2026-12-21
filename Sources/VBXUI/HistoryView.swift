@@ -27,7 +27,7 @@ struct HistoryView: View {
     }
 
     enum Tab: String, CaseIterable, Identifiable {
-        case commits, timeline, files, hotspots, orphans
+        case commits, timeline, files, hotspots, clusters, orphans
         var id: String { rawValue }
 
         var displayName: String {
@@ -36,6 +36,7 @@ struct HistoryView: View {
             case .timeline: "Timeline"
             case .files: "Files"
             case .hotspots: "Hotspots"
+            case .clusters: "Clusters"
             case .orphans: "Orphans"
             }
         }
@@ -85,6 +86,7 @@ struct HistoryView: View {
             case .timeline: timelineTab
             case .files: filesTab
             case .hotspots: hotspotsTab
+            case .clusters: clustersTab
             case .orphans: orphansTab
             }
         }
@@ -461,6 +463,75 @@ struct HistoryView: View {
                         tab = .files
                         Task { fileBeads = await store.beads(touching: hotspot.filePath) }
                     }
+                    hotspotPeers(hotspot)
+                    Divider()
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    /// The open beads and co-changed files under a hotspot's row.
+    @ViewBuilder
+    private func hotspotPeers(_ hotspot: FileHotspot) -> some View {
+        if !hotspot.openBeadIDs.isEmpty {
+            peerLine("Open beads", hotspot.openBeadIDs.joined(separator: ", "))
+        }
+        if !hotspot.coChanged.isEmpty {
+            peerLine("Changes with", hotspot.coChanged.joined(separator: ", "))
+        }
+    }
+
+    private func peerLine(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.caption2.monospaced()).lineLimit(2)
+        }
+        .padding(.leading, 12)
+    }
+
+    // MARK: - Clusters
+
+    private var clustersTab: some View {
+        clustersList.reportAvailability(.clusters)
+    }
+
+    private var clustersList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if store.clusters.clusters.isEmpty {
+                    Text("No clusters: no beads are bound together by shared commits, files or dependencies.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(
+                        "Showing \(store.clusters.clusters.count) of "
+                            + "\(store.clusters.clusterCount) clusters"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                ForEach(store.clusters.clusters) { cluster in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(cluster.label.isEmpty ? "Cluster \(cluster.clusterID)" : cluster.label)
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            Text("\(cluster.beadIDs.count) beads")
+                                .font(.caption2.monospacedDigit())
+                            Text("\(cluster.internalEdges) edges")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        peerLine("Beads", cluster.beadIDs.joined(separator: ", "))
+                        if !cluster.centralBead.isEmpty {
+                            peerLine("Central", cluster.centralBead)
+                        }
+                        if !cluster.sharedFiles.isEmpty {
+                            peerLine("Shared files", cluster.sharedFiles.joined(separator: ", "))
+                        }
+                    }
+                    .padding(.vertical, 3)
                     Divider()
                 }
             }

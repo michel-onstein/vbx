@@ -521,6 +521,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.labelAttention(req)
 	case "eta":
 		return s.eta(req)
+	case "list_signals":
+		return s.listSignals()
 	case "forecast":
 		return s.forecast(req)
 	case "graph":

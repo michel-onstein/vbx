@@ -57,7 +57,7 @@ struct RecipeEditorPresentationTests {
         settle(1.0)
 
         let sheet = try #require(window.attachedSheet, "no editor sheet was presented")
-        // 520×620 is what RecipeEditor asks for. An empty body asks for
+        // 520×700 is what RecipeEditor asks for. An empty body asks for
         // nothing, which is what the flag-driven sheet opened as.
         #expect(
             sheet.frame.width >= 500 && sheet.frame.height >= 500,

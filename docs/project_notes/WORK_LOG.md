@@ -5,6 +5,67 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — The bead list gains Risk and ETA columns (vbx-v71u.5)
+
+bv v0.29/v0.30's list shows a risk and an ETA badge and sorts by `Risk ↓` and `ETA ↑`; vbx's list now has both as
+columns. A new engine method, `list_signals`, waits for Phase 2 (the ETA reads the critical path) and returns bv's
+`ComputeRiskSignalsWithReadiness` and one-agent `ETAContext` figures, leaving out what bv leaves out: closed, pinned,
+template and ephemeral beads, a zero risk, an ETA it cannot estimate. Those cells draw a dash. The text and colours are
+bv's badges. A first header click sorts in bv's direction; a bead with no figure stays last either way, and the sort is
+refused until the engine has answered. A failed read is reported as unavailable (`EngineReport.listSignals`).
+
+---
+
+## 2026-12-21 — History shows co-change peers and clusters (vbx-v71u.13)
+
+The Hotspots tab now lists each file's open beads and the files that change with it (`open_bead_ids` and `co_changed`,
+which the engine already passed through; `FileHotspot` decodes them), and a new Clusters tab shows bv's top clusters
+from `robot-impact-network` (`BeadsEngine.beadClusters`, `BeadClusters`). Clusters are a new `EngineReport.clusters`,
+read with the history walk, so a failed read is "Clusters unavailable" and the history-unavailable state is unchanged.
+Not done: the clusters are the engine's `top_clusters` (five), not bv's export's eight, and a cluster row does not
+yet open its beads.
+
+---
+
+## 2026-12-21 — Insights shows cross-repository blocking handoffs (vbx-v71u.8)
+
+bv 0.30's triage carries `project_health.cross_repo_flow`; `Triage.crossRepoFlow` now decodes it (`CrossRepoFlow`,
+`RepoHandoff`, `RepoHandoffBlocker`), and a "Cross-repository handoffs" panel in Insights lists the handoffs, bottleneck
+repositories and top handoff blockers. It is drawn only when `store.repos.isWorkspace`, reads "unavailable" when the
+triage call failed (`unavailableReason(.triage)`), and says no repository blocks another when the flow is absent.
+`CrossRepoFlowTests` covers decoding, a two-repository workspace with a snapshot, and the single-repository case.
+
+---
+
+## 2026-12-21 — The recipe editor keeps and edits bv 0.30's recipe keys (vbx-v71u.6)
+
+The app's recipe model now holds bv 0.30's `type`, `assignee` and `repo` filters and the `export` block, so saving a
+recipe no longer strips them from its file (the loss was real; see BUGS.md). The editor sets the three filters with
+multi-select pickers listing the workspace's types, assignees and repositories, and its sort picker offers every field
+bv 0.30 sorts by, `risk`, `eta`, `slack` and `kcore` included. The engine already applied them through bv's own code.
+
+## 2026-12-21 — Dependency edits show the engine's check_dep verdict first (vbx-v71u.3)
+
+The app had no way to add or remove a dependency; the Inspector's Dependencies section now has "Add Dependency…" and a
+remove button per blocking edge, each opening a sheet that asks the engine's `check_dep` (`BeadsEngine.checkDependency`,
+`ProjectStore.checkDependency`) before `br dep add|remove` runs. The sheet lists the engine's verdict (cycle path, beads
+unblocked, a ready bead that would become blocked, missing ids) and enables the write only on an allowed, cycle-free
+verdict (`ProjectStore.applyDependency`). A check the engine could not answer is the new `EngineReport.dependencyCheck`
+unavailable state, never "safe". Not done: the graph's context menu has none today, so the graph entry point is a
+follow-up.
+
+## 2026-12-21 — FEATURE_PARITY stops marking unbuilt capabilities as built (vbx-ab8k)
+
+The 2026-12-21 audit found rows marked built that are not. Each was checked against the sources: `vbx-cli`'s command
+table (`Sources/vbx-cli/main.swift`), the engine's method switch, `BeadsEngine.swift`, the Inspector, the Help menu
+and the Export surfaces. Corrected to **Not built**: by-track and by-label triage, the four protocol-discovery
+commands, correlation explain/confirm/reject as commands, `--priority-brief`, `--agent-brief`, `--export-graph`,
+`--export-pages`, `--emit-script`; and in the app the Inspector forecast and suggestions, the priority-hints overlay,
+duplicates, what-if mode, the briefs, graph export, script emission, the AGENTS.md blurb and Sparkle. The "every
+capability is built" paragraph now says so. Docs only; the bv 0.26–0.30 epic (vbx-v71u) covers the newer gaps.
+
+---
+
 ## 2026-12-20 — A report exports in seconds on a large workspace (vbx-m39s.3)
 
 The 3,000-bead export the audit below left as a follow-up drops from over five minutes to about five seconds. The time

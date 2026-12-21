@@ -168,7 +168,8 @@ struct DeferUntilTests {
         defer { Task { await store.close() } }
         store.query.filter = .all
 
-        let size = CGSize(width: 1700, height: 700)
+        // Wide enough for every default column: the last one is this.
+        let size = CGSize(width: 1900, height: 700)
         let (host, window) = host(IssueListView().environmentObject(store), size: size)
         defer { window.contentView = nil }
 

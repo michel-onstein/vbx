@@ -179,6 +179,10 @@ public final class ProjectStore: ObservableObject {
     /// is the reason it is not ready, and never from a date compared against
     /// this Mac's clock.
     @Published public private(set) var deferred: Set<String> = []
+    /// Each bead's risk and ETA for the list's columns, or nil until the
+    /// engine has answered — which is not the same as no bead having one.
+    /// See ``loadListSignals()``.
+    @Published public private(set) var listSignals: ListSignals? { didSet { invalidateDerived() } }
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
     /// Everything that describes the open workspace and nothing else, as one
@@ -426,12 +430,14 @@ public final class ProjectStore: ObservableObject {
     /// Again of its unavailable state.
     public func retry(_ report: EngineReport) async {
         switch report {
-        case .orphans, .hotspots, .correlationFeedback:
+        case .orphans, .hotspots, .clusters, .correlationFeedback:
             await loadHistory(refresh: true)
         case .labelHealth, .labelFlow, .labelAttention, .repos, .triage, .triageFeedback:
             await reload(force: true)
         case .alerts, .baseline:
             await refreshAlerts()
+        case .listSignals:
+            await loadListSignals()
         case .searchPresets:
             await loadSearchPresets()
         case .search:
@@ -444,7 +450,7 @@ public final class ProjectStore: ObservableObject {
             await loadRecipes()
         case .revisions:
             await loadRevisions()
-        case .causality, .fileLookup, .patch, .unblocks, .cloudflareInstructions:
+        case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .cloudflareInstructions:
             // Read for one bead, path or commit, so the view that asked
             // repeats its own question.
             break
@@ -467,6 +473,7 @@ public final class ProjectStore: ObservableObject {
     public private(set) var linkedCommits: [(bead: String, commit: CorrelatedCommit)] = []
     @Published public private(set) var orphans: OrphanReport = .empty
     @Published public private(set) var hotspots: FileHotspots = .empty
+    @Published public private(set) var clusters: BeadClusters = .empty
     @Published public private(set) var feedback: CorrelationFeedbackReport = .empty
     @Published public private(set) var historyLoaded = false { didSet { invalidateDerived() } }
 
@@ -687,7 +694,7 @@ public final class ProjectStore: ObservableObject {
         guard let recipeIDs else {
             return query.apply(
                 to: issues, actionable: actionable, metrics: metrics, commits: commitCounts,
-                searchKeys: scope.searchKeys)
+                signals: listSignals, searchKeys: scope.searchKeys)
         }
         let byID = issuesByID
         let selected = recipeIDs.compactMap { byID[$0] }
@@ -1127,6 +1134,7 @@ public final class ProjectStore: ObservableObject {
             self.workspaceAccess = nil
             self.issues = []
             self.metrics = .empty
+            self.listSignals = nil
             self.actionable = []
             self.deferred = []
             self.plan = .empty
@@ -1429,6 +1437,9 @@ public final class ProjectStore: ObservableObject {
         let freshMetrics = try await engine.metrics()
         guard isCurrent(generation) else { return }
         metrics = freshMetrics
+        // Computed over the bead set just replaced; read again once Phase 2
+        // lands, by ``computePhase2()``.
+        listSignals = nil
         let freshReadiness = try await engine.readiness()
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
@@ -1487,7 +1498,28 @@ public final class ProjectStore: ObservableObject {
     /// Gating on `hasPhase2Values` rather than `phase2Ready` matters: a session
     /// opened with metrics skipped reports ready with nothing in it, and
     /// waiting again would return the same emptiness forever.
+    ///
+    /// Then reads the list's risk and ETA, unless they are already read for
+    /// the metrics now published.
     public func computePhase2() async {
+        await computePhase2Metrics()
+        if listSignals == nil { await loadListSignals() }
+    }
+
+    /// Reads the list's Risk and ETA columns from the engine, which waits for
+    /// Phase 2 before answering: the ETA reads the critical path.
+    ///
+    /// Through ``fetch(_:_:)``, so a failure leaves ``listSignals`` nil and
+    /// the reason in ``unavailable`` — the columns draw a dash, never a zero.
+    public func loadListSignals() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.listSignals) { try await engine.listSignals() }
+        guard isCurrent(generation) else { return }
+        listSignals = fresh
+    }
+
+    private func computePhase2Metrics() async {
         guard isLoaded, !metrics.hasPhase2Values, !phase2InFlight else { return }
         phase2InFlight = true
         defer { phase2InFlight = false }
@@ -1500,6 +1532,9 @@ public final class ProjectStore: ObservableObject {
                 : try await engine.waitForPhase2()
             guard isCurrent(generation) else { return }
             metrics = full
+            // Any ETA read before this was estimated without the critical
+            // path; ``computePhase2()`` reads them again.
+            listSignals = nil
             let freshReadiness = try await engine.readiness()
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)
@@ -2106,6 +2141,47 @@ public final class ProjectStore: ObservableObject {
         }.isEmpty
     }
 
+    /// The engine's verdict on making `id` depend on `target`, or on dropping
+    /// that dependency (`remove`), before anything is written.
+    ///
+    /// Nil when the engine could not answer, with the reason under
+    /// ``EngineReport/dependencyCheck`` — which a caller must show as an
+    /// unavailable check and never read as "safe". No cycle or readiness
+    /// verdict is computed here (ADR-001).
+    public func checkDependency(
+        _ id: Issue.ID, dependsOn target: Issue.ID, remove: Bool
+    ) async -> DependencyCheck? {
+        let edge = (remove ? "remove:" : "") + "\(id):\(target)"
+        guard let report = await fetch(.dependencyCheck, { try await engine.checkDependency(edge) }),
+            let verdict = report.results.first
+        else {
+            if unavailable[.dependencyCheck] == nil {
+                unavailable[.dependencyCheck] = "The engine returned no verdict for \(edge)."
+            }
+            return nil
+        }
+        return verdict
+    }
+
+    /// Writes the dependency edit a ``DependencyCheck`` approved, through `br`.
+    ///
+    /// Refuses a verdict the engine did not allow, so the write can only follow
+    /// a check that said yes. Returns whether it wrote.
+    @discardableResult
+    public func applyDependency(_ check: DependencyCheck) async -> Bool {
+        guard canEditBeads, check.isAllowed, !check.wouldCycle, check.missingIDs.isEmpty
+        else { return false }
+        let from = check.fromID
+        let target = check.toID
+        return await performEdit(on: [from], grouping: .perBead) { ids, workspace in
+            if check.isRemoval {
+                try await self.writer.removeDependency(ids[0], dependsOn: target, in: workspace)
+            } else {
+                try await self.writer.addDependency(ids[0], dependsOn: target, in: workspace)
+            }
+        }.isEmpty
+    }
+
     /// The directory `br` should run in — the workspace, not the data file.
     var workspaceDirectory: String? {
         guard let source = info?.source else { return nil }
@@ -2446,6 +2522,7 @@ public final class ProjectStore: ObservableObject {
         history = .empty
         orphans = .empty
         hotspots = .empty
+        clusters = .empty
         feedback = .empty
         forgetHistoryFailures()
         historyLoaded = false
@@ -2539,6 +2616,7 @@ public final class ProjectStore: ObservableObject {
             // on, so it is as wrong as an empty one.
             orphans = await fetch(.orphans) { try await engine.orphanCommits() } ?? .empty
             hotspots = await fetch(.hotspots) { try await engine.fileHotspots() } ?? .empty
+            clusters = await fetch(.clusters) { try await engine.beadClusters() } ?? .empty
             feedback =
                 await fetch(.correlationFeedback) { try await engine.correlationFeedback() }
                 ?? .empty
@@ -2553,6 +2631,7 @@ public final class ProjectStore: ObservableObject {
             history = .empty
             orphans = .empty
             hotspots = .empty
+            clusters = .empty
             feedback = .empty
             // The whole history is unavailable, and `historyError` says so
             // once; a failure per report under it would say it six times.

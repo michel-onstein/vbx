@@ -36,6 +36,9 @@ struct UnavailableReportTests {
         case .hotspots:
             await store.loadHistory(refresh: true)
             return store.hotspots.hotspots.isEmpty
+        case .clusters:
+            await store.loadHistory(refresh: true)
+            return store.clusters.clusters.isEmpty
         case .correlationFeedback:
             await store.loadHistory(refresh: true)
             return store.feedback.stats.totalFeedback == 0
@@ -63,6 +66,9 @@ struct UnavailableReportTests {
         case .baseline:
             await store.refreshAlerts()
             return !store.baseline.exists
+        case .listSignals:
+            await store.loadListSignals()
+            return store.listSignals == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -97,6 +103,8 @@ struct UnavailableReportTests {
             // Nothing cached either: an empty list would be "unblocks 0".
             return await store.unblocks(uncachedBead) == nil
                 && store.knownUnblocks(uncachedBead) == nil
+        case .dependencyCheck:
+            return await store.checkDependency("vbx-14", dependsOn: "vbx-12", remove: false) == nil
         case .cloudflareInstructions:
             if !store.siteBundle.isBuilt {
                 let directory = URL(fileURLWithPath: NSTemporaryDirectory())
@@ -180,10 +188,11 @@ struct UnavailableReportTests {
 
     /// The reports with a pane, panel, bar or section to draw. Not here: the
     /// revisions (a menu, which a snapshot does not open), unblocks (one glyph
-    /// in the inspector, where the store test asserts nothing is cached) and
-    /// the Cloudflare instructions (a wizard step behind its own state).
+    /// in the inspector, where the store test asserts nothing is cached), the
+    /// list's Risk and ETA (a dash per cell, asserted by `RiskETAColumnTests`)
+    /// and the Cloudflare instructions (a wizard step behind its own state).
     static let drawn: [EngineReport] = [
-        .orphans, .hotspots, .correlationFeedback, .labelHealth, .labelFlow,
+        .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
         .fileLookup,
@@ -202,6 +211,8 @@ struct UnavailableReportTests {
             return (AnyView(HistoryView(tab: .orphans)), wide, historyBody)
         case .hotspots:
             return (AnyView(HistoryView(tab: .hotspots)), wide, historyBody)
+        case .clusters:
+            return (AnyView(HistoryView(tab: .clusters)), wide, historyBody)
         case .correlationFeedback:
             // The header's counts, where "reviewed" sits.
             return (
@@ -248,7 +259,8 @@ struct UnavailableReportTests {
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
-        case .revisions, .unblocks, .patch, .cloudflareInstructions:
+        case .revisions, .unblocks, .dependencyCheck, .patch, .cloudflareInstructions,
+            .listSignals:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }
