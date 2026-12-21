@@ -222,6 +222,10 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
 | Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
+| Top-k set (`advanced_insights.topk_set`) | Insights panel "Best beads to finish" (vbx-v71u.10) | Engine + Native | 4 |
+| Critical k-paths (`advanced_insights.k_paths`) | Insights panel "Critical paths" (vbx-v71u.10) | Engine + Native | 4 |
+| Parallel cut (`advanced_insights.parallel_cut`) | Insights panel "Parallel cut" (vbx-v71u.10) | Engine + Native | 4 |
+| Global capacity and label cascades in the report | `export_report` in markdown, HTML and JSON, as bv's (vbx-987b.4.7); no Insights panel | Engine | — |
 | Live reload (fsnotify + debounce) | FSEvents watcher, hash-gated reload | Native | 2 |
 | Polling fallback (`BV_FORCE_POLLING`) | Auto-detected network volumes; Settings override | Native | 2 |
 | Background snapshot worker | Always-on: the engine runs off the main actor by construction | Engine + Native | 1 |
