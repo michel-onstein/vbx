@@ -124,10 +124,14 @@ public actor BeadsEngine {
     /// `vbx-8ou` is linked. bv has no such default; it is the app's, which has
     /// no command line to pass `--id-pattern` on (ADR-027). `vbx-cli` leaves
     /// it off and answers as bv does.
+    ///
+    /// `cass` lets the engine run the cass program for `--robot-cass`. It is a
+    /// subprocess the App Sandbox forbids, so only `vbx-cli` passes it; the
+    /// app never does, and the engine's `cass` method then refuses (ADR-020).
     public func open(
         path: String, skipPhase2: Bool = false, liveTrackerActions: Bool = false,
         exportHooks: Bool = false, workspace: String? = nil, feedbackCommand: Bool = false,
-        idPatterns: [String] = [], idPatternsFromPrefix: Bool = false
+        idPatterns: [String] = [], idPatternsFromPrefix: Bool = false, cass: Bool = false
     ) async throws -> WorkspaceInfo {
         await waitForOpen()
         opening = true
@@ -144,6 +148,7 @@ public actor BeadsEngine {
         if feedbackCommand { config["feedback_command"] = true }
         if !idPatterns.isEmpty { config["id_patterns"] = idPatterns }
         if idPatternsFromPrefix { config["id_patterns_from_prefix"] = true }
+        if cass { config["cass"] = true }
         let configData = try JSONSerialization.data(withJSONObject: config)
         let configString = String(decoding: configData, as: UTF8.self)
 

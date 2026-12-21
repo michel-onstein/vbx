@@ -14,6 +14,19 @@ down triangle and the engine's `P2→P1`. Swift draws the engine's direction and
 nothing; a hint with direction `none` is not drawn, and a failed read is unavailable, not "no changes". Tests:
 `PriorityHintsTests`, `PriorityHintsOverlayTests`, `priorityHintsDecode` and the `UnavailableReportTests` sweep.
 
+## 2026-12-21 — `vbx-cli --robot-cass`: agent sessions correlated to a bead (vbx-v71u.1)
+
+bv 0.27's `--robot-cass` lists the coding-agent (cass) sessions that correlate to a bead. The engine now has a `cass`
+method over bv's own `pkg/cass` (detector, searcher, correlator), producing bv's payload and envelope, and `vbx-cli`
+has `--robot-cass --id ID` (with `--label`, `--recipe`, `--robot-max-results` and `--as-of`, which reads the commit's
+time as bv does). cass is an external program, so the method runs only for a session opened with the new `cass` open
+option, which only `vbx-cli` sets, as for live tracker actions (ADR-020); the app's open refuses, so the app never
+spawns cass. Parity compares it with bv over the demo, history and recipe fixtures (both answer `not_installed`
+where cass is absent). Tests: `Engine/bridge/engine/cass_test.go`, `cassCrossesTheBridgeOnlyForTheCLI` in
+`EngineTests.swift`. FEATURE_PARITY.md's cass row states what is and is not built.
+
+---
+
 ## 2026-12-21 — Inspector shows the bead's ETA forecast (vbx-j3i4)
 
 The Inspector gains a Forecast section: the engine's `forecast` for the one bead (`BeadsEngine.beadForecast`),
@@ -23,6 +36,8 @@ range, estimate and confidence; a date or estimate the engine did not give is ab
 and duplicate candidates were already shown per bead by vbx-v71u.11's Hygiene section, so FEATURE_PARITY's
 duplicate, dependency-suggestion and label-suggestion rows now say Built. Tests: `BeadForecastTests`, and
 `UnavailableReportTests` covers the new report.
+
+---
 
 ## 2026-12-21 — Inspector shows per-bead alerts, hygiene, milestones and cycle time (vbx-v71u.11)
 
@@ -42,6 +57,8 @@ and `parallel_cut`, and three Insights panels draw them (`TopKPanel`, `KPathsPan
 section the engine skipped shows its reason rather than an empty list. `global_capacity` and `label_cascades`
 stay export-only: they are report sections, not interactive lists. Tests: `OperationalRiskTests` (decoding, the
 store against the demo, panel snapshots).
+
+---
 
 ## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
 

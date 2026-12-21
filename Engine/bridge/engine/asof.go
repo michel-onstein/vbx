@@ -38,6 +38,17 @@ type asOfInfo struct {
 	// unsupported is the envelope's scope.unsupported: bv names `as_of` there
 	// for the history commands, though it answers them at the commit.
 	unsupported []string
+	// committed is the commit's committer time, bv's AsOfCommitTime.
+	committed time.Time
+}
+
+// asOfTime is the resolved commit's committer time, or the zero time for the
+// present.
+func (v robotView) asOfTime() time.Time {
+	if v.asOf == nil {
+		return time.Time{}
+	}
+	return v.asOf.committed
 }
 
 // clearUnsupported drops the envelope's unsupported list, for the one
@@ -86,6 +97,9 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 	}
 	historical := withoutTombstones(records)
 	info := &asOfInfo{ref: ref, commit: hash.String(), issues: historical, unsupported: []string{"as_of"}}
+	if commit, err := extractor.repo.CommitObject(hash); err == nil {
+		info.committed = commit.Committer.When
+	}
 
 	// bv's as-of context carries the revision's own unscoped hash, which every
 	// envelope then reports, whatever label or recipe cut the beads.

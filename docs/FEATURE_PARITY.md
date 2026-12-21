@@ -307,7 +307,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Impact network with clusters | Graph view "Impact network" mode | Engine + Native | 5 |
 | Related-work discovery | Inspector "Related work" | Engine + Native | 5 |
 | Incremental per-commit disk caches | Not used: the git extraction is cached in memory per session, keyed by HEAD (ADR-027); bv's disk caches stay off so a second binary never shares bv's files | Engine | 5 |
-| cass session correlation + preview modal | Optional; sheet showing matched sessions | Engine + Native | 5 |
+| cass session correlation + preview modal | `vbx-cli --robot-cass --id ID` is built (engine `cass` method, `vbx-cli` only: cass is a subprocess the App Sandbox forbids, ADR-020). The app never spawns cass and has no sheet; an app surface needs its own decision | Engine (CLI only) | 5 |
 | Git subprocess usage | Replaced, in the app and `vbx-cli` alike, by `objgit`: each git command line bv's correlator runs is answered from the object store with git's own bytes (ADR-027) | Engine | 5 |
 
 ---

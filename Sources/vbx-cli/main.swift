@@ -366,6 +366,17 @@ let robotCommands: [RobotCommand] = [
             request["id"] = try options.require("id", for: "robot-related")
             return request
         }),
+    // bv takes the bead as the flag's value; vbx-cli takes --id. cass is a
+    // subprocess, so the session is opened with the cass option, which only
+    // vbx-cli sets (ADR-020).
+    RobotCommand(
+        "robot-cass", method: "cass", summary: "Coding-agent (cass) sessions correlated to a bead (--id)",
+        scope: .scoped, bvErrorText: true,
+        request: { options in
+            var request = options.fields(["robot-max-results"])
+            request["id"] = try options.require("id", for: "robot-cass", allowEmpty: true)
+            return request
+        }),
     RobotCommand(
         "robot-impact-network", method: "impact_network", summary: "Bead impact network",
         scope: .scoped, bvErrorText: true,
@@ -1300,7 +1311,7 @@ func run() async -> Int32 {
         info = try await engine.open(
             path: options.path, liveTrackerActions: true, workspace: options.workspace,
             feedbackCommand: command.answersBeforeDiscovery,
-            idPatterns: options.idPatterns)
+            idPatterns: options.idPatterns, cass: true)
     } catch {
         if let message = idPatternError(error) {
             complain(message)
