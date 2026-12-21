@@ -169,7 +169,7 @@ struct SettingsWindow: View {
         } else {
             Text("Open a workspace window to change its settings.")
                 .foregroundStyle(.secondary)
-                .frame(width: 460, height: 260)
+                .frame(width: 460, height: 340)
         }
     }
 }
@@ -347,6 +347,34 @@ extension VBXCommands {
     }
 }
 
+/// This workspace's not-ready labels (vbx-v71u.7): beads carrying one are
+/// badged `not-ready` and never offered as claimable. Applied on Return or
+/// when the field loses focus; the engine splits the list and decides.
+struct NotReadyLabelsSettings: View {
+    @EnvironmentObject var store: ProjectStore
+    @State private var text = ""
+
+    var body: some View {
+        Section("Readiness") {
+            TextField("Not-ready labels", text: $text, prompt: Text("blocked-on-design, needs-spec"))
+                .onSubmit { apply() }
+                .disabled(!store.isLoaded)
+                .onAppear { text = store.notReadyLabels }
+                .onChange(of: store.notReadyLabels) { _, new in text = new }
+            Text(
+                "Comma-separated, for the open workspace. Beads with one of these labels are "
+                    + "badged not-ready, as bv's --robot-not-ready-labels does."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func apply() {
+        Task { await store.setNotReadyLabels(text) }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var store: ProjectStore
 
@@ -362,6 +390,7 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             }
             DeployCredentialsSettings()
+            NotReadyLabelsSettings()
             Section("Analysis") {
                 Toggle("Skip expensive metrics on open", isOn: $store.skipPhase2)
                 Text(

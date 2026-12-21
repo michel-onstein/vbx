@@ -25,7 +25,9 @@ struct InspectorView: View {
 
     var body: some View {
         Group {
-            if let issue = store.selectedIssue {
+            if store.selection.count > 1 {
+                BatchWhatIfView(ids: store.orderedSelection())
+            } else if let issue = store.selectedIssue {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         header(issue)
@@ -102,6 +104,14 @@ struct InspectorView: View {
 
             if !issue.labels.isEmpty {
                 LabelPills(labels: issue.labels)
+            }
+
+            if store.notReady.contains(issue.id) {
+                HStack(spacing: 6) {
+                    NotReadyBadge()
+                    Text("A not-ready label withholds this bead from being claimed")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             if store.actionable.contains(issue.id) {

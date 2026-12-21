@@ -26,11 +26,16 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case baseline
     /// The list's Risk and ETA columns, read once Phase 2 lands.
     case listSignals
+    /// The Insights panels for operational risk and cycle cuts.
+    case operationalRisk
+    /// The Alerts panel's Hygiene tab: bv's suggestions.
+    case hygiene
     // Read when a surface asks.
     case searchPresets
     case search
     case sprints
     case capacity
+    case sprintForecast
     case recipes
     case revisions
     // Read for one bead, path or commit.
@@ -39,6 +44,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case patch
     case unblocks
     case dependencyCheck
+    case whatIf
     case cloudflareInstructions
 
     /// The report's name in "<name> unavailable".
@@ -57,10 +63,13 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .alerts: "Alerts"
         case .baseline: "Baseline"
         case .listSignals: "Risk and ETA"
+        case .operationalRisk: "Operational risk"
+        case .hygiene: "Hygiene suggestions"
         case .searchPresets: "Search presets"
         case .search: "Hybrid ranking"
         case .sprints: "Sprints"
         case .capacity: "Capacity"
+        case .sprintForecast: "Sprint ETAs"
         case .recipes: "Recipes"
         case .revisions: "Revisions"
         case .causality: "Causal chain"
@@ -68,6 +77,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .patch: "Diff"
         case .unblocks: "Unblocks"
         case .dependencyCheck: "Dependency check"
+        case .whatIf: "What-if"
         case .cloudflareInstructions: "Cloudflare instructions"
         }
     }

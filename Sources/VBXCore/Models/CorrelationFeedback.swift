@@ -168,6 +168,19 @@ public struct CorrelationFeedbackReport: Codable, Sendable, Hashable {
     }
 }
 
+/// What the user says about one commit-to-bead link.
+public enum CorrelationAction: String, Sendable, CaseIterable {
+    /// The link is right: raised to the top of its method's confidence band.
+    case confirm
+    /// The link is wrong: removed from the report, and counted against accuracy.
+    case reject
+    /// The link is noise: recorded without an accuracy penalty (bv 0.27).
+    case ignore
+
+    /// The engine method that records this verdict.
+    public var engineMethod: String { "correlation_\(rawValue)" }
+}
+
 /// The result of recording one verdict.
 public struct CorrelationVerdict: Codable, Sendable, Hashable {
     public var sha: String

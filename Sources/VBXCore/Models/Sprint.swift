@@ -8,9 +8,19 @@ public struct Sprint: Codable, Sendable, Hashable, Identifiable {
     public var endDate: Date?
     public var beadIDs: [String]
     public var velocityTarget: Double
+    /// The engine's lifecycle verdict — `planned`, `active`, `completed` —
+    /// from `--robot-sprint-list`. Kept as the engine's string so a status a
+    /// later bv adds is shown, not dropped. Nil when the payload carried none.
+    public var status: String?
+    public var percentComplete: Double?
+    public var onTrack: Bool?
+    public var atRiskCount: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name
+        case id, name, status
+        case percentComplete = "percent_complete"
+        case onTrack = "on_track"
+        case atRiskCount = "at_risk_count"
         case startDate = "start_date"
         case endDate = "end_date"
         case beadIDs = "bead_ids"
@@ -25,6 +35,10 @@ public struct Sprint: Codable, Sendable, Hashable, Identifiable {
         endDate = try? c.decodeIfPresent(Date.self, forKey: .endDate)
         beadIDs = try c.decodeIfPresent([String].self, forKey: .beadIDs) ?? []
         velocityTarget = try c.decodeIfPresent(Double.self, forKey: .velocityTarget) ?? 0
+        status = try c.decodeIfPresent(String.self, forKey: .status)
+        percentComplete = try c.decodeIfPresent(Double.self, forKey: .percentComplete)
+        onTrack = try c.decodeIfPresent(Bool.self, forKey: .onTrack)
+        atRiskCount = try c.decodeIfPresent(Int.self, forKey: .atRiskCount)
     }
 
     public init(
@@ -47,6 +61,12 @@ public struct Sprint: Codable, Sendable, Hashable, Identifiable {
     }
 
     public var displayName: String { name.isEmpty ? id : name }
+
+    /// The status for display: the engine's word, capitalised. Formatting only.
+    public var statusLabel: String? {
+        guard let status, !status.isEmpty else { return nil }
+        return status.prefix(1).uppercased() + status.dropFirst()
+    }
 }
 
 extension Date {
@@ -349,9 +369,23 @@ public struct Capacity: Codable, Sendable, Hashable {
     public var criticalPath: [String]
     public var actionable: [String]
     public var bottlenecks: [CapacityBottleneck]
+    /// bv 0.30's Graham bounds on the makespan, in days: the least and the
+    /// most the work takes with `agents`. Nil when the engine sent none.
+    public var grahamMinDays: Double?
+    public var grahamMaxDays: Double?
+    public var criticalPathMinutes: Int?
+    public var velocityMinutesPerDay: Double?
+    public var actionableCount: Int?
+    public var claimableCount: Int?
 
     private enum CodingKeys: String, CodingKey {
         case agents, label, bottlenecks, actionable
+        case grahamMinDays = "graham_min_days"
+        case grahamMaxDays = "graham_max_days"
+        case criticalPathMinutes = "critical_path_minutes"
+        case velocityMinutesPerDay = "velocity_minutes_per_day"
+        case actionableCount = "actionable_count"
+        case claimableCount = "claimable_count"
         case openIssueCount = "open_issue_count"
         case totalMinutes = "total_minutes"
         case totalDays = "total_days"
@@ -377,6 +411,12 @@ public struct Capacity: Codable, Sendable, Hashable {
         actionable = try c.decodeIfPresent([String].self, forKey: .actionable) ?? []
         bottlenecks =
             try c.decodeIfPresent([CapacityBottleneck].self, forKey: .bottlenecks) ?? []
+        grahamMinDays = try c.decodeIfPresent(Double.self, forKey: .grahamMinDays)
+        grahamMaxDays = try c.decodeIfPresent(Double.self, forKey: .grahamMaxDays)
+        criticalPathMinutes = try c.decodeIfPresent(Int.self, forKey: .criticalPathMinutes)
+        velocityMinutesPerDay = try c.decodeIfPresent(Double.self, forKey: .velocityMinutesPerDay)
+        actionableCount = try c.decodeIfPresent(Int.self, forKey: .actionableCount)
+        claimableCount = try c.decodeIfPresent(Int.self, forKey: .claimableCount)
     }
 
     public init() {
@@ -395,4 +435,80 @@ public struct Capacity: Codable, Sendable, Hashable {
     }
 
     public static let empty = Capacity()
+}
+
+/// One bead's ETA, from `--robot-forecast --forecast-sprint`.
+public struct BeadForecast: Codable, Sendable, Hashable, Identifiable {
+    public var issueID: String
+    public var status: String
+    public var priority: Int
+    public var claimable: Bool
+    public var estimatedMinutes: Int
+    public var estimatedDays: Double
+    public var etaDate: Date?
+    public var etaDateLow: Date?
+    public var etaDateHigh: Date?
+    /// 0–1: how far to trust the date.
+    public var confidence: Double
+
+    public var id: String { issueID }
+
+    private enum CodingKeys: String, CodingKey {
+        case status, priority, claimable, confidence
+        case issueID = "issue_id"
+        case estimatedMinutes = "estimated_minutes"
+        case estimatedDays = "estimated_days"
+        case etaDate = "eta_date"
+        case etaDateLow = "eta_date_low"
+        case etaDateHigh = "eta_date_high"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        issueID = try c.decodeIfPresent(String.self, forKey: .issueID) ?? ""
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? ""
+        priority = try c.decodeIfPresent(Int.self, forKey: .priority) ?? 2
+        claimable = try c.decodeIfPresent(Bool.self, forKey: .claimable) ?? false
+        estimatedMinutes = try c.decodeIfPresent(Int.self, forKey: .estimatedMinutes) ?? 0
+        estimatedDays = try c.decodeIfPresent(Double.self, forKey: .estimatedDays) ?? 0
+        etaDate = try? c.decodeIfPresent(Date.self, forKey: .etaDate)
+        etaDateLow = try? c.decodeIfPresent(Date.self, forKey: .etaDateLow)
+        etaDateHigh = try? c.decodeIfPresent(Date.self, forKey: .etaDateHigh)
+        confidence = try c.decodeIfPresent(Double.self, forKey: .confidence) ?? 0
+    }
+
+    public init(
+        issueID: String, status: String = "open", priority: Int = 2, claimable: Bool = false,
+        estimatedMinutes: Int = 0, estimatedDays: Double = 0, etaDate: Date? = nil,
+        confidence: Double = 0
+    ) {
+        self.issueID = issueID
+        self.status = status
+        self.priority = priority
+        self.claimable = claimable
+        self.estimatedMinutes = estimatedMinutes
+        self.estimatedDays = estimatedDays
+        self.etaDate = etaDate
+        self.confidence = confidence
+    }
+}
+
+/// The ETA forecast of one sprint's open beads.
+public struct SprintForecast: Codable, Sendable, Hashable {
+    public var forecasts: [BeadForecast]
+
+    private enum CodingKeys: String, CodingKey { case forecasts }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        forecasts = try c.decodeIfPresent([BeadForecast].self, forKey: .forecasts) ?? []
+    }
+
+    public init(forecasts: [BeadForecast] = []) { self.forecasts = forecasts }
+
+    public static let empty = SprintForecast()
+
+    public func forecast(for id: String) -> BeadForecast? {
+        forecasts.first { $0.issueID == id }
+    }
 }

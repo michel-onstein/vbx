@@ -26,10 +26,16 @@ public struct Readiness: Sendable, Equatable {
     /// Ids a `defer_until` still in the future withholds from Ready, at the
     /// engine's pinned clock. Swift never compares the date itself.
     public var deferred: Set<String>
+    /// Ids the not-ready label-class withholds (bv's `not_ready`). Empty
+    /// unless the request named labels.
+    public var notReady: Set<String>
 
-    public init(actionable: Set<String> = [], deferred: Set<String> = []) {
+    public init(
+        actionable: Set<String> = [], deferred: Set<String> = [], notReady: Set<String> = []
+    ) {
         self.actionable = actionable
         self.deferred = deferred
+        self.notReady = notReady
     }
 }
 
@@ -210,9 +216,18 @@ public actor BeadsEngine {
 
     /// The ready set and the beads a future `defer_until` withholds, read in
     /// one call at one pinned instant so the two cannot disagree about "now".
-    public func readiness() async throws -> Readiness {
-        let response = try await call("actionable", as: ActionableResponse.self)
-        return Readiness(actionable: Set(response.ids), deferred: Set(response.deferred ?? []))
+    ///
+    /// `notReadyLabels` is bv's `--robot-not-ready-labels`, comma-separated
+    /// and passed as written: the engine splits it and decides which beads it
+    /// withholds, so the badge is the engine's verdict and not a label match
+    /// made here.
+    public func readiness(notReadyLabels: String = "") async throws -> Readiness {
+        let request: [String: Any]? =
+            notReadyLabels.isEmpty ? nil : ["not_ready_labels": notReadyLabels]
+        let response = try await call("actionable", request: request, as: ActionableResponse.self)
+        return Readiness(
+            actionable: Set(response.ids), deferred: Set(response.deferred ?? []),
+            notReady: Set(response.notReady ?? []))
     }
 
     /// The execution plan. A `label` plans bv's label scope — the label's
@@ -238,6 +253,24 @@ public actor BeadsEngine {
     /// a dependency, before `br` writes it. `edge` is one bv edge token.
     public func checkDependency(_ edge: String) async throws -> DependencyCheckReport {
         try await call("check_dep", request: ["edges": edge], as: DependencyCheckReport.self)
+    }
+
+    /// The operational-risk watchlist and the collateral-ranked cycle cuts,
+    /// from the engine's `insights`. Waits for Phase 2, as that report does.
+    public func operationalRisk() async throws -> OperationalRisk {
+        try await call("insights", as: OperationalRisk.self)
+    }
+
+    /// The engine's hygiene suggestions — duplicates, missing dependencies,
+    /// labels, stale cleanup, cycles — as bv's Alerts panel lists them.
+    public func hygiene() async throws -> HygieneReport {
+        try await call("suggest", as: HygieneReport.self)
+    }
+
+    /// What completing `ids` together would unblock — bv's batch what-if. Two
+    /// or more ids, or the engine answers the single-bead result instead.
+    public func whatIfBatch(_ ids: [String]) async throws -> WhatIfBatch {
+        try await call("what_if", request: ["ids": ids.joined(separator: ",")], as: WhatIfBatch.self)
     }
 
     public func unblocks(_ id: String) async throws -> [String] {
@@ -500,6 +533,14 @@ public actor BeadsEngine {
         return try await call("capacity", request: req, as: Capacity.self)
     }
 
+    /// The ETA of each open bead in one sprint (`--forecast-sprint`).
+    public func sprintForecast(sprintID: String, agents: Int = 1) async throws -> SprintForecast {
+        try await call(
+            "forecast",
+            request: ["target": "all", "forecast_sprint": sprintID, "agents": agents],
+            as: SprintForecast.self)
+    }
+
     // MARK: - Recipes
 
     /// Every recipe, built-in and project-defined.
@@ -600,25 +641,15 @@ public actor BeadsEngine {
         try await call("correlation_feedback", as: CorrelationFeedbackReport.self)
     }
 
-    /// Confirms a link. The link is raised to the top of its method's
-    /// confidence band and the verdict is recorded for future reports.
+    /// Records a verdict on a link: confirm raises it to the top of its
+    /// method's confidence band, reject removes it from the report, and
+    /// ignore records it without an accuracy penalty.
     @discardableResult
-    public func confirmCorrelation(
-        sha: String, beadID: String, reason: String = ""
+    public func recordCorrelation(
+        _ action: CorrelationAction, sha: String, beadID: String, reason: String = ""
     ) async throws -> CorrelationVerdict {
         try await call(
-            "correlation_confirm",
-            request: ["sha": sha, "bead_id": beadID, "reason": reason],
-            as: CorrelationVerdict.self)
-    }
-
-    /// Rejects a link, removing it from the report entirely.
-    @discardableResult
-    public func rejectCorrelation(
-        sha: String, beadID: String, reason: String = ""
-    ) async throws -> CorrelationVerdict {
-        try await call(
-            "correlation_reject",
+            action.engineMethod,
             request: ["sha": sha, "bead_id": beadID, "reason": reason],
             as: CorrelationVerdict.self)
     }
@@ -700,6 +731,11 @@ public actor BeadsEngine {
     private struct ActionableResponse: Decodable {
         var ids: [String]
         var deferred: [String]?
+        var notReady: [String]?
+        enum CodingKeys: String, CodingKey {
+            case ids, deferred
+            case notReady = "not_ready"
+        }
     }
     private struct GraphResponse: Decodable { var edges: [GraphEdge] }
     private struct UnblocksResponse: Decodable { var unblocks: [String] }

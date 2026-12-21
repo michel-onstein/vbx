@@ -5,6 +5,75 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
+
+bv 0.30's sprint view reports a status, capacity bounds and a per-bead ETA. The Sprint dashboard now shows the
+sprint's status (`Sprint.status`, from `sprint_list`) beside its name, the capacity section's Graham min/max days,
+and a "Beads: ETA and risk" list. The list reads the engine's `forecast` with `forecast_sprint`
+(`BeadsEngine.sprintForecast`, `ProjectStore.sprintForecast`, `EngineReport.sprintForecast`, so a failed read says
+so) and marks each bead with its at-risk signals and, once Phase 2 has landed, its risk score. Nothing is computed
+in Swift. Tests: `SprintTests` (status and Graham bounds, per-bead forecast, snapshot of the section and the
+dashboard on `Fixtures/sprints`) and `UnavailableReportTests` for the new case.
+
+---
+
+## 2026-12-21 — Not-ready labels setting and badge (vbx-v71u.7)
+
+Settings has a per-workspace "Not-ready labels" field (stored under the opened path, applied on open). It is passed
+to the engine's `actionable` call as `not_ready_labels`, which now also answers `not_ready` — bv's own
+`annotateReadiness` verdict, so Swift matches no label. `ProjectStore.notReady` drives a `not-ready` badge in the
+list's title cell, the board card and the Inspector; `IssueRow.isNotReady` is hashed into `BeadTable`'s fingerprint
+because the badge comes from a setting and the engine, not the record. Not done: a `claimable` badge, since the app
+never proves claim authority (ADR-020) and bv would report none.
+
+## 2026-12-21 — Alerts gains a Hygiene tab (vbx-v71u.12)
+
+bv 0.30's Alerts modal has a Hygiene tab beside the alerts; so does the Alerts panel now. A segmented picker in its header
+switches to `HygieneTab`, which lists the engine's `suggest` findings (duplicates, missing dependencies, labels, stale
+cleanup, cycles) with each one's confidence, reason, related bead and bv's action command, shown and never run.
+`BeadsEngine.hygiene` decodes `HygieneReport`, read by `ProjectStore.loadHygiene` and published as `EngineReport.hygiene`,
+so a failed read draws "Hygiene suggestions unavailable" and never "Nothing to tidy". Tests: `HygieneTests` (store read,
+decoding, snapshot) and `UnavailableReportTests` for the new case.
+
+---
+
+## 2026-12-21 — History can ignore a commit-to-bead link (vbx-v71u.2)
+
+bv 0.27's `--robot-ignore-correlation SHA:ID` records a link as ignored without the accuracy penalty a reject carries.
+The engine gains `correlation_ignore` (the app's verdict, beside confirm and reject) and `robot_correlation_ignore`,
+which answers `vbx-cli --robot-ignore-correlation` in bv's own words: the result map under the robot envelope, a short
+SHA resolved against the bead's commits, "Bead not found" and "Commit … not found" as bare lines, and any other failure
+prefixed `Error handling --robot-ignore-correlation:`. `--correlation-by` and `--correlation-reason` are modifiers with
+bv's rules; `--label` and `--recipe` are refused (bv scopes the lookup, vbx does not port that). `parity-check` runs the
+command against bv over the history fixture, dropping `orig_conf`: bv's single-bead report on macOS takes the git-regex
+path HISTORY_RUNS describes and reports a different confidence. `ProjectStore.recordCorrelation` takes a
+`CorrelationAction` (confirm, reject, ignore) in place of a Bool, and History shows an Ignore button and an "Ignored" mark.
+Not done: `--robot-confirm-correlation` and `--robot-reject-correlation` in `vbx-cli`.
+
+---
+
+## 2026-12-21 — Insights gains the high-risk watchlist and cycle cuts (vbx-v71u.9)
+
+bv 0.28/0.29's operational-risk watchlist and collateral-ranked cycle cuts are two new Insights panels. The engine's
+`insights` payload now carries bv's `advanced_insights` beside `high_risk` (parity compares only `full_stats`, so it is
+unchanged); `BeadsEngine.operationalRisk` decodes `OperationalRisk`, read by `ProjectStore.loadOperationalRisk` with
+Phase 2 and published as `EngineReport.operationalRisk`, so a failed read draws "Operational risk unavailable" and never
+"no risk" or "no cycle". Each cut shows its edge, the cycles it breaks and its collateral, as the engine ranked them.
+Cuts are shown, never run: the engine does not resolve the live tracker, so no command is carried. Not done: a cut
+does not yet open the dependency preflight (`OperationalRisk.Cut.removeToken` is the `check_dep` token for it).
+
+---
+
+## 2026-12-21 — Selecting several beads shows their batch what-if (vbx-v71u.4)
+
+With two or more beads selected the inspector now shows bv's batch what-if instead of one bead's detail: the synergy
+figure (beads only the whole batch unblocks), direct and transitive unblocks, the beads freed and the engine's
+explanation. `BeadsEngine.whatIfBatch` calls the existing `what_if` method; `WhatIfBatch` decodes it and Swift only
+formats. A failed call is `EngineReport.whatIf`, drawn as unavailable rather than "unblocks nothing". Not done: a
+marking key (bv's `W`) or a board entry point; the selection is the batch.
+
+---
+
 ## 2026-12-21 — The bead list gains Risk and ETA columns (vbx-v71u.5)
 
 bv v0.29/v0.30's list shows a risk and an ETA badge and sorts by `Risk ↓` and `ETA ↑`; vbx's list now has both as

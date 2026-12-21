@@ -541,6 +541,18 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 <td>3</td>
 </tr>
 <tr>
+<td>High-risk watchlist (<code>high_risk</code>)</td>
+<td>Insights panel</td>
+<td>Engine + Native</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Collateral-ranked cycle cuts (<code>advanced_insights.cycle_break</code>)</td>
+<td>Insights panel; shown, not run</td>
+<td>Engine + Native</td>
+<td>4</td>
+</tr>
+<tr>
 <td>Live reload (fsnotify + debounce)</td>
 <td>FSEvents watcher, hash-gated reload</td>
 <td>Native</td>
@@ -739,13 +751,13 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>ETA forecasting per bead</td>
-<td><strong>Not built</strong>: the Inspector "Forecast" section; the engine (<code>eta</code>, <code>forecast</code>) and <code>vbx-cli --robot-forecast</code> have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5); vbx-v71u.14 covers the Sprint view</td>
+<td><strong>Not built</strong>: the Inspector "Forecast" section; the engine (<code>eta</code>, <code>forecast</code>) and <code>vbx-cli --robot-forecast</code> have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5), and so is the Sprint view's per-bead ETA and risk (vbx-v71u.14)</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
 <tr>
 <td>Capacity simulation</td>
-<td>Sprint dashboard scenario panel</td>
+<td>Sprint dashboard scenario panel, with bv 0.30's Graham bounds; the sprint's status chip and a per-bead ETA/risk list beside it (vbx-v71u.14)</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
@@ -792,6 +804,12 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 <td>4</td>
 </tr>
 <tr>
+<td>bv 0.30 Alerts Hygiene tab</td>
+<td><strong>Built</strong> — the Alerts panel's second tab lists the engine's <code>suggest</code> findings (type, confidence, reason, related bead, bv's command shown verbatim); a failed read is "Hygiene suggestions unavailable" (vbx-v71u.12)</td>
+<td>Engine + Native</td>
+<td>—</td>
+</tr>
+<tr>
 <td>Dependency suggestions</td>
 <td><strong>Not built</strong>: the Inspector "Suggested dependencies" section; <code>vbx-cli --robot-suggest</code> has it, the app does not</td>
 <td>Engine + Native</td>
@@ -805,7 +823,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>What-if analysis</td>
-<td><strong>Not built</strong>: the Graph "what if this closes" mode; <code>vbx-cli --robot-whatif</code> has it, the app does not (vbx-v71u.4 is the batch form)</td>
+<td><strong>Batch built</strong> (vbx-v71u.4): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. <strong>Not built</strong>: the Graph "what if this closes" mode for one bead; <code>vbx-cli --robot-whatif</code> has it</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
@@ -1298,6 +1316,12 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
+<td><code>--robot-ignore-correlation SHA:ID</code> (+ <code>--correlation-by</code>, <code>--correlation-reason</code>)</td>
+<td>✓ bv's feedback store, through the engine's <code>correlation_ignore</code> (app) and <code>robot_correlation_ignore</code> (<code>vbx-cli</code>: bv's result map and error lines, short SHAs, compared in <code>parity-check</code>); recorded with no accuracy penalty (vbx-v71u.2). <code>--label</code> and <code>--recipe</code> are refused</td>
+<td>History ignore button</td>
+<td>6</td>
+</tr>
+<tr>
 <td><code>--robot-explain-correlation</code>, <code>--robot-confirm-correlation</code>, <code>--robot-reject-correlation</code></td>
 <td><strong>Not built</strong> in <code>vbx-cli</code>: the engine has confirm and reject (<code>correlation_confirm</code>, <code>correlation_reject</code>) and the History view's buttons use them, but no command exposes them; explain exists nowhere</td>
 <td>History confirm and reject buttons</td>
@@ -1390,7 +1414,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <tr>
 <td><code>--robot-not-ready-labels</code> (+ <code>BV_ROBOT_NOT_READY_LABELS</code>), <code>--robot-max-results</code>, <code>--robot-min-confidence</code></td>
 <td>✓ (not-ready labels on triage, <code>--robot-next</code> and <code>--robot-plan</code>, as in bv; the other two read by <code>--robot-priority</code>)</td>
-<td>Corresponding UI controls</td>
+<td>✓ Not-ready labels only (vbx-v71u.7): a per-workspace Settings field, passed to the engine, and a <code>not-ready</code> badge in list, board and Inspector. The other two have no control</td>
 <td>6</td>
 </tr>
 <tr>

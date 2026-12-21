@@ -183,6 +183,13 @@ public final class ProjectStore: ObservableObject {
     /// engine has answered — which is not the same as no bead having one.
     /// See ``loadListSignals()``.
     @Published public private(set) var listSignals: ListSignals? { didSet { invalidateDerived() } }
+    /// The Insights watchlist and cycle cuts, or nil until the engine has
+    /// answered — which is not the same as there being no risk or no cycle.
+    /// See ``loadOperationalRisk()``.
+    @Published public private(set) var operationalRisk: OperationalRisk?
+    /// The Alerts panel's Hygiene tab. Nil until read, and nil when the read
+    /// failed — the reason is in ``unavailable``. See ``loadHygiene()``.
+    @Published public private(set) var hygiene: HygieneReport?
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
     /// Everything that describes the open workspace and nothing else, as one
@@ -345,6 +352,13 @@ public final class ProjectStore: ObservableObject {
     @Published public var skipPhase2 = false {
         didSet { defaults?.set(skipPhase2, forKey: Setting.skipPhase2.rawValue) }
     }
+    /// bv's not-ready label-class for this workspace, comma-separated as bv's
+    /// `--robot-not-ready-labels` takes it (vbx-v71u.7). Per workspace, so it is
+    /// stored under the opened path; changing it re-reads readiness at once.
+    @Published public private(set) var notReadyLabels = ""
+    /// Ids the engine's readiness verdict withholds for a not-ready label.
+    /// Never matched against labels here.
+    @Published public private(set) var notReady: Set<String> = []
     @Published public private(set) var isWatching = false
     @Published public private(set) var lastReloadAt: Date?
     @Published public private(set) var lastExportPath: String?
@@ -438,11 +452,15 @@ public final class ProjectStore: ObservableObject {
             await refreshAlerts()
         case .listSignals:
             await loadListSignals()
+        case .operationalRisk:
+            await loadOperationalRisk()
+        case .hygiene:
+            await loadHygiene()
         case .searchPresets:
             await loadSearchPresets()
         case .search:
             await runEngineSearch()
-        case .sprints:
+        case .sprints, .sprintForecast:
             await loadSprints()
         case .capacity:
             await loadCapacity()
@@ -450,7 +468,8 @@ public final class ProjectStore: ObservableObject {
             await loadRecipes()
         case .revisions:
             await loadRevisions()
-        case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .cloudflareInstructions:
+        case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .whatIf,
+            .cloudflareInstructions:
             // Read for one bead, path or commit, so the view that asked
             // repeats its own question.
             break
@@ -568,6 +587,8 @@ public final class ProjectStore: ObservableObject {
     public private(set) var sprints: SprintList { get { scope.sprints } set { scope.sprints = newValue } }
     public private(set) var burndown: Burndown { get { scope.burndown } set { scope.burndown = newValue } }
     public private(set) var capacity: Capacity { get { scope.capacity } set { scope.capacity = newValue } }
+    /// The selected sprint's per-bead ETAs.
+    public private(set) var sprintForecast: SprintForecast { get { scope.sprintForecast } set { scope.sprintForecast = newValue } }
     public private(set) var sprintError: String? { get { scope.sprintError } set { scope.sprintError = newValue } }
     /// Which sprint the dashboard is showing. Empty means the active one.
     public var selectedSprintID: String { get { scope.selectedSprintID } set { scope.selectedSprintID = newValue } }
@@ -637,6 +658,8 @@ public final class ProjectStore: ObservableObject {
         case terminalKeys = "settings.terminalKeysEnabled"
         case skipPhase2 = "settings.skipPhase2"
         case notifyOnCriticalAlerts = "settings.notifyOnCriticalAlerts"
+        /// A prefix: the key proper is per workspace, see ``notReadyLabelsKey(for:)``.
+        case notReadyLabelsPrefix = "settings.notReadyLabels"
     }
 
     /// Where the Settings toggles persist; nil keeps them in memory only.
@@ -1091,6 +1114,10 @@ public final class ProjectStore: ObservableObject {
                 revisions = .empty
                 clearTimeTravel()
             }
+            // This workspace's stored not-ready labels, before the first
+            // readiness read, so the badges are right on open.
+            notReadyLabels =
+                defaults?.string(forKey: Self.notReadyLabelsKey(for: RecentWorkspaces.standardized(path))) ?? ""
             try await refreshAll()
             // Positions name beads, and the previous workspace's beads do not
             // exist in this one.
@@ -1135,8 +1162,11 @@ public final class ProjectStore: ObservableObject {
             self.issues = []
             self.metrics = .empty
             self.listSignals = nil
+            self.operationalRisk = nil
+            self.hygiene = nil
             self.actionable = []
             self.deferred = []
+            self.notReady = []
             self.plan = .empty
             self.edges = []
             // Nothing below belongs to a workspace that is now not open.
@@ -1440,7 +1470,9 @@ public final class ProjectStore: ObservableObject {
         // Computed over the bead set just replaced; read again once Phase 2
         // lands, by ``computePhase2()``.
         listSignals = nil
-        let freshReadiness = try await engine.readiness()
+        operationalRisk = nil
+        hygiene = nil
+        let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
         let freshPlan = try await engine.executionPlan()
@@ -1491,6 +1523,30 @@ public final class ProjectStore: ObservableObject {
     private func applyReadiness(_ readiness: Readiness) {
         actionable = readiness.actionable
         deferred = readiness.deferred
+        notReady = readiness.notReady
+    }
+
+    /// The preference key holding `path`'s not-ready labels.
+    static func notReadyLabelsKey(for path: String) -> String {
+        "\(Setting.notReadyLabelsPrefix.rawValue).\(path)"
+    }
+
+    /// Sets this workspace's not-ready labels, stores them and re-reads the
+    /// engine's readiness verdict. Blank entries are the engine's to drop.
+    public func setNotReadyLabels(_ labels: String) async {
+        let trimmed = labels.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != notReadyLabels else { return }
+        notReadyLabels = trimmed
+        if let path = openedPath {
+            let key = Self.notReadyLabelsKey(for: path)
+            if trimmed.isEmpty { defaults?.removeObject(forKey: key) } else { defaults?.set(trimmed, forKey: key) }
+        }
+        guard isLoaded else { return }
+        do {
+            applyReadiness(try await engine.readiness(notReadyLabels: trimmed))
+        } catch {
+            operationError = error.localizedDescription
+        }
     }
 
     /// Waits for the expensive metrics off the main actor, then republishes.
@@ -1504,6 +1560,32 @@ public final class ProjectStore: ObservableObject {
     public func computePhase2() async {
         await computePhase2Metrics()
         if listSignals == nil { await loadListSignals() }
+        if operationalRisk == nil { await loadOperationalRisk() }
+    }
+
+    /// Reads the Insights watchlist and cycle cuts, which the engine answers
+    /// once Phase 2 has landed.
+    ///
+    /// Through ``fetch(_:_:)``, so a failure leaves ``operationalRisk`` nil
+    /// and the reason in ``unavailable`` — the panels say so rather than
+    /// claim no risk and no cycle.
+    public func loadOperationalRisk() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.operationalRisk) { try await engine.operationalRisk() }
+        guard isCurrent(generation) else { return }
+        operationalRisk = fresh
+    }
+
+    /// Reads the Hygiene tab's suggestions. Through ``fetch(_:_:)``, so a
+    /// failure leaves ``hygiene`` nil and the reason in ``unavailable`` — the
+    /// tab says so rather than claim the workspace is clean.
+    public func loadHygiene() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.hygiene) { try await engine.hygiene() }
+        guard isCurrent(generation) else { return }
+        hygiene = fresh
     }
 
     /// Reads the list's Risk and ETA columns from the engine, which waits for
@@ -1535,7 +1617,9 @@ public final class ProjectStore: ObservableObject {
             // Any ETA read before this was estimated without the critical
             // path; ``computePhase2()`` reads them again.
             listSignals = nil
-            let freshReadiness = try await engine.readiness()
+            operationalRisk = nil
+            hygiene = nil
+            let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)
             // Recommendations are scored from PageRank and betweenness, so
@@ -1658,6 +1742,7 @@ public final class ProjectStore: ObservableObject {
         // is on record as one.
         guard !sprints.sprints.isEmpty else {
             burndown = .empty
+            sprintForecast = .empty
             await loadCapacity()
             return
         }
@@ -1667,10 +1752,18 @@ public final class ProjectStore: ObservableObject {
             let fresh = try await engine.burndown(sprintID: target)
             guard isCurrent(generation) else { return }
             burndown = fresh
+            // Per-bead ETAs for the sprint the burndown resolved to, so
+            // `current` and a named sprint read the same way.
+            let forecast = await fetch(.sprintForecast) {
+                try await engine.sprintForecast(sprintID: fresh.sprintID, agents: capacityAgents)
+            } ?? .empty
+            guard isCurrent(generation) else { return }
+            sprintForecast = forecast
         } catch {
             guard isCurrent(generation) else { return }
             // The commonest case by far: sprints exist but none spans today.
             burndown = .empty
+            sprintForecast = .empty
             sprintError = error.localizedDescription
         }
         await loadCapacity()
@@ -2161,6 +2254,16 @@ public final class ProjectStore: ObservableObject {
             return nil
         }
         return verdict
+    }
+
+    /// The engine's what-if for completing `ids` together, or nil when it
+    /// could not answer — with the reason under ``EngineReport/whatIf``, which
+    /// a caller must show as unavailable and never as "unblocks nothing".
+    /// Needs two or more beads: one is the inspector's own unblocks. Nothing
+    /// is computed here (ADR-001).
+    public func whatIf(_ ids: [Issue.ID]) async -> WhatIfBatch? {
+        guard ids.count > 1 else { return nil }
+        return await fetch(.whatIf) { try await engine.whatIfBatch(ids) }
     }
 
     /// Writes the dependency edit a ``DependencyCheck`` approved, through `br`.
@@ -2670,14 +2773,10 @@ public final class ProjectStore: ObservableObject {
     /// also rebuilds the commit index and the orphan list, and reproducing
     /// that here would be a second implementation of the same rule.
     public func recordCorrelation(
-        sha: String, beadID: String, confirmed: Bool, reason: String = ""
+        _ action: CorrelationAction, sha: String, beadID: String, reason: String = ""
     ) async {
         do {
-            if confirmed {
-                try await engine.confirmCorrelation(sha: sha, beadID: beadID, reason: reason)
-            } else {
-                try await engine.rejectCorrelation(sha: sha, beadID: beadID, reason: reason)
-            }
+            try await engine.recordCorrelation(action, sha: sha, beadID: beadID, reason: reason)
             history = try await engine.history()
             orphans = await fetch(.orphans) { try await engine.orphanCommits() } ?? .empty
             feedback =

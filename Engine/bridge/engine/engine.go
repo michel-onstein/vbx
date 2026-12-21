@@ -504,7 +504,7 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 	case "recommendations":
 		return s.recommendations()
 	case "actionable":
-		return s.actionable()
+		return s.actionable(req)
 	case "blocker_chain":
 		return s.blockerChain(req)
 	case "unblocks":
@@ -627,6 +627,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.recordFeedback(req, correlation.FeedbackConfirm)
 	case "correlation_reject":
 		return s.recordFeedback(req, correlation.FeedbackReject)
+	case "robot_correlation_ignore":
+		return s.robotCorrelationIgnore(req)
+	case "correlation_ignore":
+		return s.recordFeedback(req, correlation.FeedbackIgnore)
 	default:
 		return nil, fmt.Errorf("unknown method %q", method)
 	}
@@ -1412,7 +1416,20 @@ func (s *Session) recommendations() ([]byte, error) {
 // and the test is bv's own IsDeferredAt — Swift formats the date and never
 // decides whether it has passed. A closed bead is withheld by its status, not
 // its deferral, so it is not listed.
-func (s *Session) actionable() ([]byte, error) {
+//
+// `not_ready` is the beads bv's not-ready label-class withholds (the
+// request's `not_ready_labels`, the app's per-workspace setting): the same
+// verdict as bv's `not_ready` robot field, from annotateReadiness, so Swift
+// only draws the badge and never reads a label itself.
+func (s *Session) actionable(req []byte) ([]byte, error) {
+	var r struct {
+		NotReadyLabels string `json:"not_ready_labels"`
+	}
+	if len(req) > 0 {
+		if err := json.Unmarshal(req, &r); err != nil {
+			return nil, fmt.Errorf("decode actionable request: %w", err)
+		}
+	}
 	issues, an, _ := s.snapshot()
 	if an == nil {
 		return nil, fmt.Errorf("session has no analyzer")
@@ -1431,7 +1448,16 @@ func (s *Session) actionable() ([]byte, error) {
 			deferred = append(deferred, issue.ID)
 		}
 	}
-	return json.Marshal(map[string]any{"issues": items, "ids": ids, "deferred": deferred})
+	notReady := make([]string, 0)
+	if labels := notReadyLabels(r.NotReadyLabels); len(labels) > 0 {
+		readiness := s.readinessWithLabels(r.NotReadyLabels)
+		for _, issue := range issues {
+			if _, isNotReady, _ := annotateReadiness(issue, readiness, now, false, false); isNotReady {
+				notReady = append(notReady, issue.ID)
+			}
+		}
+	}
+	return json.Marshal(map[string]any{"issues": items, "ids": ids, "deferred": deferred, "not_ready": notReady})
 }
 
 type idRequest struct {

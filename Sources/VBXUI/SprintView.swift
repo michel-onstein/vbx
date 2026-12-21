@@ -19,6 +19,7 @@ struct SprintView: View {
                 } else if store.burndown.isLoaded {
                     riskBanner
                     atRiskSection
+                    beadsSection
                     burndownChart
                     scopeChangesSection
                     velocityChart
@@ -81,8 +82,20 @@ struct SprintView: View {
             Image(systemName: burndown.onTrack ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(burndown.onTrack ? .green : .orange)
             VStack(alignment: .leading, spacing: 1) {
-                Text(burndown.sprintName.isEmpty ? burndown.sprintID : burndown.sprintName)
-                    .font(.callout.weight(.medium))
+                HStack(spacing: 6) {
+                    Text(burndown.sprintName.isEmpty ? burndown.sprintID : burndown.sprintName)
+                        .font(.callout.weight(.medium))
+                    if let status = store.sprints.sprints.first(where: { $0.id == burndown.sprintID })?
+                        .statusLabel
+                    {
+                        Text(status)
+                            .font(.caption2)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(.quaternary, in: Capsule())
+                            .accessibilityLabel("Status \(status)")
+                    }
+                }
                 Text(burndown.verdict).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -94,6 +107,13 @@ struct SprintView: View {
         .background(
             (store.burndown.onTrack ? Color.green : Color.orange).opacity(0.1),
             in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var beadsSection: some View {
+        SprintBeadsSection(
+            forecast: store.sprintForecast, atRisk: store.burndown.atRisk,
+            risk: store.listSignals?.risk ?? [:],
+            unavailable: store.unavailableReason(.sprintForecast))
     }
 
     private var atRiskSection: some View {
@@ -229,6 +249,16 @@ struct SprintView: View {
                 Spacer()
             }
 
+            if let low = store.capacity.grahamMinDays, let high = store.capacity.grahamMaxDays {
+                Text(
+                    "Graham bounds with \(store.capacity.agents): "
+                        + (abs(high - low) < 0.05
+                            ? days(low) : "\(days(low)) to \(days(high))")
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+
             if !store.capacity.criticalPath.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Longest dependent run — no number of agents beats this")
@@ -322,6 +352,71 @@ struct SprintAtRiskSection: View {
             }
             if !item.detail.isEmpty {
                 Text(item.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+    }
+}
+
+/// Each open sprint bead's ETA and risk.
+///
+/// The ETA is the engine's forecast for the bead (`--forecast-sprint`), the
+/// risk is the engine's: the at-risk detector's signals and, when Phase 2 has
+/// landed, the composite risk score. Nothing here is computed in Swift.
+struct SprintBeadsSection: View {
+    let forecast: SprintForecast
+    let atRisk: [AtRiskItem]?
+    var risk: [String: Double] = [:]
+    var unavailable: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Beads: ETA and risk").font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if let unavailable {
+                Label("Sprint ETAs unavailable: \(unavailable)", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if forecast.forecasts.isEmpty {
+                Label("No open bead to forecast.", systemImage: "checkmark.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                ForEach(forecast.forecasts) { item in
+                    row(item)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row(_ item: BeadForecast) -> some View {
+        let flagged = atRisk?.first { $0.id == item.issueID }
+        return HStack(spacing: 6) {
+            BeadLink(id: item.issueID)
+                .buttonStyle(.link)
+            Text("P\(item.priority)").font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Text(item.status.replacingOccurrences(of: "_", with: " "))
+                .font(.caption2).foregroundStyle(.secondary)
+            Spacer()
+            if let eta = item.etaDate {
+                Text("ETA \(eta.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.caption.monospacedDigit())
+                Text(String(format: "%.0f%%", item.confidence * 100))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    .help("The engine's confidence in the ETA")
+            }
+            if let score = risk[item.issueID] {
+                Text(String(format: "risk %.2f", score))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if let flagged {
+                ForEach(flagged.signals, id: \.self) { signal in
+                    Text(AtRiskItem.label(for: signal))
+                        .font(.caption2)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.orange)
+                }
             }
         }
     }

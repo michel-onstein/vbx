@@ -69,6 +69,12 @@ struct UnavailableReportTests {
         case .listSignals:
             await store.loadListSignals()
             return store.listSignals == nil
+        case .operationalRisk:
+            await store.loadOperationalRisk()
+            return store.operationalRisk == nil
+        case .hygiene:
+            await store.loadHygiene()
+            return store.hygiene == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -83,6 +89,23 @@ struct UnavailableReportTests {
         case .sprints:
             await store.loadSprints()
             return store.sprints.sprints.isEmpty
+        case .sprintForecast:
+            // The ETAs are read for a sprint, which these fixtures have none
+            // of: write one into the workspace copy and reopen it.
+            if store.sprints.sprints.isEmpty, let directory = store.workspaceDirectory {
+                let line =
+                    #"{"id":"s1","name":"S","start_date":"2026-01-01T00:00:00Z","#
+                    + #""end_date":"2026-12-31T00:00:00Z","bead_ids":["vbx-4","vbx-12"]}"# + "\n"
+                try? line.write(
+                    toFile: directory + "/.beads/sprints.jsonl", atomically: true,
+                    encoding: .utf8)
+                let failures = store.injectedFailures
+                await store.open(path: directory)
+                store.injectedFailures = failures
+            }
+            store.selectedSprintID = "s1"
+            await store.loadSprints()
+            return store.sprintForecast.forecasts.isEmpty
         case .capacity:
             await store.loadCapacity()
             return store.capacity.openIssueCount == 0
@@ -103,6 +126,8 @@ struct UnavailableReportTests {
             // Nothing cached either: an empty list would be "unblocks 0".
             return await store.unblocks(uncachedBead) == nil
                 && store.knownUnblocks(uncachedBead) == nil
+        case .whatIf:
+            return await store.whatIf(["vbx-4", "vbx-12"]) == nil
         case .dependencyCheck:
             return await store.checkDependency("vbx-14", dependsOn: "vbx-12", remove: false) == nil
         case .cloudflareInstructions:
@@ -187,7 +212,7 @@ struct UnavailableReportTests {
     // MARK: - Snapshots
 
     /// The reports with a pane, panel, bar or section to draw. Not here: the
-    /// revisions (a menu, which a snapshot does not open), unblocks (one glyph
+    /// revisions (a menu, which a snapshot does not open), the batch what-if (`BatchWhatIfTests`), unblocks (one glyph
     /// in the inspector, where the store test asserts nothing is cached), the
     /// list's Risk and ETA (a dash per cell, asserted by `RiskETAColumnTests`)
     /// and the Cloudflare instructions (a wizard step behind its own state).
@@ -195,7 +220,7 @@ struct UnavailableReportTests {
         .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
-        .fileLookup,
+        .fileLookup, .operationalRisk, .hygiene,
     ]
 
     /// The view that shows `report`, its size, and the region it draws in.
@@ -256,11 +281,17 @@ struct UnavailableReportTests {
         case .searchPresets, .search:
             let size = CGSize(width: 900, height: 40)
             return (AnyView(SearchScopeBar()), size, CGRect(origin: .zero, size: size))
+        case .operationalRisk:
+            let size = CGSize(width: 520, height: 160)
+            return (AnyView(HighRiskPanel()), size, CGRect(origin: .zero, size: size))
+        case .hygiene:
+            // Below the header and its tabs, where the list draws.
+            return (AnyView(AlertsView(tab: .hygiene)), wide, CGRect(x: 0, y: 60, width: 900, height: 540))
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
-        case .revisions, .unblocks, .dependencyCheck, .patch, .cloudflareInstructions,
-            .listSignals:
+        case .revisions, .unblocks, .dependencyCheck, .whatIf, .patch, .cloudflareInstructions,
+            .listSignals, .sprintForecast:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }
