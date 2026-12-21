@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Inspector shows per-bead alerts, hygiene, milestones and cycle time (vbx-v71u.11)
+
+The Inspector gains a context block fed by what the store already holds: the unfiltered alert report (alerts whose
+bead or related bead is this one), the hygiene report (read when the Inspector first needs it), and the bead's
+history record (milestones and the three cycle-time durations). `BeadContext` selects the rows by id and computes
+nothing; a failed alerts or hygiene read draws a dash with the reason, an answered-but-empty section is hidden, and
+a duration never reached is absent rather than "0s". `blocked_hours` is not shown: bv's Go `CycleTime` has no such
+field, only its web viewer reads one, so the engine cannot supply it. Tests: `BeadContextTests`.
+
 ## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
 
 bv 0.30's sprint view reports a status, capacity bounds and a per-bead ETA. The Sprint dashboard now shows the

@@ -35,6 +35,7 @@ struct InspectorView: View {
                         metrics(issue)
                         Divider()
                         dependencies(issue)
+                        BeadContextSections(context: store.beadContext(for: issue.id), store: store)
                         if !issue.description.isEmpty {
                             Divider()
                             section("Description") {
@@ -55,6 +56,7 @@ struct InspectorView: View {
                     // against this one until the engine replies.
                     unblocks = nil
                     unblocks = await store.unblocks(issue.id)
+                    if store.hygiene == nil { await store.loadHygiene() }
                 }
                 .sheet(item: $dependencyEdit) { edit in
                     DependencyEditSheet(issue: issue, mode: edit.mode)
