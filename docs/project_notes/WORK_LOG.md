@@ -16,6 +16,13 @@ payload with `error` and exit 2, an unknown `--schema-command` bv's stderr text 
 byte for byte (status, stdout, stderr). Known gap: `--robot-schema --format toon` differs from bv's in how the TOON
 encoder nests `anyOf` lists. Tests: `selfdescribe_test.go`, `selfDescriptionNeedsNoWorkspace`.
 
+## 2026-12-21 — The static site carries bv 0.28-0.30's viewer additions (vbx-v71u.15)
+
+Checked, no code change: `export_site` copies the viewer through `export.CopyEmbeddedAssets` from the bv module the
+engine pins, so the readiness filters, Hygiene tab, batch what-if, check-dep HUD, Tree mode and CSV/JSON/Markdown
+export arrive with it. The demo fixture's bundle from the engine and from `bv --export-pages` hold the same viewer
+files. Test: `TestExportSiteViewerCarriesBVsAdditions` (byte-equal to bv's embedded copy, plus a marker per feature).
+
 ## 2026-12-21 — Robot protocol reference in the Help menu (vbx-wqil)
 
 Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `vbx-cli --help` documents. The text is

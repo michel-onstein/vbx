@@ -424,6 +424,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | Static site preview / `--watch-export` | Preview window + live reload (the engine's preview server); `--watch-export` itself is not a `vbx-cli` command | Engine + Native | 7 |
 | GitHub Pages deploy | Deploy sheet; token in the Keychain | Engine + Native | 7 |
 | Cloudflare deploy | Deploy sheet; token in the Keychain | Engine + Native | 7 |
+| Static site viewer features of bv 0.28-0.30 (readiness filters, Hygiene tab, batch what-if, check-dep HUD, Blocking Tree mode, CSV/JSON export) | ✓ The engine's `export_site` copies bv's embedded viewer, byte-identical to `bv --export-pages`'s; asserted by `TestExportSiteViewerCarriesBVsAdditions` (vbx-v71u.15) | Engine | 7 |
 | WASM hybrid search scorer for the static bundle | Built and embedded as `bv` does | Engine | 7 |
 | Graph snapshots (SVG/PNG) | Export + drag-out from the canvas + Share sheet | Engine + Native | 3 |
 | Shell script emission (`--emit-script`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |
