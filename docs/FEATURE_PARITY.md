@@ -219,6 +219,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Repo auto-discovery, monorepo layouts | Workspace open flow | Engine | 2 |
 | ID namespacing across repos | Displayed prefix badges on rows | Engine + Native | 2 |
 | Cross-repository dependency edges | Graph edges styled as cross-repo | Engine + Native | 3 |
+| Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | Live reload (fsnotify + debounce) | FSEvents watcher, hash-gated reload | Native | 2 |
 | Polling fallback (`BV_FORCE_POLLING`) | Auto-detected network volumes; Settings override | Native | 2 |
 | Background snapshot worker | Always-on: the engine runs off the main actor by construction | Engine + Native | 1 |
@@ -293,7 +294,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Timeline panel | Custom `Canvas` timeline synced with the commit table | Engine + Native | 5 |
 | Causality markers and causal-chain analysis | Inspector "Causal chain" section | Engine + Native | 5 |
 | File-centric drill-down | File list → beads that touched it, with Quick Look on diffs | Engine + Native | 5 |
-| File hotspots | History view "Hotspots" tab | Engine + Native | 5 |
+| File hotspots | History view "Hotspots" tab: each file lists its open beads and co-changed files (bv 0.28 `open_bead_ids`, `co_changed`), and a "Clusters" tab shows the impact network's top clusters | Engine + Native | 5 |
 | File relations | Relation graph in the History inspector | Engine + Native | 5 |
 | Orphan commit detection | History view "Orphans" tab | Engine + Native | 5 |
 | Impact network with clusters | Graph view "Impact network" mode | Engine + Native | 5 |

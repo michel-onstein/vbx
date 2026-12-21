@@ -10,6 +10,18 @@ struct InspectorView: View {
     /// until it answers, and when it could not — never an empty list, which
     /// would read as "unblocks nothing".
     @State private var unblocks: [String]?
+    /// The dependency edit awaiting the engine's verdict, if one is open.
+    @State private var dependencyEdit: DependencyEdit?
+
+    private struct DependencyEdit: Identifiable {
+        let mode: DependencyEditSheet.Mode
+        var id: String {
+            switch mode {
+            case .add: "add"
+            case .remove(let target): "remove:\(target)"
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -41,6 +53,9 @@ struct InspectorView: View {
                     // against this one until the engine replies.
                     unblocks = nil
                     unblocks = await store.unblocks(issue.id)
+                }
+                .sheet(item: $dependencyEdit) { edit in
+                    DependencyEditSheet(issue: issue, mode: edit.mode)
                 }
                 // Bead links carry a vbx:// URL. Handling them here keeps the
                 // click inside the app: without this the system would try to
@@ -204,15 +219,33 @@ struct InspectorView: View {
             if blockers.isEmpty && dependents.isEmpty {
                 Text("No dependencies.").font(.caption).foregroundStyle(.secondary)
             }
+            if store.canEdit([issue.id]) {
+                Button("Add Dependency…") { dependencyEdit = DependencyEdit(mode: .add) }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
             if !blockers.isEmpty {
                 Text("Waiting on").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(blockers, id: \.0.id) { dep, target in
-                    linkRow(
-                        id: dep.dependsOnID,
-                        title: target?.title ?? "(not in this workspace)",
-                        status: target?.status,
-                        note: dep.type.isBlocking ? nil : dep.type.rawValue
-                    )
+                    HStack(spacing: 4) {
+                        linkRow(
+                            id: dep.dependsOnID,
+                            title: target?.title ?? "(not in this workspace)",
+                            status: target?.status,
+                            note: dep.type.isBlocking ? nil : dep.type.rawValue
+                        )
+                        if store.canEdit([issue.id]) && dep.type.isBlocking {
+                            Button {
+                                dependencyEdit = DependencyEdit(
+                                    mode: .remove(target: dep.dependsOnID))
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove this dependency")
+                            .accessibilityLabel("Remove dependency on \(dep.dependsOnID)")
+                        }
+                    }
                 }
             }
             if !dependents.isEmpty {

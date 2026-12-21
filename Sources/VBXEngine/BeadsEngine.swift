@@ -234,6 +234,12 @@ public actor BeadsEngine {
         try await call("graph", as: GraphResponse.self).edges
     }
 
+    /// The engine's verdict on adding (`from:to`) or removing (`remove:from:to`)
+    /// a dependency, before `br` writes it. `edge` is one bv edge token.
+    public func checkDependency(_ edge: String) async throws -> DependencyCheckReport {
+        try await call("check_dep", request: ["edges": edge], as: DependencyCheckReport.self)
+    }
+
     public func unblocks(_ id: String) async throws -> [String] {
         try await call("unblocks", request: ["id": id], as: UnblocksResponse.self).unblocks
     }
@@ -348,6 +354,12 @@ public actor BeadsEngine {
     /// Files ranked by how many beads have touched them.
     public func fileHotspots(limit: Int = 25) async throws -> FileHotspots {
         try await call("file_hotspots", request: ["hotspots_limit": limit], as: FileHotspots.self)
+    }
+
+    /// The clusters of beads bound by shared commits, files or dependencies
+    /// (bv's time-travel clusters, read from `robot-impact-network`).
+    public func beadClusters() async throws -> BeadClusters {
+        try await call("impact_network", request: [:], as: BeadClusters.self)
     }
 
     /// Files that change alongside `path`.

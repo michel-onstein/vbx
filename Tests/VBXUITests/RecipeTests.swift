@@ -261,6 +261,170 @@ struct RecipeTests {
         await store.close()
     }
 
+    /// A recipe using every key bv 0.30 reads, written exactly as the engine's
+    /// `yaml.Marshal` writes one — so a save that loses nothing reproduces it
+    /// byte for byte.
+    static let everyKeyYAML = """
+        name: full
+        description: Every bv 0.30 key
+        filters:
+            status:
+                - open
+                - in_progress
+            priority:
+                - 0
+                - 1
+            type:
+                - bug
+                - feature
+            assignee:
+                - alice
+                - unassigned
+            repo:
+                - api
+            tags:
+                - ui
+            exclude_tags:
+                - wontfix
+            created_after: 30d
+            created_before: "2099-01-01"
+            updated_after: 14d
+            updated_before: "2099-01-01"
+            has_blockers: false
+            actionable: true
+            title_contains: fix
+            id_prefix: vbx-
+        sort:
+            field: risk
+            direction: desc
+            secondary:
+                field: eta
+                secondary:
+                    field: slack
+                    direction: asc
+                    secondary:
+                        field: kcore
+        view:
+            columns:
+                - id
+                - title
+                - assignee
+                - repo
+            show_graph: true
+            show_metrics: true
+            group_by: assignee
+            collapsed: true
+            max_items: 25
+            truncate_title: 60
+        export:
+            format: markdown
+            include_graph: false
+            include_actions: true
+        metrics:
+            - risk
+            - eta
+            - slack
+            - kcore
+
+        """
+
+    /// Regression (vbx-v71u.6): the app's recipe model knew none of bv 0.30's
+    /// `type`, `assignee` and `repo` filters, nor a recipe's `export` block, so
+    /// saving a recipe from the editor silently deleted them from its file.
+    @Test("Saving a recipe keeps every bv 0.30 key it did not touch")
+    func saveKeepsEveryBV030Key() async throws {
+        let directory = try Fixture.copy()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recipes = directory.appendingPathComponent(".beads/recipes")
+        try FileManager.default.createDirectory(at: recipes, withIntermediateDirectories: true)
+        let file = recipes.appendingPathComponent("full.yaml")
+        try Self.everyKeyYAML.write(to: file, atomically: true, encoding: .utf8)
+
+        let store = ProjectStore()
+        await store.open(path: directory.path)
+        await store.loadRecipes()
+        var recipe = try #require(
+            store.recipes.userDefined.first { $0.recipe.name == "full" }?.recipe,
+            "the recipe is not listed: \(store.recipes.warnings)")
+
+        // Saved untouched, the file is unchanged.
+        await store.saveRecipe(recipe)
+        #expect(store.loadError == nil, "\(store.loadError ?? "")")
+        #expect(try String(contentsOf: file, encoding: .utf8) == Self.everyKeyYAML)
+
+        // Saved with one edit, only that line moves.
+        recipe.description = "Edited"
+        await store.saveRecipe(recipe)
+        let expected = Self.everyKeyYAML.replacingOccurrences(
+            of: "description: Every bv 0.30 key", with: "description: Edited")
+        #expect(try String(contentsOf: file, encoding: .utf8) == expected)
+        await store.close()
+    }
+
+    @Test("The model decodes the bv 0.30 filters and export defaults")
+    func decodesBV030Keys() throws {
+        let json = """
+            {"name":"r","filters":{"type":["bug"],"assignee":["alice"],"repo":["api"]},
+             "export":{"format":"csv","include_graph":true,"template":"t.md"}}
+            """
+        let recipe = try JSONDecoder().decode(Recipe.self, from: Data(json.utf8))
+        #expect(recipe.filters.types == ["bug"])
+        #expect(recipe.filters.assignees == ["alice"])
+        #expect(recipe.filters.repos == ["api"])
+        #expect(recipe.export.format == "csv")
+        #expect(recipe.export.includeGraph == true)
+        #expect(recipe.export.includeActions == nil)
+        #expect(recipe.export.template == "t.md")
+        #expect(recipe.filters.summary.contains("bug"))
+        #expect(recipe.filters.summary.contains("@alice"))
+    }
+
+    /// bv 0.30's `knownSortFields`, in its order: every one the editor offers.
+    @Test("The editor offers every sort field bv 0.30 accepts")
+    func sortFieldsMatchBV() {
+        #expect(
+            RecipeSort.fields == [
+                "priority", "created", "updated", "title", "id", "status", "assignee",
+                "pagerank", "betweenness", "impact", "triage", "risk", "eta", "slack", "kcore",
+            ])
+    }
+
+    @Test("The editor's pickers offer the workspace's types, assignees and repos")
+    func pickerChoices() async throws {
+        let store = await Fixture.loadedStore()
+        let choices = RecipeChoices(issues: store.issues, repos: store.repos)
+        #expect(choices.types == Set(store.issues.map(\.type.rawValue)).sorted())
+        #expect(choices.assignees.first == "unassigned")
+        #expect(!choices.repos.isEmpty)
+        await store.close()
+    }
+
+    @Test("A picker keeps a value the workspace does not hold")
+    func pickerKeepsUnknownValue() {
+        var selection = ["ghost"]
+        let picker = RecipeMultiPicker(
+            title: "Assignees", choices: ["alice"],
+            selection: Binding(get: { selection }, set: { selection = $0 }))
+        #expect(picker.options == ["alice", "ghost"])
+    }
+
+    @Test("The editor renders the bv 0.30 filter pickers")
+    func rendersEditor() throws {
+        let recipe = try JSONDecoder().decode(
+            Recipe.self,
+            from: Data(
+                #"{"name":"r","filters":{"type":["bug"],"assignee":["alice"],"repo":["api"]}}"#.utf8))
+        let result = try Snapshot.render(
+            RecipeEditor(
+                recipe: recipe,
+                choices: RecipeChoices(types: ["bug", "task"], assignees: ["alice"], repos: ["api"])
+            ) { _ in },
+            name: "recipe-editor-bv030",
+            size: CGSize(width: 520, height: 700)
+        )
+        #expect(result.inkCoverage() > 0.01)
+    }
+
     @Test("The sidebar renders its recipe section")
     func rendersSidebar() async throws {
         let store = await Fixture.loadedStore()

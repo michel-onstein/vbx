@@ -4,6 +4,20 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-21 — Saving a recipe from the app deleted its bv 0.30 filters and export defaults (vbx-v71u.6)
+
+**Symptom:** a `.beads/recipes/*.yaml` recipe using bv 0.30's `type`, `assignee` or `repo` filters, or an `export`
+block, lost them the first time it was saved from the recipe editor — even saved untouched — so the recipe then selected
+more beads than it was written to. Nothing reported it. **Cause:** the editor saves through the Swift model
+(`Recipe`, `RecipeFilters`), which decoded only the keys bv 0.25 knew; `recipe_save` writes exactly the object it is
+given, so every key the model did not hold was gone from the file. The editor's sort picker also lacked bv 0.30's
+`status`, `assignee`, `impact`, `triage`, `risk`, `eta`, `slack` and `kcore`. **Fix:** the model carries the three
+filters and a `RecipeExport`; the editor offers them as multi-select pickers drawn from the workspace (keeping any value
+the workspace does not hold), and `RecipeSort.fields` is bv's `knownSortFields`. **Regression test:** `Saving a recipe
+keeps every bv 0.30 key it did not touch` (`Tests/VBXUITests/RecipeTests.swift`), which writes a recipe using every key
+in the engine's own YAML form and requires the file byte-identical after an untouched save, and changed in one line
+after an edit.
+
 ## 2026-12-20 — Exporting a report took minutes on a large workspace (vbx-m39s.3)
 
 **Symptom:** `export_report` took 34 s at 1,000 beads and over five minutes at 3,000. **Cause:** the report's suggestions
