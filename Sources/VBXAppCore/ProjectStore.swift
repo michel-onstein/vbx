@@ -345,6 +345,13 @@ public final class ProjectStore: ObservableObject {
     @Published public var skipPhase2 = false {
         didSet { defaults?.set(skipPhase2, forKey: Setting.skipPhase2.rawValue) }
     }
+    /// bv's not-ready label-class for this workspace, comma-separated as bv's
+    /// `--robot-not-ready-labels` takes it (vbx-v71u.7). Per workspace, so it is
+    /// stored under the opened path; changing it re-reads readiness at once.
+    @Published public private(set) var notReadyLabels = ""
+    /// Ids the engine's readiness verdict withholds for a not-ready label.
+    /// Never matched against labels here.
+    @Published public private(set) var notReady: Set<String> = []
     @Published public private(set) var isWatching = false
     @Published public private(set) var lastReloadAt: Date?
     @Published public private(set) var lastExportPath: String?
@@ -638,6 +645,8 @@ public final class ProjectStore: ObservableObject {
         case terminalKeys = "settings.terminalKeysEnabled"
         case skipPhase2 = "settings.skipPhase2"
         case notifyOnCriticalAlerts = "settings.notifyOnCriticalAlerts"
+        /// A prefix: the key proper is per workspace, see ``notReadyLabelsKey(for:)``.
+        case notReadyLabelsPrefix = "settings.notReadyLabels"
     }
 
     /// Where the Settings toggles persist; nil keeps them in memory only.
@@ -1092,6 +1101,10 @@ public final class ProjectStore: ObservableObject {
                 revisions = .empty
                 clearTimeTravel()
             }
+            // This workspace's stored not-ready labels, before the first
+            // readiness read, so the badges are right on open.
+            notReadyLabels =
+                defaults?.string(forKey: Self.notReadyLabelsKey(for: RecentWorkspaces.standardized(path))) ?? ""
             try await refreshAll()
             // Positions name beads, and the previous workspace's beads do not
             // exist in this one.
@@ -1138,6 +1151,7 @@ public final class ProjectStore: ObservableObject {
             self.listSignals = nil
             self.actionable = []
             self.deferred = []
+            self.notReady = []
             self.plan = .empty
             self.edges = []
             // Nothing below belongs to a workspace that is now not open.
@@ -1441,7 +1455,7 @@ public final class ProjectStore: ObservableObject {
         // Computed over the bead set just replaced; read again once Phase 2
         // lands, by ``computePhase2()``.
         listSignals = nil
-        let freshReadiness = try await engine.readiness()
+        let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
         let freshPlan = try await engine.executionPlan()
@@ -1492,6 +1506,30 @@ public final class ProjectStore: ObservableObject {
     private func applyReadiness(_ readiness: Readiness) {
         actionable = readiness.actionable
         deferred = readiness.deferred
+        notReady = readiness.notReady
+    }
+
+    /// The preference key holding `path`'s not-ready labels.
+    static func notReadyLabelsKey(for path: String) -> String {
+        "\(Setting.notReadyLabelsPrefix.rawValue).\(path)"
+    }
+
+    /// Sets this workspace's not-ready labels, stores them and re-reads the
+    /// engine's readiness verdict. Blank entries are the engine's to drop.
+    public func setNotReadyLabels(_ labels: String) async {
+        let trimmed = labels.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != notReadyLabels else { return }
+        notReadyLabels = trimmed
+        if let path = openedPath {
+            let key = Self.notReadyLabelsKey(for: path)
+            if trimmed.isEmpty { defaults?.removeObject(forKey: key) } else { defaults?.set(trimmed, forKey: key) }
+        }
+        guard isLoaded else { return }
+        do {
+            applyReadiness(try await engine.readiness(notReadyLabels: trimmed))
+        } catch {
+            operationError = error.localizedDescription
+        }
     }
 
     /// Waits for the expensive metrics off the main actor, then republishes.
@@ -1536,7 +1574,7 @@ public final class ProjectStore: ObservableObject {
             // Any ETA read before this was estimated without the critical
             // path; ``computePhase2()`` reads them again.
             listSignals = nil
-            let freshReadiness = try await engine.readiness()
+            let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)
             // Recommendations are scored from PageRank and betweenness, so
