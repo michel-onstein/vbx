@@ -89,6 +89,19 @@ func envelopedPayloadsStillDecode() async throws {
     #expect(metrics.nodeCount == 4)
 }
 
+@Test("The engine answers the priority hints, decoded from bv's recommendations")
+func priorityHintsDecode() async throws {
+    let engine = BeadsEngine()
+    _ = try await engine.open(path: fixturePath)
+    defer { Task { await engine.close() } }
+
+    let hints = try await engine.priorityHints()
+    #expect(!hints.recommendations.isEmpty)
+    let first = try #require(hints.recommendations.first)
+    #expect(!first.id.isEmpty)
+    #expect(first.confidence > 0)
+}
+
 @Test("A load's stderr crosses the bridge as bv prints it, and a clean load has none")
 func loadStderrCrossesTheBridge() async throws {
     let dropped = URL(fileURLWithPath: fixturePath)

@@ -30,6 +30,8 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case operationalRisk
     /// The Alerts panel's Hygiene tab: bv's suggestions.
     case hygiene
+    /// The graph's priority-hints overlay, read when it is switched on.
+    case priorityHints
     // Read when a surface asks.
     case searchPresets
     case search
@@ -65,6 +67,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .listSignals: "Risk and ETA"
         case .operationalRisk: "Operational risk"
         case .hygiene: "Hygiene suggestions"
+        case .priorityHints: "Priority hints"
         case .searchPresets: "Search presets"
         case .search: "Hybrid ranking"
         case .sprints: "Sprints"

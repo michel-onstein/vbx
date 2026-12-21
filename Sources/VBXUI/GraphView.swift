@@ -17,6 +17,9 @@ struct GraphCanvas: View {
     var camera = GraphCamera()
     /// The toolbar search, whose matches are marked behind each node's label.
     var searchText = ""
+    /// The engine's priority hints by bead, drawn as a badge on each node it
+    /// asks to change. Empty when the overlay is off.
+    var priorityHints: [String: PriorityHint] = [:]
 
     /// The largest PageRank, taken once when the canvas is built. `radius(for:)`
     /// runs for every node in `draw` and again in `node(at:)`; scanning the
@@ -32,7 +35,8 @@ struct GraphCanvas: View {
         selection: String? = nil,
         hovered: String? = nil,
         camera: GraphCamera = GraphCamera(),
-        searchText: String = ""
+        searchText: String = "",
+        priorityHints: [String: PriorityHint] = [:]
     ) {
         self.layout = layout
         self.issuesByID = issuesByID
@@ -42,6 +46,7 @@ struct GraphCanvas: View {
         self.hovered = hovered
         self.camera = camera
         self.searchText = searchText
+        self.priorityHints = priorityHints
         self.maxPageRank = pageRank?.values.max() ?? 0
     }
 
@@ -111,6 +116,8 @@ struct GraphCanvas: View {
                 context.stroke(Circle().path(in: rect), with: .color(.yellow), lineWidth: 2)
             }
 
+            if let hint = priorityHints[node.id] { drawPriorityHint(hint, at: node.position, radius: r, in: &context) }
+
             let labelCenter = CGPoint(x: node.position.x, y: node.position.y + r + 9)
             drawSearchHighlight(for: node.id, centredAt: labelCenter, in: &context)
             let label = Text(node.id).font(Self.labelFont)
@@ -119,6 +126,34 @@ struct GraphCanvas: View {
     }
 
     private static let labelFont = Font.system(size: 9, weight: .medium)
+
+    /// The colour of a hint: green asks for a higher priority, orange a lower.
+    static func color(for direction: PriorityHint.Direction) -> Color {
+        direction == .increase ? .green : .orange
+    }
+
+    /// A triangle on the node's upper right pointing the way the engine would
+    /// move the priority, and the engine's own `P2→P1` beside it.
+    private func drawPriorityHint(
+        _ hint: PriorityHint, at position: CGPoint, radius r: CGFloat,
+        in context: inout GraphicsContext
+    ) {
+        let color = Self.color(for: hint.direction)
+        let tip = CGPoint(x: position.x + r * 0.75, y: position.y - r * 0.75)
+        let up = hint.direction == .increase
+        var triangle = Path()
+        triangle.move(to: CGPoint(x: tip.x, y: tip.y + (up ? -6 : 6)))
+        triangle.addLine(to: CGPoint(x: tip.x - 5, y: tip.y + (up ? 4 : -4)))
+        triangle.addLine(to: CGPoint(x: tip.x + 5, y: tip.y + (up ? 4 : -4)))
+        triangle.closeSubpath()
+        context.fill(triangle, with: .color(color))
+        context.stroke(triangle, with: .color(.white.opacity(0.9)), lineWidth: 1)
+        let text = Text("P\(hint.currentPriority)→P\(hint.suggestedPriority)")
+            .font(.system(size: 8, weight: .semibold))
+        context.draw(
+            context.resolve(text.foregroundStyle(color)),
+            at: CGPoint(x: tip.x + 22, y: tip.y), anchor: .center)
+    }
 
     /// Marks the search's matches behind a node's label.
     ///
@@ -197,6 +232,9 @@ struct GraphView: View {
     /// every visible id and edge each time is work for nothing when none of
     /// them moved. Refreshed when the store publishes, which a pan never does.
     @State private var layoutKey: Int?
+    /// The priority-hints overlay, off until asked for: the hints are a read
+    /// of their own, and most visits to the graph do not want them.
+    @State private var showPriorityHints = false
 
     private var canvas: GraphCanvas {
         GraphCanvas(
@@ -207,7 +245,8 @@ struct GraphView: View {
             selection: store.focusedID,
             hovered: hovered,
             camera: camera,
-            searchText: store.query.searchText
+            searchText: store.query.searchText,
+            priorityHints: showPriorityHints ? (store.priorityHints?.changes ?? [:]) : [:]
         )
     }
 
@@ -382,9 +421,49 @@ struct GraphView: View {
                 .help(layout.cycles.map { $0.joined(separator: " → ") }.joined(separator: "\n"))
             }
 
+            PriorityHintsControl(isOn: $showPriorityHints)
+
             GraphLegend(hasPageRank: store.metrics.pageRank != nil)
         }
         .padding(10)
+    }
+}
+
+/// The graph's priority-hints switch, and the state of the read behind it.
+///
+/// The hints are the engine's; this reads them once the switch is on. A failed
+/// read is unavailable, never "no hints" (see ``UnavailableReportLabel``).
+struct PriorityHintsControl: View {
+    @EnvironmentObject var store: ProjectStore
+    @Binding var isOn: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Priority hints", isOn: $isOn)
+                .toggleStyle(.checkbox)
+                .font(.caption)
+                .help("Mark the beads the engine suggests re-prioritising")
+            if isOn {
+                if let reason = store.unavailableReason(.priorityHints) {
+                    UnavailableReportLabel(report: .priorityHints, reason: reason) {
+                        await store.loadPriorityHints()
+                    }
+                } else if let hints = store.priorityHints {
+                    let changes = hints.changes.count
+                    Text(changes == 0 ? "No priority changes suggested"
+                        : "\(changes) suggested change\(changes == 1 ? "" : "s")")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+        .padding(7)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+        .task(id: isOn) {
+            if isOn, store.priorityHints == nil { await store.loadPriorityHints() }
+        }
     }
 }
 

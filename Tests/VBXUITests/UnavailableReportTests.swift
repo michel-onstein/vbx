@@ -75,6 +75,9 @@ struct UnavailableReportTests {
         case .hygiene:
             await store.loadHygiene()
             return store.hygiene == nil
+        case .priorityHints:
+            await store.loadPriorityHints()
+            return store.priorityHints == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -220,7 +223,7 @@ struct UnavailableReportTests {
         .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
-        .fileLookup, .operationalRisk, .hygiene,
+        .fileLookup, .operationalRisk, .hygiene, .priorityHints,
     ]
 
     /// The view that shows `report`, its size, and the region it draws in.
@@ -287,6 +290,11 @@ struct UnavailableReportTests {
         case .hygiene:
             // Below the header and its tabs, where the list draws.
             return (AnyView(AlertsView(tab: .hygiene)), wide, CGRect(x: 0, y: 60, width: 900, height: 540))
+        case .priorityHints:
+            let size = CGSize(width: 260, height: 90)
+            return (
+                AnyView(PriorityHintsControl(isOn: .constant(true)).padding(8)), size,
+                CGRect(origin: .zero, size: size))
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))

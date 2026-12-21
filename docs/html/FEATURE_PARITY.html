@@ -259,7 +259,7 @@ claim was wrong for them: in <code>vbx-cli</code> the by-track and by-label tria
 <code>--robot-capabilities</code>, <code>--robot-schema</code>, <code>--robot-docs</code>, <code>--robot-help</code>, the
 correlation explain, confirm and reject commands, <code>--priority-brief</code>,
 <code>--agent-brief</code>, <code>--export-graph</code>, <code>--export-pages</code> and <code>--emit-script</code>; in the app the
-Inspector's forecast and suggestions, the priority-hints overlay, duplicates,
+Inspector's forecast and suggestions, duplicates,
 what-if mode, the Robot protocol reference, the briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.</p>
 <p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.30.0, and the
@@ -739,7 +739,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>Priority recommendations with confidence</td>
-<td>Insights panel. <strong>Not built</strong>: the priority-hints overlay on the list; the engine and <code>vbx-cli --robot-priority</code> have it, the app does not draw it</td>
+<td>Insights panel, and a priority-hints overlay on the graph: a switch in its controls reads <code>--robot-priority</code>'s recommendations and marks each node the engine asks to raise or lower, with its <code>P2→P1</code> (vbx-ncte). A failed read is unavailable, not "no changes"</td>
 <td>Engine + Native</td>
 <td>4</td>
 </tr>
@@ -1294,7 +1294,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <tr>
 <td><code>--robot-priority</code></td>
 <td>✓</td>
-<td><strong>Not built</strong>: the priority hints overlay</td>
+<td>Graph priority-hints overlay (vbx-ncte)</td>
 <td>6</td>
 </tr>
 <tr>

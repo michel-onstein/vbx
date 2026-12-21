@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Graph gains a priority-hints overlay (vbx-ncte)
+
+`FEATURE_PARITY.md` listed the overlay as built; it was not. A "Priority hints" switch in the graph's controls now
+reads the engine's `priority` report (`BeadsEngine.priorityHints`, `ProjectStore.loadPriorityHints`, a new
+`EngineReport.priorityHints`) and `GraphCanvas` marks each node whose hint has a direction: a green up or orange
+down triangle and the engine's `P2→P1`. Swift draws the engine's direction and suggested priority and computes
+nothing; a hint with direction `none` is not drawn, and a failed read is unavailable, not "no changes". Tests:
+`PriorityHintsTests`, `PriorityHintsOverlayTests`, `priorityHintsDecode` and the `UnavailableReportTests` sweep.
+
 ## 2026-12-21 — Inspector shows per-bead alerts, hygiene, milestones and cycle time (vbx-v71u.11)
 
 The Inspector gains a context block fed by what the store already holds: the unfiltered alert report (alerts whose

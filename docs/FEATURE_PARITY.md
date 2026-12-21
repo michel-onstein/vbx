@@ -30,7 +30,7 @@ claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
 `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help`, the
 correlation explain, confirm and reject commands, `--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
-Inspector's forecast and suggestions, the priority-hints overlay, duplicates,
+Inspector's forecast and suggestions, duplicates,
 what-if mode, the Robot protocol reference, the briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.
 
@@ -264,7 +264,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | `bv` capability | `vbx` surface | Mechanism | Phase |
 |---|---|---|---|
 | Composite impact/triage scoring | List column + inspector score breakdown | Engine + Native | 4 |
-| Priority recommendations with confidence | Insights panel. **Not built**: the priority-hints overlay on the list; the engine and `vbx-cli --robot-priority` have it, the app does not draw it | Engine + Native | 4 |
+| Priority recommendations with confidence | Insights panel, and a priority-hints overlay on the graph: a switch in its controls reads `--robot-priority`'s recommendations and marks each node the engine asks to raise or lower, with its `P2→P1` (vbx-ncte). A failed read is unavailable, not "no changes" | Engine + Native | 4 |
 | Execution plan: actionable set, unblocks, tracks | Actionable Plan view with one lane per track | Engine + Native | 4 |
 | Quick wins, blockers-to-clear, top picks | Triage section of the Insights dashboard | Engine + Native | 4 |
 | Project health and counts | Header cards on the Insights dashboard | Engine + Native | 4 |
@@ -373,7 +373,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-next` (+ `--graph-root`) | ✓ (claim command from the live tracker, CLI only — ADR-020) | "Next bead" toolbar action + Shortcuts intent | 6 |
 | `--robot-plan` | ✓ (since bv 0.29 each item carries `claimable`, `not_ready` and its actions, and `--robot-not-ready-labels` and `--robot-max-results` apply — vbx-987b.3) | Actionable Plan view | 6 |
 | `--robot-insights`, `--robot-metrics` | ✓ (bv 0.29's operational risk: `full_stats.risk_score` and `high_risk` — vbx-987b.3) | Insights dashboard | 6 |
-| `--robot-priority` | ✓ | **Not built**: the priority hints overlay | 6 |
+| `--robot-priority` | ✓ | Graph priority-hints overlay (vbx-ncte) | 6 |
 | `--robot-impact`, `--robot-impact-network` (+ `--network-depth`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Graph impact-network mode | 6 |
 | `--robot-blocker-chain` | ✓ | Inspector chain walk | 6 |
 | `--robot-related` (+ `--related-*`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Inspector related work | 6 |

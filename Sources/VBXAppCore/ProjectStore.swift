@@ -190,6 +190,10 @@ public final class ProjectStore: ObservableObject {
     /// The Alerts panel's Hygiene tab. Nil until read, and nil when the read
     /// failed — the reason is in ``unavailable``. See ``loadHygiene()``.
     @Published public private(set) var hygiene: HygieneReport?
+    /// The engine's priority recommendations, read when the graph's
+    /// priority-hints overlay is switched on. Nil until read, and after a
+    /// failed read: see ``loadPriorityHints()``.
+    @Published public private(set) var priorityHints: PriorityHints?
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
     /// Everything that describes the open workspace and nothing else, as one
@@ -456,6 +460,8 @@ public final class ProjectStore: ObservableObject {
             await loadOperationalRisk()
         case .hygiene:
             await loadHygiene()
+        case .priorityHints:
+            await loadPriorityHints()
         case .searchPresets:
             await loadSearchPresets()
         case .search:
@@ -1164,6 +1170,7 @@ public final class ProjectStore: ObservableObject {
             self.listSignals = nil
             self.operationalRisk = nil
             self.hygiene = nil
+            self.priorityHints = nil
             self.actionable = []
             self.deferred = []
             self.notReady = []
@@ -1472,6 +1479,7 @@ public final class ProjectStore: ObservableObject {
         listSignals = nil
         operationalRisk = nil
         hygiene = nil
+        priorityHints = nil
         let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
@@ -1577,6 +1585,18 @@ public final class ProjectStore: ObservableObject {
         operationalRisk = fresh
     }
 
+    /// Reads the engine's priority hints for the graph overlay. Through
+    /// ``fetch(_:_:)``, so a failure leaves ``priorityHints`` nil and the
+    /// reason in ``unavailable`` — the overlay says so rather than claim no
+    /// bead needs a new priority.
+    public func loadPriorityHints() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.priorityHints) { try await engine.priorityHints() }
+        guard isCurrent(generation) else { return }
+        priorityHints = fresh
+    }
+
     /// Reads the Hygiene tab's suggestions. Through ``fetch(_:_:)``, so a
     /// failure leaves ``hygiene`` nil and the reason in ``unavailable`` — the
     /// tab says so rather than claim the workspace is clean.
@@ -1619,6 +1639,7 @@ public final class ProjectStore: ObservableObject {
             listSignals = nil
             operationalRisk = nil
             hygiene = nil
+            priorityHints = nil
             let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)

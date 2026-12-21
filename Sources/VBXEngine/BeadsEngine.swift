@@ -289,6 +289,12 @@ public actor BeadsEngine {
         try await call("triage", request: Self.labelScope(label), as: Triage.self)
     }
 
+    /// bv's priority recommendations — the graph's priority-hints overlay.
+    /// Waits for Phase 2, as `--robot-priority` does.
+    public func priorityHints() async throws -> PriorityHints {
+        try await call("priority", as: PriorityHints.self)
+    }
+
     // MARK: - Triage feedback
 
     /// The feedback on disk, as `bv --feedback-show` reports it. Writes
