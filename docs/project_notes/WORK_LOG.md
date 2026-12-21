@@ -5,6 +5,19 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --robot-cass`: agent sessions correlated to a bead (vbx-v71u.1)
+
+bv 0.27's `--robot-cass` lists the coding-agent (cass) sessions that correlate to a bead. The engine now has a `cass`
+method over bv's own `pkg/cass` (detector, searcher, correlator), producing bv's payload and envelope, and `vbx-cli`
+has `--robot-cass --id ID` (with `--label`, `--recipe`, `--robot-max-results` and `--as-of`, which reads the commit's
+time as bv does). cass is an external program, so the method runs only for a session opened with the new `cass` open
+option, which only `vbx-cli` sets, as for live tracker actions (ADR-020); the app's open refuses, so the app never
+spawns cass. Parity compares it with bv over the demo, history and recipe fixtures (both answer `not_installed`
+where cass is absent). Tests: `Engine/bridge/engine/cass_test.go`, `cassCrossesTheBridgeOnlyForTheCLI` in
+`EngineTests.swift`. FEATURE_PARITY.md's cass row states what is and is not built.
+
+---
+
 ## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
 
 bv 0.30's sprint view reports a status, capacity bounds and a per-bead ETA. The Sprint dashboard now shows the

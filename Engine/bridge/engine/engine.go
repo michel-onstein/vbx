@@ -48,6 +48,11 @@ type OpenConfig struct {
 	// Sandbox forbids — so only vbx-cli sets it, and only without
 	// --no-hooks. Off, export_report never reads the hook file.
 	ExportHooks bool `json:"export_hooks"`
+	// Cass lets the cass method run the cass program to find the coding-agent
+	// sessions correlated to a bead, as bv's --robot-cass does. It is a
+	// subprocess the App Sandbox forbids, so only vbx-cli sets it. Off, the
+	// method refuses and the app never spawns cass.
+	Cass bool `json:"cass"`
 	// Workspace names a workspace configuration to load as given, skipping
 	// discovery — bv's --workspace, which vbx-cli's sets. Path is then not
 	// read. Empty means discover from Path, by bv's precedence (ADR-026).
@@ -535,6 +540,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.causality(req)
 	case "related":
 		return s.relatedWork(req)
+	case "cass":
+		return s.cass(req)
 	case "impact_network":
 		return s.impactNetwork(req)
 	case "file_beads":

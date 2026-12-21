@@ -877,6 +877,27 @@ COMPARISONS = [
         ("rdy-1,rdy-15,rdy-12", [], {"only": {"readiness"}}),
     )
 ] + [
+    # bv v0.27.0's --robot-cass (vbx-v71u.1): the coding-agent sessions
+    # correlated to a bead. Without cass on the PATH both sides answer
+    # `not_installed` with no sessions, which is the comparison made there; with
+    # it, both run the same search. bv takes the bead as the flag's value,
+    # vbx-cli through --id.
+    {"vbx": "robot-cass", "bv": "robot-cass", "name": f"robot-cass {bead} {' '.join(args)}".strip(),
+     "vbx_args": ["--id", bead, *args], "bv_args": [bead, *args], "only": {"demo"}, **how}
+    for bead, args, how in (
+        ("vbx-3", [], {}),
+        ("vbx-3", ["--robot-max-results", "1"], {}),
+        ("vbx-3", ["--label", "engine"], {}),
+        ("vbx-3", ["--label", "no-such-label"], {"rejects": True}),
+        ("vbx-3", ["--recipe", "actionable"], {"only": {"recipes"}}),
+        ("vbx-3", ["--recipe", "actionable", "--label", "engine"], {"only": {"recipes"}}),
+        ("no-such-bead", [], {"rejects": True}),
+        ("", [], {"rejects": True}),
+        # Answered as of a commit: its time is the correlator's "now" and cutoff.
+        ("hist-1", [], {"only": {"history"}}),
+        ("hist-1", ["--as-of", HISTORY_AS_OF_REVISIONS[0]], {"only": {"history"}}),
+    )
+] + [
     # bv v0.29.0's dependency check (vbx-6e7q), edge by edge with the safe
     # edges before each applied: a cycle, a safe edge, a compound cycle, an
     # existing edge, a self-edge, an unknown id, removals, and the scope's
