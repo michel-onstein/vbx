@@ -5,6 +5,11 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — HistoryView tests stable under --filter (vbx-8vr9)
+
+`ProjectStore.loadHistory()` now awaits the walk the open started in the background instead of returning at its
+`historyLoading` guard with nothing loaded. Cause and regression test in BUGS.md.
+
 ## 2026-12-21 — Graph gains a priority-hints overlay (vbx-ncte)
 
 `FEATURE_PARITY.md` listed the overlay as built; it was not. A "Priority hints" switch in the graph's controls now

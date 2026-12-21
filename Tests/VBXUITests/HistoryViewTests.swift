@@ -48,6 +48,18 @@ struct HistoryViewTests {
         await store.close()
     }
 
+    @Test("loadHistory waits for the walk the open started rather than returning early")
+    func loadHistoryAwaitsEagerWalk() async {
+        let store = await Fixture.loadedStore()
+        #expect(store.loadsHistoryEagerly)
+        await store.loadHistory()
+        // Whether the eager walk was still running or not, the call returns
+        // with the walk settled: loaded, or failed with a reason (vbx-8vr9).
+        #expect(!store.historyLoading)
+        #expect(store.historyLoaded || store.historyError != nil || !store.hasGitRepository)
+        await store.close()
+    }
+
     @Test("The fixture inside this repository has a history of events")
     func fixtureHistoryHasEvents() async {
         let store = await Fixture.loadedStore()
