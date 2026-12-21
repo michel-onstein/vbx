@@ -23,6 +23,7 @@ import (
 func (r *repo) show(ctx context.Context, args []string, stdout io.Writer) error {
 	var format, rev, diffFormat string
 	hasFormat, quiet := false, false
+	noRenames, splitMerges, firstParent := false, false, false
 	var pathArgs []string
 	endOfOptions := false
 	for i := 0; i < len(args); i++ {
@@ -40,6 +41,12 @@ func (r *repo) show(ctx context.Context, args []string, stdout io.Writer) error 
 			endOfOptions = true
 		case arg == "-s":
 			quiet = true
+		case arg == "--no-renames":
+			noRenames = true
+		case arg == "-m":
+			splitMerges = true
+		case arg == "--first-parent":
+			firstParent = true
 		case arg == "--name-status", arg == "--numstat":
 			// As in git, the last of these wins.
 			diffFormat = strings.TrimPrefix(arg, "--")
@@ -59,6 +66,16 @@ func (r *repo) show(ctx context.Context, args []string, stdout io.Writer) error 
 	}
 	if err := r.configForDiff("show", diffFormat); err != nil {
 		return err
+	}
+
+	// -m, --first-parent and --no-renames are accepted only together, with
+	// --numstat and a header: the one line ResolveCommitInRepo issues.
+	if noRenames || splitMerges || firstParent {
+		if !(noRenames && splitMerges && firstParent) || quiet || diffFormat != "numstat" ||
+			format == "" || pathArgs != nil {
+			return unsupported("show %s", strings.Join(args, " "))
+		}
+		return r.showHeaderNumstat(ctx, format, rev, stdout)
 	}
 
 	if quiet {
@@ -96,6 +113,52 @@ func (r *repo) show(ctx context.Context, args []string, stdout io.Writer) error 
 		return err
 	}
 	_, err = stdout.Write(buf.Bytes())
+	return err
+}
+
+// showHeaderNumstat is `show --no-renames -m --first-parent --numstat
+// --format=<fmt> <rev>`: the commit's header line, then — when the diff is not
+// empty — a blank line and the numstat against the first parent (the empty
+// tree for a root commit), renames never detected. -m with --first-parent
+// shows a merge against its first parent only, so a merge and any other
+// commit take the same path.
+func (r *repo) showHeaderNumstat(ctx context.Context, format, rev string, stdout io.Writer) error {
+	if err := validateFormat(format); err != nil {
+		return err
+	}
+	c, err := r.showCommit(rev)
+	if err != nil {
+		return err
+	}
+	header, err := expand(format, c)
+	if err != nil {
+		return err
+	}
+	parent, err := r.firstParent(c)
+	if err != nil {
+		return err
+	}
+	oldTree, err := treeOf(parent)
+	if err != nil {
+		return err
+	}
+	newTree, err := c.Tree()
+	if err != nil {
+		return err
+	}
+	pairs, err := r.diffTrees(oldTree, newTree, nil)
+	if err != nil {
+		return err
+	}
+	var diff bytes.Buffer
+	if err := r.formatPairs(&diff, pairs, "numstat"); err != nil {
+		return err
+	}
+	out := header + "\n"
+	if diff.Len() > 0 {
+		out += "\n" + diff.String()
+	}
+	_, err = io.WriteString(stdout, out)
 	return err
 }
 
