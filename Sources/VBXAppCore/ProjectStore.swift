@@ -183,6 +183,10 @@ public final class ProjectStore: ObservableObject {
     /// engine has answered — which is not the same as no bead having one.
     /// See ``loadListSignals()``.
     @Published public private(set) var listSignals: ListSignals? { didSet { invalidateDerived() } }
+    /// The Insights watchlist and cycle cuts, or nil until the engine has
+    /// answered — which is not the same as there being no risk or no cycle.
+    /// See ``loadOperationalRisk()``.
+    @Published public private(set) var operationalRisk: OperationalRisk?
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
     /// Everything that describes the open workspace and nothing else, as one
@@ -438,6 +442,8 @@ public final class ProjectStore: ObservableObject {
             await refreshAlerts()
         case .listSignals:
             await loadListSignals()
+        case .operationalRisk:
+            await loadOperationalRisk()
         case .searchPresets:
             await loadSearchPresets()
         case .search:
@@ -1135,6 +1141,7 @@ public final class ProjectStore: ObservableObject {
             self.issues = []
             self.metrics = .empty
             self.listSignals = nil
+            self.operationalRisk = nil
             self.actionable = []
             self.deferred = []
             self.plan = .empty
@@ -1440,6 +1447,7 @@ public final class ProjectStore: ObservableObject {
         // Computed over the bead set just replaced; read again once Phase 2
         // lands, by ``computePhase2()``.
         listSignals = nil
+        operationalRisk = nil
         let freshReadiness = try await engine.readiness()
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
@@ -1504,6 +1512,21 @@ public final class ProjectStore: ObservableObject {
     public func computePhase2() async {
         await computePhase2Metrics()
         if listSignals == nil { await loadListSignals() }
+        if operationalRisk == nil { await loadOperationalRisk() }
+    }
+
+    /// Reads the Insights watchlist and cycle cuts, which the engine answers
+    /// once Phase 2 has landed.
+    ///
+    /// Through ``fetch(_:_:)``, so a failure leaves ``operationalRisk`` nil
+    /// and the reason in ``unavailable`` — the panels say so rather than
+    /// claim no risk and no cycle.
+    public func loadOperationalRisk() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.operationalRisk) { try await engine.operationalRisk() }
+        guard isCurrent(generation) else { return }
+        operationalRisk = fresh
     }
 
     /// Reads the list's Risk and ETA columns from the engine, which waits for
@@ -1535,6 +1558,7 @@ public final class ProjectStore: ObservableObject {
             // Any ETA read before this was estimated without the critical
             // path; ``computePhase2()`` reads them again.
             listSignals = nil
+            operationalRisk = nil
             let freshReadiness = try await engine.readiness()
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)

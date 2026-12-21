@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Insights gains the high-risk watchlist and cycle cuts (vbx-v71u.9)
+
+bv 0.28/0.29's operational-risk watchlist and collateral-ranked cycle cuts are two new Insights panels. The engine's
+`insights` payload now carries bv's `advanced_insights` beside `high_risk` (parity compares only `full_stats`, so it is
+unchanged); `BeadsEngine.operationalRisk` decodes `OperationalRisk`, read by `ProjectStore.loadOperationalRisk` with
+Phase 2 and published as `EngineReport.operationalRisk`, so a failed read draws "Operational risk unavailable" and never
+"no risk" or "no cycle". Each cut shows its edge, the cycles it breaks and its collateral, as the engine ranked them.
+Cuts are shown, never run: the engine does not resolve the live tracker, so no command is carried. Not done: a cut
+does not yet open the dependency preflight (`OperationalRisk.Cut.removeToken` is the `check_dep` token for it).
+
+---
+
 ## 2026-12-21 — The bead list gains Risk and ETA columns (vbx-v71u.5)
 
 bv v0.29/v0.30's list shows a risk and an ETA badge and sorts by `Risk ↓` and `ETA ↑`; vbx's list now has both as

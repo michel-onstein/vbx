@@ -53,6 +53,8 @@ struct InsightsView: View {
                     ))
             ),
             ("structure", AnyView(StructurePanel())),
+            ("high-risk", AnyView(HighRiskPanel())),
+            ("cycle-cuts", AnyView(CycleCutsPanel())),
         ] + (store.repos.isWorkspace ? [("cross-repo", AnyView(CrossRepoFlowPanel()))] : [])
     }
 
