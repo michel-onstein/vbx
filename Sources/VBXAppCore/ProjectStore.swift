@@ -2724,14 +2724,10 @@ public final class ProjectStore: ObservableObject {
     /// also rebuilds the commit index and the orphan list, and reproducing
     /// that here would be a second implementation of the same rule.
     public func recordCorrelation(
-        sha: String, beadID: String, confirmed: Bool, reason: String = ""
+        _ action: CorrelationAction, sha: String, beadID: String, reason: String = ""
     ) async {
         do {
-            if confirmed {
-                try await engine.confirmCorrelation(sha: sha, beadID: beadID, reason: reason)
-            } else {
-                try await engine.rejectCorrelation(sha: sha, beadID: beadID, reason: reason)
-            }
+            try await engine.recordCorrelation(action, sha: sha, beadID: beadID, reason: reason)
             history = try await engine.history()
             orphans = await fetch(.orphans) { try await engine.orphanCommits() } ?? .empty
             feedback =

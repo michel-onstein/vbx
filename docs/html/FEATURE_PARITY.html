@@ -1316,6 +1316,12 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
+<td><code>--robot-ignore-correlation SHA:ID</code> (+ <code>--correlation-by</code>, <code>--correlation-reason</code>)</td>
+<td>✓ bv's feedback store, through the engine's <code>correlation_ignore</code> (app) and <code>robot_correlation_ignore</code> (<code>vbx-cli</code>: bv's result map and error lines, short SHAs, compared in <code>parity-check</code>); recorded with no accuracy penalty (vbx-v71u.2). <code>--label</code> and <code>--recipe</code> are refused</td>
+<td>History ignore button</td>
+<td>6</td>
+</tr>
+<tr>
 <td><code>--robot-explain-correlation</code>, <code>--robot-confirm-correlation</code>, <code>--robot-reject-correlation</code></td>
 <td><strong>Not built</strong> in <code>vbx-cli</code>: the engine has confirm and reject (<code>correlation_confirm</code>, <code>correlation_reject</code>) and the History view's buttons use them, but no command exposes them; explain exists nowhere</td>
 <td>History confirm and reject buttons</td>

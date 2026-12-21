@@ -424,6 +424,20 @@ let robotCommands: [RobotCommand] = [
         "robot-correlation-stats", method: "correlation_feedback",
         summary: "Correlation feedback accuracy", scope: .validated),
 
+    // Records a verdict on one commit-to-bead link without an accuracy penalty
+    // (bv 0.27). It takes SHA:ID as its value, as bv's flag does, and writes
+    // the workspace's correlation feedback file; --label and --recipe scope
+    // bv's lookup, which vbx does not port, so they are refused.
+    RobotCommand(
+        "robot-ignore-correlation", method: "robot_correlation_ignore",
+        summary: "Ignore a commit-to-bead link, with no accuracy penalty", scope: .unported,
+        bvErrorText: true,
+        request: { options in
+            var request = options.fields(["correlation-by", "correlation-reason"])
+            request["arg"] = options.string("correlation") ?? ""
+            return request
+        }),
+
     // Time travel
     RobotCommand("robot-revisions", method: "revisions", summary: "Bead-changing commits"),
     RobotCommand(
@@ -746,6 +760,7 @@ func isBooleanFlag(_ arg: String) -> Bool {
     }
     switch arg {
     case "--json", "--toon", "--feedback-reset", "--feedback-show": return true
+    case "--robot-ignore-correlation": return false
     default: return arg.hasPrefix("--robot-")
     }
 }
@@ -836,6 +851,14 @@ func parseArguments() throws -> Options {
             options.values["id"] = .string(bead)
         case "--feedback-reset", "--feedback-show":
             try select(arg)
+        case "--robot-ignore-correlation":
+            try select(arg)
+            // bv's spelling: SHA:ID is the flag's value.
+            let link = try value(arg)
+            guard !link.isEmpty, !link.hasPrefix("-") else {
+                throw UsageError(message: "\(arg) requires SHA:beadID")
+            }
+            options.values["correlation"] = .string(link)
         case "--save-baseline":
             try select(arg)
             // bv reads an empty value as the flag not given.

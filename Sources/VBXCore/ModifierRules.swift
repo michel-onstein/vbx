@@ -212,6 +212,18 @@ public enum ModifierRules {
             "min-confidence", requires: ["robot-history", "bead-history", "robot-commit"], section: .history,
             usage: "--min-confidence C", help: "Links at or above C (0.0-1.0)"),
         ModifierRule(
+            "correlation-by",
+            requires: [
+                "robot-confirm-correlation", "robot-reject-correlation", "robot-ignore-correlation",
+            ], section: .history, usage: "--correlation-by NAME",
+            help: "Who recorded the verdict (default cli)"),
+        ModifierRule(
+            "correlation-reason",
+            requires: [
+                "robot-confirm-correlation", "robot-reject-correlation", "robot-ignore-correlation",
+            ], section: .history, usage: "--correlation-reason TEXT",
+            help: "Why the verdict was recorded"),
+        ModifierRule(
             "orphans-min-score", requires: ["robot-orphans"], section: .history,
             usage: "--orphans-min-score N", help: "Minimum suspicion score (0-100, default 30)"),
         ModifierRule(

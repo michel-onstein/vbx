@@ -193,6 +193,8 @@ public enum FlagSpecs {
         FlagSpec("id", .string, request: "id"),
         FlagSpec("file", .string, request: "path"),
         FlagSpec("files", .commaList, request: "files"),
+        FlagSpec("correlation-by", .string, request: "by"),
+        FlagSpec("correlation-reason", .string, request: "reason"),
         FlagSpec("id-pattern", .repeated, usage: "--id-pattern REGEX",
             help: [
                 "A bead-id shape commit messages are matched for,",
