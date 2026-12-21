@@ -4,6 +4,17 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-21 — TOON nested an object under an anyOf list item one level too deep (vbx-qhsr)
+
+**Symptom:** `vbx-cli --robot-schema --format toon` differed from bv's by 106 bytes: under an `anyOf` list of
+objects the properties of an object that was an item's first field sat two levels under the key instead of one, and
+JSON-schema refs such as `#/$defs/top_pick` were quoted where bv prints them bare. **Cause:** `writeToonListObject`
+indented every continuation line of a list item's first field past the hyphen, which is right for an array's rows but
+double-counts for an object's children; and `toonNeedsQuoting` treated a leading `#` as a trigger, which the TOON
+spec and bv's `toon-go` do not. **Fix:** the extra indent applies to a first-field array only, and `#` no longer
+quotes. **Regression test:** `TestTOONAnyOfListOfObjectsNesting` and the `#hash` case of `TestTOONQuotingRules`
+(`toon_test.go`); `parity-check.py` now compares `--robot-schema --format toon` byte for byte.
+
 ## 2026-12-21 — HistoryView tests failed when run alone (vbx-8vr9)
 
 **Symptom:** under `swift test --filter HistoryViewTests`, "The fixture inside this repository has a history of events"

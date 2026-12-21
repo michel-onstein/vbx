@@ -100,19 +100,21 @@ func TestTOONSpecFixtures(t *testing.T) {
 
 func TestTOONQuotingRules(t *testing.T) {
 	cases := map[string]bool{
-		"plain":       false,
-		"":            true,
-		" leading":    true,
-		"trailing ":   true,
-		"true":        true,
-		"false":       true,
-		"null":        true,
-		"42":          true,
-		"-3.14":       true,
-		"1e5":         true,
-		"05":          true,
-		"-dash":       true,
-		"#hash":       true,
+		"plain":     false,
+		"":          true,
+		" leading":  true,
+		"trailing ": true,
+		"true":      true,
+		"false":     true,
+		"null":      true,
+		"42":        true,
+		"-3.14":     true,
+		"1e5":       true,
+		"05":        true,
+		"-dash":     true,
+		// A leading # is not a trigger: bv's encoder emits JSON-schema refs
+		// such as #/$defs/top_pick bare (vbx-qhsr).
+		"#hash":       false,
 		"has:colon":   true,
 		"has,comma":   true,
 		"has[bracket": true,
@@ -272,5 +274,26 @@ func TestTOONMethodRestampsOutputFormatInPlace(t *testing.T) {
 	})
 	if plain.TOON != "output_format: json" {
 		t.Errorf("unstamped TOON = %q", plain.TOON)
+	}
+}
+
+// vbx-qhsr: an object that is the first field of a list item has its children
+// one level under the key (hyphen + 4), not two. A first-field array keeps its
+// rows past the hyphen.
+func TestTOONAnyOfListOfObjectsNesting(t *testing.T) {
+	input := `{"anyOf":[{"properties":{"author":{"type":"string"}},"type":"object"},{"type":"null"}]}`
+	want := "anyOf[2]:\n" +
+		"  - properties:\n" +
+		"      author:\n" +
+		"        type: string\n" +
+		"    type: object\n" +
+		"  - type: \"null\""
+
+	got, err := EncodeTOON([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
