@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.44.0 — 2026-12-21
+
+### Features
+
+- Batch 010d84e6-5: robot reference, correlation verdicts, priority brief, graph/pages/script export, TOON nesting fix ([#222](https://github.com/michel-onstein/vbx/pull/222))
+
 ## 0.43.3 — 2026-12-21
 
 ### Fixes
