@@ -541,6 +541,14 @@ public actor BeadsEngine {
             as: SprintForecast.self)
     }
 
+    /// One bead's ETA forecast (`--robot-forecast <id>`). Nil when the engine
+    /// has none for it — a closed bead, say.
+    public func beadForecast(id: String, agents: Int = 1) async throws -> BeadForecast? {
+        let report = try await call(
+            "forecast", request: ["target": id, "agents": agents], as: SprintForecast.self)
+        return report.forecast(for: id)
+    }
+
     // MARK: - Recipes
 
     /// Every recipe, built-in and project-defined.

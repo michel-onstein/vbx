@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Inspector shows the bead's ETA forecast (vbx-j3i4)
+
+The Inspector gains a Forecast section: the engine's `forecast` for the one bead (`BeadsEngine.beadForecast`),
+read through `ProjectStore.beadForecast`, which records a failure under the new `EngineReport.beadForecast` so
+the section draws a dash with the reason rather than vanish. `BeadForecast.rows` only formats the engine's ETA,
+range, estimate and confidence; a date or estimate the engine did not give is absent, never zero. Suggestions
+and duplicate candidates were already shown per bead by vbx-v71u.11's Hygiene section, so FEATURE_PARITY's
+duplicate, dependency-suggestion and label-suggestion rows now say Built. Tests: `BeadForecastTests`, and
+`UnavailableReportTests` covers the new report.
+
 ## 2026-12-21 — Inspector shows per-bead alerts, hygiene, milestones and cycle time (vbx-v71u.11)
 
 The Inspector gains a context block fed by what the store already holds: the unfiltered alert report (alerts whose
