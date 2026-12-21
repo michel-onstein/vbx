@@ -187,6 +187,9 @@ public final class ProjectStore: ObservableObject {
     /// answered — which is not the same as there being no risk or no cycle.
     /// See ``loadOperationalRisk()``.
     @Published public private(set) var operationalRisk: OperationalRisk?
+    /// The Alerts panel's Hygiene tab. Nil until read, and nil when the read
+    /// failed — the reason is in ``unavailable``. See ``loadHygiene()``.
+    @Published public private(set) var hygiene: HygieneReport?
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
     /// Everything that describes the open workspace and nothing else, as one
@@ -451,6 +454,8 @@ public final class ProjectStore: ObservableObject {
             await loadListSignals()
         case .operationalRisk:
             await loadOperationalRisk()
+        case .hygiene:
+            await loadHygiene()
         case .searchPresets:
             await loadSearchPresets()
         case .search:
@@ -1156,6 +1161,7 @@ public final class ProjectStore: ObservableObject {
             self.metrics = .empty
             self.listSignals = nil
             self.operationalRisk = nil
+            self.hygiene = nil
             self.actionable = []
             self.deferred = []
             self.notReady = []
@@ -1463,6 +1469,7 @@ public final class ProjectStore: ObservableObject {
         // lands, by ``computePhase2()``.
         listSignals = nil
         operationalRisk = nil
+        hygiene = nil
         let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
@@ -1568,6 +1575,17 @@ public final class ProjectStore: ObservableObject {
         operationalRisk = fresh
     }
 
+    /// Reads the Hygiene tab's suggestions. Through ``fetch(_:_:)``, so a
+    /// failure leaves ``hygiene`` nil and the reason in ``unavailable`` — the
+    /// tab says so rather than claim the workspace is clean.
+    public func loadHygiene() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.hygiene) { try await engine.hygiene() }
+        guard isCurrent(generation) else { return }
+        hygiene = fresh
+    }
+
     /// Reads the list's Risk and ETA columns from the engine, which waits for
     /// Phase 2 before answering: the ETA reads the critical path.
     ///
@@ -1598,6 +1616,7 @@ public final class ProjectStore: ObservableObject {
             // path; ``computePhase2()`` reads them again.
             listSignals = nil
             operationalRisk = nil
+            hygiene = nil
             let freshReadiness = try await engine.readiness(notReadyLabels: notReadyLabels)
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)

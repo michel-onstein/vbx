@@ -261,6 +261,12 @@ public actor BeadsEngine {
         try await call("insights", as: OperationalRisk.self)
     }
 
+    /// The engine's hygiene suggestions — duplicates, missing dependencies,
+    /// labels, stale cleanup, cycles — as bv's Alerts panel lists them.
+    public func hygiene() async throws -> HygieneReport {
+        try await call("suggest", as: HygieneReport.self)
+    }
+
     /// What completing `ids` together would unblock — bv's batch what-if. Two
     /// or more ids, or the engine answers the single-bead result instead.
     public func whatIfBatch(_ ids: [String]) async throws -> WhatIfBatch {

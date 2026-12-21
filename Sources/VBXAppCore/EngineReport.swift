@@ -28,6 +28,8 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case listSignals
     /// The Insights panels for operational risk and cycle cuts.
     case operationalRisk
+    /// The Alerts panel's Hygiene tab: bv's suggestions.
+    case hygiene
     // Read when a surface asks.
     case searchPresets
     case search
@@ -61,6 +63,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .baseline: "Baseline"
         case .listSignals: "Risk and ETA"
         case .operationalRisk: "Operational risk"
+        case .hygiene: "Hygiene suggestions"
         case .searchPresets: "Search presets"
         case .search: "Hybrid ranking"
         case .sprints: "Sprints"

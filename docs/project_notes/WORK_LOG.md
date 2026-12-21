@@ -14,6 +14,17 @@ list's title cell, the board card and the Inspector; `IssueRow.isNotReady` is ha
 because the badge comes from a setting and the engine, not the record. Not done: a `claimable` badge, since the app
 never proves claim authority (ADR-020) and bv would report none.
 
+## 2026-12-21 — Alerts gains a Hygiene tab (vbx-v71u.12)
+
+bv 0.30's Alerts modal has a Hygiene tab beside the alerts; so does the Alerts panel now. A segmented picker in its header
+switches to `HygieneTab`, which lists the engine's `suggest` findings (duplicates, missing dependencies, labels, stale
+cleanup, cycles) with each one's confidence, reason, related bead and bv's action command, shown and never run.
+`BeadsEngine.hygiene` decodes `HygieneReport`, read by `ProjectStore.loadHygiene` and published as `EngineReport.hygiene`,
+so a failed read draws "Hygiene suggestions unavailable" and never "Nothing to tidy". Tests: `HygieneTests` (store read,
+decoding, snapshot) and `UnavailableReportTests` for the new case.
+
+---
+
 ## 2026-12-21 — History can ignore a commit-to-bead link (vbx-v71u.2)
 
 bv 0.27's `--robot-ignore-correlation SHA:ID` records a link as ignored without the accuracy penalty a reject carries.
