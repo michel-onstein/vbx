@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Not-ready labels setting and badge (vbx-v71u.7)
+
+Settings has a per-workspace "Not-ready labels" field (stored under the opened path, applied on open). It is passed
+to the engine's `actionable` call as `not_ready_labels`, which now also answers `not_ready` — bv's own
+`annotateReadiness` verdict, so Swift matches no label. `ProjectStore.notReady` drives a `not-ready` badge in the
+list's title cell, the board card and the Inspector; `IssueRow.isNotReady` is hashed into `BeadTable`'s fingerprint
+because the badge comes from a setting and the engine, not the record. Not done: a `claimable` badge, since the app
+never proves claim authority (ADR-020) and bv would report none.
+
 ## 2026-12-21 — Alerts gains a Hygiene tab (vbx-v71u.12)
 
 bv 0.30's Alerts modal has a Hygiene tab beside the alerts; so does the Alerts panel now. A segmented picker in its header

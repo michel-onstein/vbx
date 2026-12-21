@@ -98,6 +98,7 @@ struct BoardCard: View {
                 SearchHighlight.text(issue.id, query: store.query.searchText)
                     .font(.caption.monospaced()).foregroundStyle(.secondary)
                 Spacer()
+                if store.notReady.contains(issue.id) { NotReadyBadge() }
                 if store.actionable.contains(issue.id) {
                     Image(systemName: "bolt.fill")
                         .font(.caption2).foregroundStyle(.yellow)

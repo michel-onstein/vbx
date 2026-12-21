@@ -106,6 +106,14 @@ struct InspectorView: View {
                 LabelPills(labels: issue.labels)
             }
 
+            if store.notReady.contains(issue.id) {
+                HStack(spacing: 6) {
+                    NotReadyBadge()
+                    Text("A not-ready label withholds this bead from being claimed")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             if store.actionable.contains(issue.id) {
                 Label("Actionable now — nothing is blocking this", systemImage: "bolt.fill")
                     .font(.caption)

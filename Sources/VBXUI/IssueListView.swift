@@ -178,6 +178,7 @@ struct IssueListView: View {
             IssueRow(
                 issue: $0, metrics: metrics, commitCount: store.commitCount(for: $0.id),
                 isDeferred: store.deferred.contains($0.id),
+                isNotReady: store.notReady.contains($0.id),
                 risk: signals?.risk[$0.id], etaDays: signals?.etaDays[$0.id])
         }
     }
@@ -421,7 +422,7 @@ struct IssueListView: View {
         let actionable = store.actionable.contains(row.id)
         let key = [
             badge.map { "\($0)" } ?? "", repo?.name ?? "", crossRepo ? "x" : "",
-            actionable ? "a" : "",
+            actionable ? "a" : "", row.isNotReady ? "n" : "",
         ].joined(separator: ":")
 
         let leading: AnyView? =
@@ -433,7 +434,7 @@ struct IssueListView: View {
                     if let repo { RepoBadge(repo: repo, isCrossRepo: crossRepo) }
                 })
         let trailing: AnyView? =
-            (!row.isDeferred && !actionable)
+            (!row.isDeferred && !actionable && !row.isNotReady)
             ? nil
             : AnyView(
                 HStack(spacing: 6) {
@@ -444,6 +445,7 @@ struct IssueListView: View {
                             .foregroundStyle(.orange)
                             .help(DeferUntilCell.reason(row.issue.deferUntil))
                     }
+                    if row.isNotReady { NotReadyBadge() }
                     if actionable {
                         Image(systemName: "bolt.fill")
                             .font(.caption2)
@@ -698,6 +700,10 @@ struct IssueRow: Identifiable, Hashable {
     /// still in the future. Not derived from the date here: the engine's
     /// clock is the one Ready was computed at.
     let isDeferred: Bool
+    /// The engine's verdict that a not-ready label withholds this bead
+    /// (vbx-v71u.7). Settings- and engine-derived, not in the record, so it is
+    /// part of the row fingerprint like the deferral.
+    let isNotReady: Bool
     /// The engine's composite risk, or nil when it gave this bead none or has
     /// not answered — never zero.
     let risk: Double?
@@ -730,10 +736,11 @@ struct IssueRow: Identifiable, Hashable {
 
     init(
         issue: Issue, metrics: GraphMetrics, commitCount: Int? = nil, isDeferred: Bool = false,
-        risk: Double? = nil, etaDays: Double? = nil
+        isNotReady: Bool = false, risk: Double? = nil, etaDays: Double? = nil
     ) {
         self.issue = issue
         self.isDeferred = isDeferred
+        self.isNotReady = isNotReady
         self.risk = risk
         self.etaDays = etaDays
         self.blocks = metrics.blocks(issue.id)
@@ -1033,5 +1040,22 @@ struct DeferUntilCell: View {
     static func reason(_ date: Date?) -> String {
         guard let date else { return "Deferred — withheld from Ready" }
         return "Deferred until \(full(date)) — withheld from Ready until then"
+    }
+}
+
+/// bv's `[not-ready]` mark: the engine says a configured not-ready label
+/// withholds this bead from being claimed. Drawn wherever a bead is shown —
+/// list, board card and Inspector — so it reads the same in all three.
+struct NotReadyBadge: View {
+    static let help = "Not ready — a configured not-ready label withholds this bead"
+
+    var body: some View {
+        Text("not-ready")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 4)
+            .foregroundStyle(.orange)
+            .background(Capsule().fill(Color.orange.opacity(0.15)))
+            .help(Self.help)
+            .accessibilityLabel("Not ready")
     }
 }

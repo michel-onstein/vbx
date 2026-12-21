@@ -26,10 +26,16 @@ public struct Readiness: Sendable, Equatable {
     /// Ids a `defer_until` still in the future withholds from Ready, at the
     /// engine's pinned clock. Swift never compares the date itself.
     public var deferred: Set<String>
+    /// Ids the not-ready label-class withholds (bv's `not_ready`). Empty
+    /// unless the request named labels.
+    public var notReady: Set<String>
 
-    public init(actionable: Set<String> = [], deferred: Set<String> = []) {
+    public init(
+        actionable: Set<String> = [], deferred: Set<String> = [], notReady: Set<String> = []
+    ) {
         self.actionable = actionable
         self.deferred = deferred
+        self.notReady = notReady
     }
 }
 
@@ -210,9 +216,18 @@ public actor BeadsEngine {
 
     /// The ready set and the beads a future `defer_until` withholds, read in
     /// one call at one pinned instant so the two cannot disagree about "now".
-    public func readiness() async throws -> Readiness {
-        let response = try await call("actionable", as: ActionableResponse.self)
-        return Readiness(actionable: Set(response.ids), deferred: Set(response.deferred ?? []))
+    ///
+    /// `notReadyLabels` is bv's `--robot-not-ready-labels`, comma-separated
+    /// and passed as written: the engine splits it and decides which beads it
+    /// withholds, so the badge is the engine's verdict and not a label match
+    /// made here.
+    public func readiness(notReadyLabels: String = "") async throws -> Readiness {
+        let request: [String: Any]? =
+            notReadyLabels.isEmpty ? nil : ["not_ready_labels": notReadyLabels]
+        let response = try await call("actionable", request: request, as: ActionableResponse.self)
+        return Readiness(
+            actionable: Set(response.ids), deferred: Set(response.deferred ?? []),
+            notReady: Set(response.notReady ?? []))
     }
 
     /// The execution plan. A `label` plans bv's label scope — the label's
@@ -716,6 +731,11 @@ public actor BeadsEngine {
     private struct ActionableResponse: Decodable {
         var ids: [String]
         var deferred: [String]?
+        var notReady: [String]?
+        enum CodingKeys: String, CodingKey {
+            case ids, deferred
+            case notReady = "not_ready"
+        }
     }
     private struct GraphResponse: Decodable { var edges: [GraphEdge] }
     private struct UnblocksResponse: Decodable { var unblocks: [String] }
