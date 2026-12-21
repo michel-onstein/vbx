@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — History shows co-change peers and clusters (vbx-v71u.13)
+
+The Hotspots tab now lists each file's open beads and the files that change with it (`open_bead_ids` and `co_changed`,
+which the engine already passed through; `FileHotspot` decodes them), and a new Clusters tab shows bv's top clusters
+from `robot-impact-network` (`BeadsEngine.beadClusters`, `BeadClusters`). Clusters are a new `EngineReport.clusters`,
+read with the history walk, so a failed read is "Clusters unavailable" and the history-unavailable state is unchanged.
+Not done: the clusters are the engine's `top_clusters` (five), not bv's export's eight, and a cluster row does not
+yet open its beads.
+
 ## 2026-12-21 — The recipe editor keeps and edits bv 0.30's recipe keys (vbx-v71u.6)
 
 The app's recipe model now holds bv 0.30's `type`, `assignee` and `repo` filters and the `export` block, so saving a

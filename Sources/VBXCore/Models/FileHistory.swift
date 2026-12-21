@@ -68,6 +68,10 @@ public struct FileHotspot: Codable, Sendable, Hashable, Identifiable {
     public var totalBeads: Int
     public var openBeads: Int
     public var closedBeads: Int
+    /// The open beads that touched the file (bv 0.28's `open_bead_ids`).
+    public var openBeadIDs: [String]
+    /// The files that most often change in the same commit (`co_changed`).
+    public var coChanged: [String]
 
     public var id: String { filePath }
 
@@ -76,6 +80,8 @@ public struct FileHotspot: Codable, Sendable, Hashable, Identifiable {
         case totalBeads = "total_beads"
         case openBeads = "open_beads"
         case closedBeads = "closed_beads"
+        case openBeadIDs = "open_bead_ids"
+        case coChanged = "co_changed"
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,6 +90,20 @@ public struct FileHotspot: Codable, Sendable, Hashable, Identifiable {
         totalBeads = try c.decodeIfPresent(Int.self, forKey: .totalBeads) ?? 0
         openBeads = try c.decodeIfPresent(Int.self, forKey: .openBeads) ?? 0
         closedBeads = try c.decodeIfPresent(Int.self, forKey: .closedBeads) ?? 0
+        openBeadIDs = try c.decodeIfPresent([String].self, forKey: .openBeadIDs) ?? []
+        coChanged = try c.decodeIfPresent([String].self, forKey: .coChanged) ?? []
+    }
+
+    public init(
+        filePath: String, totalBeads: Int, openBeads: Int, closedBeads: Int,
+        openBeadIDs: [String] = [], coChanged: [String] = []
+    ) {
+        self.filePath = filePath
+        self.totalBeads = totalBeads
+        self.openBeads = openBeads
+        self.closedBeads = closedBeads
+        self.openBeadIDs = openBeadIDs
+        self.coChanged = coChanged
     }
 }
 
@@ -190,6 +210,101 @@ public struct CoChangeResult: Codable, Sendable, Hashable {
     }
 
     public static let empty = CoChangeResult()
+}
+
+// MARK: - Clusters
+
+/// A group of beads bound together by shared commits, shared files or
+/// dependencies: one of bv's time-travel clusters (`robot-impact-network`).
+public struct BeadCluster: Codable, Sendable, Hashable, Identifiable {
+    public var clusterID: Int
+    public var label: String
+    public var centralBead: String
+    public var beadIDs: [String]
+    public var internalEdges: Int
+    public var externalEdges: Int
+    /// 0…1.
+    public var connectivity: Double
+    public var sharedFiles: [String]
+    public var totalCommits: Int
+
+    public var id: Int { clusterID }
+
+    private enum CodingKeys: String, CodingKey {
+        case label
+        case clusterID = "cluster_id"
+        case centralBead = "central_bead"
+        case beadIDs = "bead_ids"
+        case internalEdges = "internal_edges"
+        case externalEdges = "external_edges"
+        case connectivity = "internal_connectivity"
+        case sharedFiles = "shared_files"
+        case totalCommits = "total_commits"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clusterID = try c.decodeIfPresent(Int.self, forKey: .clusterID) ?? 0
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        centralBead = try c.decodeIfPresent(String.self, forKey: .centralBead) ?? ""
+        beadIDs = try c.decodeIfPresent([String].self, forKey: .beadIDs) ?? []
+        internalEdges = try c.decodeIfPresent(Int.self, forKey: .internalEdges) ?? 0
+        externalEdges = try c.decodeIfPresent(Int.self, forKey: .externalEdges) ?? 0
+        connectivity = try c.decodeIfPresent(Double.self, forKey: .connectivity) ?? 0
+        sharedFiles = try c.decodeIfPresent([String].self, forKey: .sharedFiles) ?? []
+        totalCommits = try c.decodeIfPresent(Int.self, forKey: .totalCommits) ?? 0
+    }
+
+    public init(
+        clusterID: Int, label: String, centralBead: String, beadIDs: [String],
+        internalEdges: Int = 0, externalEdges: Int = 0, connectivity: Double = 0,
+        sharedFiles: [String] = [], totalCommits: Int = 0
+    ) {
+        self.clusterID = clusterID
+        self.label = label
+        self.centralBead = centralBead
+        self.beadIDs = beadIDs
+        self.internalEdges = internalEdges
+        self.externalEdges = externalEdges
+        self.connectivity = connectivity
+        self.sharedFiles = sharedFiles
+        self.totalCommits = totalCommits
+    }
+}
+
+/// The clusters of bv's impact network: its `top_clusters` (the five largest)
+/// and the whole network's cluster count.
+public struct BeadClusters: Codable, Sendable, Hashable {
+    public var clusters: [BeadCluster]
+    public var clusterCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case stats
+        case clusters = "top_clusters"
+    }
+
+    private enum StatsKeys: String, CodingKey { case clusterCount = "cluster_count" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clusters = try c.decodeIfPresent([BeadCluster].self, forKey: .clusters) ?? []
+        let stats = try? c.nestedContainer(keyedBy: StatsKeys.self, forKey: .stats)
+        clusterCount = try stats?.decodeIfPresent(Int.self, forKey: .clusterCount) ?? clusters.count
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(clusters, forKey: .clusters)
+        var stats = c.nestedContainer(keyedBy: StatsKeys.self, forKey: .stats)
+        try stats.encode(clusterCount, forKey: .clusterCount)
+    }
+
+    public init() {
+        clusters = []
+        clusterCount = 0
+    }
+
+    public static let empty = BeadClusters()
 }
 
 // MARK: - Orphans

@@ -13,6 +13,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
     // History, read alongside the correlation walk.
     case orphans
     case hotspots
+    case clusters
     case correlationFeedback
     // Workspace analysis, read on every load.
     case labelHealth
@@ -43,6 +44,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         switch self {
         case .orphans: "Orphans"
         case .hotspots: "Hotspots"
+        case .clusters: "Clusters"
         case .correlationFeedback: "Correlation feedback"
         case .labelHealth: "Label health"
         case .labelFlow: "Label flow"
@@ -70,7 +72,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
     /// Read alongside the correlation walk, and forgotten with it.
     public var isHistory: Bool {
         switch self {
-        case .orphans, .hotspots, .correlationFeedback, .causality, .fileLookup, .patch: true
+        case .orphans, .hotspots, .clusters, .correlationFeedback, .causality, .fileLookup, .patch: true
         default: false
         }
     }

@@ -426,7 +426,7 @@ public final class ProjectStore: ObservableObject {
     /// Again of its unavailable state.
     public func retry(_ report: EngineReport) async {
         switch report {
-        case .orphans, .hotspots, .correlationFeedback:
+        case .orphans, .hotspots, .clusters, .correlationFeedback:
             await loadHistory(refresh: true)
         case .labelHealth, .labelFlow, .labelAttention, .repos, .triage, .triageFeedback:
             await reload(force: true)
@@ -467,6 +467,7 @@ public final class ProjectStore: ObservableObject {
     public private(set) var linkedCommits: [(bead: String, commit: CorrelatedCommit)] = []
     @Published public private(set) var orphans: OrphanReport = .empty
     @Published public private(set) var hotspots: FileHotspots = .empty
+    @Published public private(set) var clusters: BeadClusters = .empty
     @Published public private(set) var feedback: CorrelationFeedbackReport = .empty
     @Published public private(set) var historyLoaded = false { didSet { invalidateDerived() } }
 
@@ -2487,6 +2488,7 @@ public final class ProjectStore: ObservableObject {
         history = .empty
         orphans = .empty
         hotspots = .empty
+        clusters = .empty
         feedback = .empty
         forgetHistoryFailures()
         historyLoaded = false
@@ -2580,6 +2582,7 @@ public final class ProjectStore: ObservableObject {
             // on, so it is as wrong as an empty one.
             orphans = await fetch(.orphans) { try await engine.orphanCommits() } ?? .empty
             hotspots = await fetch(.hotspots) { try await engine.fileHotspots() } ?? .empty
+            clusters = await fetch(.clusters) { try await engine.beadClusters() } ?? .empty
             feedback =
                 await fetch(.correlationFeedback) { try await engine.correlationFeedback() }
                 ?? .empty
@@ -2594,6 +2597,7 @@ public final class ProjectStore: ObservableObject {
             history = .empty
             orphans = .empty
             hotspots = .empty
+            clusters = .empty
             feedback = .empty
             // The whole history is unavailable, and `historyError` says so
             // once; a failure per report under it would say it six times.

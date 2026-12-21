@@ -350,6 +350,12 @@ public actor BeadsEngine {
         try await call("file_hotspots", request: ["hotspots_limit": limit], as: FileHotspots.self)
     }
 
+    /// The clusters of beads bound by shared commits, files or dependencies
+    /// (bv's time-travel clusters, read from `robot-impact-network`).
+    public func beadClusters() async throws -> BeadClusters {
+        try await call("impact_network", request: [:], as: BeadClusters.self)
+    }
+
     /// Files that change alongside `path`.
     public func fileRelations(
         _ path: String, threshold: Double = 0.3, limit: Int = 20

@@ -361,6 +361,9 @@ func decodesHotspotsAndRelations() throws {
         """)
     #expect(hotspots.hotspots.first?.totalBeads == 4)
     #expect(hotspots.stats.totalFiles == 40)
+    // bv 0.28's peers are optional: a payload without them decodes to none.
+    #expect(hotspots.hotspots.first?.coChanged == [])
+    #expect(hotspots.hotspots.first?.openBeadIDs == [])
 
     let relations = try decode(
         CoChangeResult.self,
@@ -378,4 +381,48 @@ func decodesHotspotsAndRelations() throws {
         """)
     #expect(relations.relatedFiles.first?.correlation == 0.7)
     #expect(relations.relatedFiles.first?.filePath == "src/loader_test.go")
+}
+
+@Test("Hotspots decode their open beads and co-changed peers")
+func decodesHotspotPeers() throws {
+    let hotspots = try decode(
+        FileHotspots.self,
+        """
+        {
+          "hotspots": [
+            {"file_path": "src/loader.go", "total_beads": 4, "open_beads": 2,
+             "closed_beads": 2, "open_bead_ids": ["p-1", "p-7"],
+             "co_changed": ["src/loader_test.go", "src/model.go"]}
+          ],
+          "stats": {}
+        }
+        """)
+    #expect(hotspots.hotspots.first?.openBeadIDs == ["p-1", "p-7"])
+    #expect(hotspots.hotspots.first?.coChanged == ["src/loader_test.go", "src/model.go"])
+}
+
+@Test("The impact network's top clusters decode, with the whole network's count")
+func decodesClusters() throws {
+    let clusters = try decode(
+        BeadClusters.self,
+        """
+        {
+          "stats": {"total_nodes": 9, "cluster_count": 3},
+          "top_clusters": [
+            {"cluster_id": 1, "bead_ids": ["p-1", "p-2"], "label": "loader",
+             "internal_edges": 2, "external_edges": 1, "internal_connectivity": 0.5,
+             "central_bead": "p-1", "shared_files": ["src/loader.go"], "total_commits": 4}
+          ]
+        }
+        """)
+    #expect(clusters.clusterCount == 3)
+    #expect(clusters.clusters.first?.beadIDs == ["p-1", "p-2"])
+    #expect(clusters.clusters.first?.centralBead == "p-1")
+    #expect(clusters.clusters.first?.connectivity == 0.5)
+    #expect(clusters.clusters.first?.sharedFiles == ["src/loader.go"])
+
+    // No clusters is an empty list, and the count falls back to it.
+    let none = try decode(BeadClusters.self, "{}")
+    #expect(none.clusters.isEmpty)
+    #expect(none.clusterCount == 0)
 }

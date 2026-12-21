@@ -36,6 +36,9 @@ struct UnavailableReportTests {
         case .hotspots:
             await store.loadHistory(refresh: true)
             return store.hotspots.hotspots.isEmpty
+        case .clusters:
+            await store.loadHistory(refresh: true)
+            return store.clusters.clusters.isEmpty
         case .correlationFeedback:
             await store.loadHistory(refresh: true)
             return store.feedback.stats.totalFeedback == 0
@@ -185,7 +188,7 @@ struct UnavailableReportTests {
     /// in the inspector, where the store test asserts nothing is cached) and
     /// the Cloudflare instructions (a wizard step behind its own state).
     static let drawn: [EngineReport] = [
-        .orphans, .hotspots, .correlationFeedback, .labelHealth, .labelFlow,
+        .orphans, .hotspots, .clusters, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
         .searchPresets, .search, .sprints, .capacity, .recipes, .causality,
         .fileLookup,
@@ -204,6 +207,8 @@ struct UnavailableReportTests {
             return (AnyView(HistoryView(tab: .orphans)), wide, historyBody)
         case .hotspots:
             return (AnyView(HistoryView(tab: .hotspots)), wide, historyBody)
+        case .clusters:
+            return (AnyView(HistoryView(tab: .clusters)), wide, historyBody)
         case .correlationFeedback:
             // The header's counts, where "reviewed" sits.
             return (

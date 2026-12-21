@@ -116,6 +116,70 @@ struct HistoryViewTests {
         await store.close()
     }
 
+    /// Writes `files` and commits them together in `directory`.
+    private func commitFiles(_ files: [String], message: String, at date: String, in directory: URL) throws {
+        for file in files {
+            let url = directory.appendingPathComponent(file)
+            let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            try (existing + "// \(message)\n").write(to: url, atomically: true, encoding: .utf8)
+        }
+        for arguments in [["add"] + files, ["commit", "-q", "-m", message]] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = ["git"] + arguments
+            process.currentDirectoryURL = directory
+            process.environment = [
+                "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+                "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date,
+                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
+            ].merging(ProcessInfo.processInfo.environment) { mine, _ in mine }
+            process.standardOutput = Pipe()
+            process.standardError = Pipe()
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+        }
+    }
+
+    @Test("A hotspot lists its open beads and co-changed files; clusters draw")
+    func hotspotPeersAndClusters() async throws {
+        let (store, directory) = try await Fixture.historyStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Two more commits changing the file with a neighbour, so the pair
+        // clears bv's 0.5 co-change correlation.
+        try commitFiles(
+            ["Sources/IssueList.swift", "Sources/IssueRow.swift"], message: "Row for vbx-4",
+            at: "2026-08-04T10:00:00Z", in: directory)
+        try commitFiles(
+            ["Sources/IssueList.swift", "Sources/IssueRow.swift"], message: "Row again for vbx-4",
+            at: "2026-08-05T10:00:00Z", in: directory)
+        await store.loadHistory()
+
+        #expect(store.historyError == nil, "\(store.historyError ?? "")")
+        #expect(store.unavailableReason(.hotspots) == nil)
+        #expect(store.unavailableReason(.clusters) == nil)
+        let hotspot = try #require(
+            store.hotspots.hotspots.first { $0.filePath == "Sources/IssueList.swift" })
+        #expect(hotspot.openBeadIDs == ["vbx-4"])
+        #expect(hotspot.coChanged == ["Sources/IssueRow.swift"])
+        let cluster = try #require(store.clusters.clusters.first)
+        #expect(cluster.beadIDs.count >= 2)
+        #expect(!cluster.centralBead.isEmpty)
+
+        let region = CGRect(x: 0, y: 140, width: 900, height: 460)
+        let size = CGSize(width: 900, height: 600)
+        let hotspots = try Snapshot.render(
+            HistoryView(tab: .hotspots).environmentObject(store),
+            name: "history-hotspots-peers", size: size)
+        #expect(hotspots.inkCoverage(in: region) > 0.005, "the hotspot tab drew almost nothing")
+        let clusters = try Snapshot.render(
+            HistoryView(tab: .clusters).environmentObject(store),
+            name: "history-clusters", size: size)
+        #expect(clusters.inkCoverage(in: region) > 0.005, "the clusters tab drew almost nothing")
+        await store.close()
+    }
+
     /// Commits an empty commit in `directory`, as this repository's own root
     /// commit is.
     private func commitEmpty(in directory: URL) throws {
