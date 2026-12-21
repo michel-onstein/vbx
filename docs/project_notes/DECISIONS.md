@@ -2001,3 +2001,90 @@ after a relaunch. vbx-vnv.
   app from spawning bv), and the Recent Workspaces menu's existence filter
   still stats paths without a grant.
 - App Review is asked to approve read-write rather than read-only.
+
+---
+
+## ADR-032 — Self-update is Sparkle in the `.dmg` only, and waits on a key only the owner can make
+
+**Date:** 2026-12-21 · **Status:** Accepted, not built (waits on the owner's EdDSA key)
+
+**Context.** §17 and `FEATURE_PARITY.md` plan for a Sparkle 2 appcast, and
+until vbx-ab8k the parity matrix said it was built. Nothing exists: no Sparkle
+dependency, no feed, no update check. vbx-h1p4 asked whether the two channels
+can carry it at all, and to build it for the `.dmg` or record why not.
+
+Three things decide it.
+
+- **The App Store build cannot self-update.** App Review rejects an app that
+  downloads and installs its own updates; the store updates it. The sandbox is
+  not the obstacle — Sparkle 2 supports sandboxed apps through its XPC
+  services — the channel is.
+- **Every Sparkle update is signed twice.** Sparkle checks the new bundle's
+  Developer ID signature against the running one, *and* an EdDSA (ed25519)
+  signature over the archive against `SUPublicEDKey` in the app's
+  `Info.plist`. The private half is made once with Sparkle's `generate_keys`,
+  lives in the owner's login keychain, and signs every release from then on. It
+  cannot be rotated without shipping a release signed with the old key, and if
+  it is lost, every installed copy stops accepting updates.
+- **The feed needs a stable URL.** The repository is public and
+  `release.sh` already offers `gh release create` with the `.dmg`, so the
+  appcast can be one more asset of the newest release —
+  `https://github.com/michel-onstein/vbx/releases/latest/download/appcast.xml`
+  — with no hosting beyond GitHub. But no release has been published
+  (§17), so that URL serves nothing today.
+
+**Decision.**
+
+- **Sparkle ships in the Developer ID `.dmg` only.** `--app-store` neither links
+  nor embeds it, the same way it drops `vbx-cli` (ADR-010). That is a
+  build-time switch in `Package.swift`, not a runtime check: the store build
+  must not contain the framework at all.
+- **The EdDSA public key and the feed URL come from `signing.env`**
+  (`VBX_SPARKLE_PUBLIC_KEY`, `VBX_SPARKLE_FEED_URL`), like every other
+  account-specific value (ADR-009), and `--dmg` refuses to build without them
+  rather than shipping an updater that can never accept an update. The public
+  key is not secret, but it identifies the owner's signing key and nothing in
+  this repository invents one.
+- **`release.sh` signs and publishes the feed**: `sign_update` over the
+  notarized `.dmg`, an appcast entry carrying that signature and the tag's
+  version (`CFBundleVersion` is the commit count, which Sparkle compares), and
+  the appcast uploaded beside the `.dmg`. The cask then declares
+  `auto_updates true`, so `brew upgrade` leaves a self-updating install alone.
+- **Until the owner supplies the key, nothing is built.** An updater wired to a
+  placeholder key would be worse than none: every build carrying it would have
+  to be replaced by hand.
+
+**What the owner must supply** before the follow-up bead can be built:
+
+1. An EdDSA key pair from Sparkle's `generate_keys`, the private half kept in
+   the login keychain (and backed up — losing it strands every install), the
+   public half as `VBX_SPARKLE_PUBLIC_KEY` in `signing.env`.
+2. The feed URL as `VBX_SPARKLE_FEED_URL` — the GitHub "latest release" URL
+   above unless another host is preferred.
+3. A first published release for the feed to describe, which is the release
+   pipeline's existing open step (§17).
+
+**Alternatives.**
+
+- *Homebrew as the only update channel.* Rejected as the whole answer: it
+  covers only users who installed through the tap, and a `.dmg` user would
+  never hear of a release. It remains the channel for cask installs that
+  predate Sparkle.
+- *An in-app "a newer version exists" check against the GitHub releases API,
+  with no installer.* Rejected: it is a second, weaker update mechanism to
+  retire once Sparkle lands, and it tells the user to do by hand what Sparkle
+  would do for them.
+- *Build Sparkle now with the key left empty.* Rejected for the reason above —
+  an installed copy cannot be taught a key after the fact.
+
+**Consequences.**
+
+- The feature-parity row stays **Not built**, and now cites this ADR as the
+  reason; vbx-h1p4 is done by the decision, and the build is a follow-up bead.
+- When it is built, Sparkle becomes the first third-party Swift dependency:
+  its licence joins the acknowledgements (`build-notices.py --check`), the
+  bundle gains nested code (`Sparkle.framework` with its `Autoupdate`,
+  `Updater.app` and XPC services) that must be signed inside-out before the
+  bundle, as `lipo`'s output already is (ADR-012), and the packaging tests
+  assert the framework is present in the `.dmg` build and absent from the
+  `.pkg`.

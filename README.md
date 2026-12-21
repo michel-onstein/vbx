@@ -235,7 +235,7 @@ with `library 'vbxgo' not found`.
 | Universal binary (arm64 + x86_64), implied by every distribution build | ✅ |
 | Release pipeline: tag → universal → notarized `.dmg` → rendered cask | ✅ `scripts/release.sh` |
 | Homebrew cask | ❌ The cask is generated; nothing is published, so `brew install` does not work yet |
-| Sparkle appcast | ❌ Not yet |
+| Sparkle appcast | ❌ Not yet — `.dmg` only, waiting on a signing key (ADR-032) |
 | Multi-repo workspaces | ✅ |
 
 ## View snapshots

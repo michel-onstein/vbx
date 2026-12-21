@@ -220,7 +220,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Cross-repository dependency edges | Graph edges styled as cross-repo | Engine + Native | 3 |
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
-| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
+| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; "Cut…" previews through `check_dep` | Engine + Native | 4 |
 | Top-k set (`advanced_insights.topk_set`) | Insights panel "Best beads to finish" (vbx-v71u.10) | Engine + Native | 4 |
 | Critical k-paths (`advanced_insights.k_paths`) | Insights panel "Critical paths" (vbx-v71u.10) | Engine + Native | 4 |
 | Parallel cut (`advanced_insights.parallel_cut`) | Insights panel "Parallel cut" (vbx-v71u.10) | Engine + Native | 4 |
@@ -347,7 +347,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Shortcuts sidebar (`;`) | Menu bar, `⌘/` shortcuts sheet, `⌘K` palette | Native | 2 |
 | Help overlay (`?`) | Searchable Help menu | Native | 2 |
 | Interactive tutorial with progress | Onboarding window with persisted progress | Native | 7 |
-| Update modal | Sparkle 2 | Native | 7 |
+| Update modal | **Not built**: Sparkle 2's, `.dmg` only (ADR-032) | Native | 7 |
 | Agent prompt modal | Prompt-builder sheet | Engine + Native | 6 |
 | Context-sensitive shortcut filtering | Palette scopes to the active view | Native | 2 |
 | Adaptive layout engine (terminal size) | Native responsive layout, split-view collapse, full-screen | Native | 2 |
@@ -429,7 +429,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | Shell script emission (`--emit-script`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |
 | Hooks around export phases (`.bv/hooks.yaml`, `--no-hooks`) | ✓ `vbx-cli --export` / `--export-md` run bv's own `pkg/hooks` around the write — pre-export before it (a failure aborts, exit 1), post-export after it (`on_error: fail` exits 1 after the summary), bv's `BV_*` environment with credential-bearing variables scrubbed — and `--no-hooks` skips them. Since bv v0.27.0 a hook runs only for the digest the user reviewed: `--trust-hooks DIGEST` (and `--hook-env NAME` for each ambient variable a hook may read), refused before anything runs or is written otherwise, and an unreadable `hooks.yaml` is an error, not a warning. `bv --hooks-info`, which prints the digest, is not ported — take it from bv. Output, exit status, file and each hook's effects match bv in `parity-check.py` (vbx-uos, vbx-987b.1.5). **Security:** a hook is a command the repository configures, run through `sh -c` with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass `--no-hooks` there. The app runs none (§9) | Engine + Native | — |
 | `AGENTS.md` / `CLAUDE.md` blurb management | **Not built**: no menu item | Engine + Native | 7 |
-| Self-update engine | **Not built**: Sparkle 2 with a signed appcast (README: "Not yet") | Native | 7 |
+| Self-update engine | **Not built**: Sparkle 2 with a signed appcast, in the Developer ID `.dmg` only — the App Store updates its own build. Waits on the owner's EdDSA key and feed URL (ADR-032) | Native | 7 |
 
 ---
 

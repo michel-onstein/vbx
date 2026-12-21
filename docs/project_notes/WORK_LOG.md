@@ -12,6 +12,21 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 `vbx-cli` has the two commands over it (modifiers and `--brief` already named them in `ModifierRules`). Parity
 compares both with bv on every fixture. Test: `TestTriageGroupsByTrackAndByLabelOnRequest`.
 
+## 2026-12-21 — Self-update decided: Sparkle, `.dmg` only, waiting on a key (vbx-h1p4)
+
+ADR-032 records that Sparkle 2 ships in the Developer ID `.dmg` and never in the App Store build, that its EdDSA
+public key and feed URL come from `signing.env`, and that nothing is built until the owner generates the key pair —
+an updater shipped with a placeholder key can never accept an update. `FEATURE_PARITY.md`, §17 and the README now
+cite it; the update rows stay **Not built**.
+
+## 2026-12-21 — Dependency edits from the graph and the cycle cuts (vbx-p2vc)
+
+The graph's context menu (on the hovered bead, else the selected one) offers "Add Dependency…" and a "Remove
+Dependency" submenu listing the bead's blocking edges, those inside a cycle first and marked "(cycle cut)". Insights'
+Cycle cuts panel gets a "Cut…" button per suggested edge. All three open the Inspector's `DependencyEditSheet`, so the
+engine's `check_dep` verdict comes before `br` writes anything, and an unavailable check still never reads as safe.
+`GraphDependencyMenu.removable` is the one place the list is built, tested in `DependencyEditingTests`.
+
 ## 2026-12-21 — HistoryView tests stable under --filter (vbx-8vr9)
 
 `ProjectStore.loadHistory()` now awaits the walk the open started in the background instead of returning at its
