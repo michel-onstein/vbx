@@ -300,6 +300,56 @@ struct SprintTests {
 
     // MARK: - Rendering
 
+    @Test("The sprint list carries status, and the capacity its Graham bounds")
+    func statusAndCapacityLoad() async {
+        let store = await sprintsFixtureStore()
+        let sprint = store.sprints.sprints.first { $0.id == "spr-sprint-2" }
+        #expect(sprint?.status == "completed")
+        #expect(sprint?.statusLabel == "Completed")
+        #expect(sprint?.onTrack == false)
+        #expect(sprint?.atRiskCount == 7)
+        #expect(sprint?.percentComplete == 30)
+        let low = store.capacity.grahamMinDays
+        let high = store.capacity.grahamMaxDays
+        #expect(low != nil && high != nil && low! <= high!)
+        #expect(store.capacity.claimableCount != nil)
+        await store.close()
+    }
+
+    @Test("Each open sprint bead has an ETA from the engine")
+    func perBeadForecastLoads() async {
+        let store = await sprintsFixtureStore()
+        let ids = Set(store.sprintForecast.forecasts.map(\.issueID))
+        // Open beads are forecast, closed ones are not.
+        #expect(ids.contains("spr-10"))
+        #expect(!ids.contains("spr-1"))
+        let item = store.sprintForecast.forecast(for: "spr-10")
+        #expect(item?.etaDate != nil)
+        #expect((item?.confidence ?? -1) >= 0)
+        await store.close()
+    }
+
+    @Test("The beads section draws ETA rows, and says when there is nothing to forecast")
+    func rendersBeadsSection() async throws {
+        let store = await sprintsFixtureStore()
+        let size = CGSize(width: 800, height: 320)
+        let rows = try Snapshot.render(
+            SprintBeadsSection(forecast: store.sprintForecast, atRisk: store.burndown.atRisk)
+                .environmentObject(store),
+            name: "sprint-beads", size: size)
+        let none = try Snapshot.render(
+            SprintBeadsSection(forecast: .empty, atRisk: nil).environmentObject(store),
+            name: "sprint-beads-none", size: size)
+        #expect(rows.inkCoverage() > none.inkCoverage() * 2)
+        #expect(none.inkCoverage() > 0.001)
+
+        let dashboard = try Snapshot.render(
+            SprintView().environmentObject(store), name: "sprint-dashboard-beads",
+            size: CGSize(width: 900, height: 1200))
+        #expect(dashboard.inkCoverage() > 0.01)
+        await store.close()
+    }
+
     @Test("The sprint dashboard renders with a sprint")
     func rendersWithSprint() async throws {
         let (store, directory) = try await sprintStore()

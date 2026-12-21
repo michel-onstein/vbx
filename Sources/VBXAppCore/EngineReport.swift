@@ -35,6 +35,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case search
     case sprints
     case capacity
+    case sprintForecast
     case recipes
     case revisions
     // Read for one bead, path or commit.
@@ -68,6 +69,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .search: "Hybrid ranking"
         case .sprints: "Sprints"
         case .capacity: "Capacity"
+        case .sprintForecast: "Sprint ETAs"
         case .recipes: "Recipes"
         case .revisions: "Revisions"
         case .causality: "Causal chain"

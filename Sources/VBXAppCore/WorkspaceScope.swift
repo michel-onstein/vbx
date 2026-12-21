@@ -37,6 +37,7 @@ struct WorkspaceScope {
     var sprints: SprintList = .empty
     var burndown: Burndown = .empty
     var capacity: Capacity = .empty
+    var sprintForecast: SprintForecast = .empty
     var sprintError: String?
     var selectedSprintID: String = ""
 

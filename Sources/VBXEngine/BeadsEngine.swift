@@ -518,6 +518,14 @@ public actor BeadsEngine {
         return try await call("capacity", request: req, as: Capacity.self)
     }
 
+    /// The ETA of each open bead in one sprint (`--forecast-sprint`).
+    public func sprintForecast(sprintID: String, agents: Int = 1) async throws -> SprintForecast {
+        try await call(
+            "forecast",
+            request: ["target": "all", "forecast_sprint": sprintID, "agents": agents],
+            as: SprintForecast.self)
+    }
+
     // MARK: - Recipes
 
     /// Every recipe, built-in and project-defined.

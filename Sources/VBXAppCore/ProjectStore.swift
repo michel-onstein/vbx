@@ -453,7 +453,7 @@ public final class ProjectStore: ObservableObject {
             await loadSearchPresets()
         case .search:
             await runEngineSearch()
-        case .sprints:
+        case .sprints, .sprintForecast:
             await loadSprints()
         case .capacity:
             await loadCapacity()
@@ -580,6 +580,8 @@ public final class ProjectStore: ObservableObject {
     public private(set) var sprints: SprintList { get { scope.sprints } set { scope.sprints = newValue } }
     public private(set) var burndown: Burndown { get { scope.burndown } set { scope.burndown = newValue } }
     public private(set) var capacity: Capacity { get { scope.capacity } set { scope.capacity = newValue } }
+    /// The selected sprint's per-bead ETAs.
+    public private(set) var sprintForecast: SprintForecast { get { scope.sprintForecast } set { scope.sprintForecast = newValue } }
     public private(set) var sprintError: String? { get { scope.sprintError } set { scope.sprintError = newValue } }
     /// Which sprint the dashboard is showing. Empty means the active one.
     public var selectedSprintID: String { get { scope.selectedSprintID } set { scope.selectedSprintID = newValue } }
@@ -1702,6 +1704,7 @@ public final class ProjectStore: ObservableObject {
         // is on record as one.
         guard !sprints.sprints.isEmpty else {
             burndown = .empty
+            sprintForecast = .empty
             await loadCapacity()
             return
         }
@@ -1711,10 +1714,18 @@ public final class ProjectStore: ObservableObject {
             let fresh = try await engine.burndown(sprintID: target)
             guard isCurrent(generation) else { return }
             burndown = fresh
+            // Per-bead ETAs for the sprint the burndown resolved to, so
+            // `current` and a named sprint read the same way.
+            let forecast = await fetch(.sprintForecast) {
+                try await engine.sprintForecast(sprintID: fresh.sprintID, agents: capacityAgents)
+            } ?? .empty
+            guard isCurrent(generation) else { return }
+            sprintForecast = forecast
         } catch {
             guard isCurrent(generation) else { return }
             // The commonest case by far: sprints exist but none spans today.
             burndown = .empty
+            sprintForecast = .empty
             sprintError = error.localizedDescription
         }
         await loadCapacity()

@@ -89,6 +89,23 @@ struct UnavailableReportTests {
         case .sprints:
             await store.loadSprints()
             return store.sprints.sprints.isEmpty
+        case .sprintForecast:
+            // The ETAs are read for a sprint, which these fixtures have none
+            // of: write one into the workspace copy and reopen it.
+            if store.sprints.sprints.isEmpty, let directory = store.workspaceDirectory {
+                let line =
+                    #"{"id":"s1","name":"S","start_date":"2026-01-01T00:00:00Z","#
+                    + #""end_date":"2026-12-31T00:00:00Z","bead_ids":["vbx-4","vbx-12"]}"# + "\n"
+                try? line.write(
+                    toFile: directory + "/.beads/sprints.jsonl", atomically: true,
+                    encoding: .utf8)
+                let failures = store.injectedFailures
+                await store.open(path: directory)
+                store.injectedFailures = failures
+            }
+            store.selectedSprintID = "s1"
+            await store.loadSprints()
+            return store.sprintForecast.forecasts.isEmpty
         case .capacity:
             await store.loadCapacity()
             return store.capacity.openIssueCount == 0
@@ -274,7 +291,7 @@ struct UnavailableReportTests {
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
         case .revisions, .unblocks, .dependencyCheck, .whatIf, .patch, .cloudflareInstructions,
-            .listSignals:
+            .listSignals, .sprintForecast:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }
