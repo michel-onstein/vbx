@@ -30,7 +30,7 @@ claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
 `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help`, the
 correlation explain, confirm and reject commands, `--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
-what-if mode, the Robot protocol reference, the briefs, graph export, script
+Robot protocol reference, the briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.
 
 **Except the bv 0.21–0.25 additions.** The engine runs on bv v0.30.0, and the
@@ -282,7 +282,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | bv 0.30 Alerts Hygiene tab | **Built** — the Alerts panel's second tab lists the engine's `suggest` findings (type, confidence, reason, related bead, bv's command shown verbatim); a failed read is "Hygiene suggestions unavailable" (vbx-v71u.12) | Engine + Native | — |
 | Dependency suggestions | **Built** (vbx-v71u.11) — the Inspector's Hygiene section lists the suggestions naming the bead, `missing_dependency` among them, with bv's reason | Engine + Native | 4 |
 | Label suggestions | **Built** (vbx-v71u.11) — a `label_suggestion` naming the bead shows in the Inspector's Hygiene section | Engine + Native | 4 |
-| What-if analysis | **Batch built** (vbx-v71u.4): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. **Not built**: the Graph "what if this closes" mode for one bead; `vbx-cli --robot-whatif` has it | Engine + Native | 4 |
+| What-if analysis | **Built** (vbx-v71u.4 batch): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. The Graph's **What if completed** switch simulates completing the selected bead or beads and rings what the engine says becomes ready (vbx-ax74); `vbx-cli --robot-whatif` has it too | Engine + Native | 4 |
 | Risk scoring | Insights, the Sprint view's at-risk list, and the list's Risk and ETA columns, sortable as bv's `Risk ↓` / `ETA ↑` (engine `list_signals`, vbx-v71u.5) | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
 | Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's `feedback.json` lives in its `.bv` directory, and `vbx-cli` and the app read the same file (vbx-987b.1.2, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |

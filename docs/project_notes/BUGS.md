@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-21 — HistoryView tests failed when run alone (vbx-8vr9)
+
+**Symptom:** under `swift test --filter HistoryViewTests`, "The fixture inside this repository has a history of events"
+and "A reload marks the correlation report stale" failed with `historyLoaded == false` and no error; both passed in the
+full suite. **Cause:** `open` starts the correlation walk in the background, and the public `loadHistory()` returned
+at its `historyLoading` guard while that walk was still running, so a caller that awaited it still saw an unloaded
+report. The full suite's timing let the background walk finish first. **Fix:** `loadHistory()` awaits an in-flight
+background walk before its own check. **Regression test:** `loadHistory waits for the walk the open started rather than
+returning early` (`Tests/VBXUITests/HistoryViewTests.swift`), plus the two tests above, now stable under `--filter`.
+
 ## 2026-12-21 — Saving a recipe from the app deleted its bv 0.30 filters and export defaults (vbx-v71u.6)
 
 **Symptom:** a `.beads/recipes/*.yaml` recipe using bv 0.30's `type`, `assignee` or `repo` filters, or an `export`

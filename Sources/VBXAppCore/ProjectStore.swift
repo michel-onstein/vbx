@@ -2287,6 +2287,16 @@ public final class ProjectStore: ObservableObject {
         return await fetch(.whatIf) { try await engine.whatIfBatch(ids) }
     }
 
+    /// The engine's what-if for completing one or more beads, for the graph's
+    /// what-if mode — the same engine call as ``whatIf(_:)``, which needs two
+    /// or more. One id gets bv's single result, whose `delta` has the shape
+    /// the batch result's does, so ``WhatIfBatch`` decodes both. Nil when the
+    /// engine could not answer, with the reason under ``EngineReport/whatIf``.
+    public func simulateCompleting(_ ids: [Issue.ID]) async -> WhatIfBatch? {
+        guard !ids.isEmpty else { return nil }
+        return await fetch(.whatIf) { try await engine.whatIfBatch(ids) }
+    }
+
     /// Writes the dependency edit a ``DependencyCheck`` approved, through `br`.
     ///
     /// Refuses a verdict the engine did not allow, so the write can only follow
@@ -2689,7 +2699,15 @@ public final class ProjectStore: ObservableObject {
     ///
     /// Idempotent, so a view can call it from `.task` on every appearance
     /// without paying for a second walk. Pass `refresh` to force one.
+    ///
+    /// **Returns only once the report is there.** A walk the open started in
+    /// the background is awaited rather than skipped: the `historyLoading`
+    /// guard below drops a second caller, and a caller that returned with the
+    /// report still empty read `historyLoaded == false` — which is how two
+    /// tests failed under `--filter` and passed in the full suite, where the
+    /// timing happened to let the background walk finish first (vbx-8vr9).
     public func loadHistory(refresh: Bool = false) async {
+        if historyLoading, !refresh, let task = historyTask { await task.value }
         await loadHistory(refresh: refresh, generation: historyGeneration)
     }
 
