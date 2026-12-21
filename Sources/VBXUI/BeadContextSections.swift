@@ -11,6 +11,8 @@ import VBXCore
 /// holds, because `.task` does not run in a snapshot.
 struct BeadContextSections: View {
     let context: BeadContext
+    /// The bead's ETA forecast; nil when none, or not read.
+    var forecast: BeadForecast?
     let store: ProjectStore
 
     private var alertsUnavailable: Bool {
@@ -22,17 +24,36 @@ struct BeadContextSections: View {
         context.suggestions == nil && store.unavailableReason(.hygiene) != nil
     }
 
+    private var forecastUnavailable: Bool {
+        forecast == nil && store.unavailableReason(.beadForecast) != nil
+    }
+
     var body: some View {
         let alerts = context.alerts ?? []
         let suggestions = context.suggestions ?? []
         let milestones = context.milestones
         let cycle = context.cycleTimes
         let any =
-            alertsUnavailable || hygieneUnavailable || !alerts.isEmpty
+            !(forecast?.rows.isEmpty ?? true) || forecastUnavailable || alertsUnavailable || hygieneUnavailable || !alerts.isEmpty
             || !suggestions.isEmpty || !milestones.isEmpty || !cycle.isEmpty
         if any {
             VStack(alignment: .leading, spacing: 16) {
                 Divider()
+                if forecastUnavailable {
+                    unavailable("Forecast", .beadForecast)
+                } else if let forecast, !forecast.rows.isEmpty {
+                    block("Forecast") {
+                        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
+                            ForEach(forecast.rows, id: \.name) { r in
+                                GridRow {
+                                    Text(r.name).foregroundStyle(.secondary)
+                                    Text(r.text).monospacedDigit()
+                                }
+                            }
+                        }
+                        .font(.caption)
+                    }
+                }
                 if alertsUnavailable {
                     unavailable("Alerts", .alerts)
                 } else if !alerts.isEmpty {
