@@ -12,6 +12,13 @@ Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `
 `RobotCommandCatalog`. The catalog is the one hand-kept part, because `robotCommands` lives in the executable target;
 `RobotProtocolReferenceTests` reads that table's source and fails when the two differ.
 
+## 2026-12-21 — Self-update decided: Sparkle, `.dmg` only, waiting on a key (vbx-h1p4)
+
+ADR-032 records that Sparkle 2 ships in the Developer ID `.dmg` and never in the App Store build, that its EdDSA
+public key and feed URL come from `signing.env`, and that nothing is built until the owner generates the key pair —
+an updater shipped with a placeholder key can never accept an update. `FEATURE_PARITY.md`, §17 and the README now
+cite it; the update rows stay **Not built**.
+
 ## 2026-12-21 — Dependency edits from the graph and the cycle cuts (vbx-p2vc)
 
 The graph's context menu (on the hovered bead, else the selected one) offers "Add Dependency…" and a "Remove

@@ -736,7 +736,7 @@ Native affordances that replace TUI mechanics:
 | **Recipes** | Sidebar section + editor | `List` + a form-based recipe editor | Built-in and user recipes; applying one sets filter, sort, and view atomically |
 | **Time travel** | Revision scrubber | Toolbar control + diff badges | Scrubber over recent commits; badges tint rows |
 | **Tutorial** | Onboarding window | A separate `WindowGroup` with progress | Sections mirror `bv`'s; progress persisted; each view links to "learn this view" |
-| **Update modal** | Sparkle | Sparkle 2 | Native, signed, delta updates |
+| **Update modal** | Sparkle | Sparkle 2 | Native, signed, delta updates; `.dmg` only, not built (ADR-032) |
 | **Agent prompt / cass modals** | Sheets | SwiftUI sheets | Copy-to-clipboard prompt builder; cass session preview |
 
 ### 10.3 Keyboard model
@@ -988,8 +988,11 @@ repository: there is no tagged release, no published `.dmg`, and no
 See [ADR-012](project_notes/DECISIONS.md) for why the cask goes to a personal
 tap rather than `homebrew/homebrew-cask`.
 
-Not built: the **Sparkle appcast**. The diagram above describes the intended end
-state, not today's pipeline — there is no xcframework, and `build-app.sh`
+Not built: the **Sparkle appcast**. [ADR-032](project_notes/DECISIONS.md)
+decides it ships in the `.dmg` only — the App Store updates its own build — and
+that it waits on an EdDSA signing key and a feed URL only the owner can supply,
+because an updater shipped with a placeholder key can never accept an update.
+The diagram above describes the intended end state, not today's pipeline — there is no xcframework, and `build-app.sh`
 assembles the bundle directly from SwiftPM output rather than through
 `xcodebuild archive`.
 
