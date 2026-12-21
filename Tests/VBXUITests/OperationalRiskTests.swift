@@ -110,4 +110,59 @@ struct OperationalRiskTests {
         #expect(cuts.reason == "too large")
         #expect(cuts.cuts.first?.collateral == 1)
     }
+
+    @Test("The store reads bv 0.30's top-k set, k-paths and parallel cut")
+    func advancedInsights() async throws {
+        let store = await Fixture.loadedStore()
+        let risk = try #require(store.operationalRisk, "\(store.unavailable)")
+        let topK = try #require(risk.topK)
+        #expect(topK.status.isUsable)
+        #expect(!topK.items.isEmpty)
+        #expect(topK.items.map(\.marginalGain).reduce(0, +) == topK.totalGain)
+        let paths = try #require(risk.kPaths)
+        #expect(paths.paths.first.map { $0.length == $0.issueIDs.count } == true)
+        let cut = try #require(risk.parallelCut)
+        #expect(cut.suggestions.first.map { $0.parallelGain >= 1 } == true)
+        await store.close()
+    }
+
+    @Test("The advanced-insight panels draw the engine's data")
+    func advancedPanelsDraw() async throws {
+        let store = await Fixture.loadedStore()
+        let size = CGSize(width: 520, height: 260)
+        let region = CGRect(origin: .zero, size: size)
+        let panels: [(String, AnyView)] = [
+            ("top-k", AnyView(TopKPanel().environmentObject(store))),
+            ("k-paths", AnyView(KPathsPanel().environmentObject(store))),
+            ("parallel-cut", AnyView(ParallelCutPanel().environmentObject(store))),
+        ]
+        for (name, view) in panels {
+            let image = try Snapshot.render(view, name: "advanced-insights-\(name)", size: size)
+            #expect(image.inkCoverage(in: region) > 0.01, "\(name) drew nothing")
+        }
+        await store.close()
+    }
+
+    @Test("The advanced insights decode, and a skipped section is not usable")
+    func advancedDecoding() throws {
+        let json = """
+            {"advanced_insights": {
+              "topk_set": {"status": {"state": "available", "capped": true},
+                "items": [{"id": "a", "title": "A", "marginal_gain": 3, "unblocks": ["b"]}],
+                "total_gain": 3},
+              "k_paths": {"status": {"state": "skipped", "reason": "too large"},
+                "paths": [{"rank": 1, "length": 2, "issue_ids": ["a", "b"]}]},
+              "parallel_cut": {"status": {"state": "computed"},
+                "suggestions": [{"id": "a", "title": "A", "parallel_gain": 2,
+                  "enabled_tracks": ["b", "c"]}], "max_parallel": 4}}}
+            """
+        let risk = try JSONDecoder().decode(OperationalRisk.self, from: Data(json.utf8))
+        #expect(risk.topK?.items.first?.marginalGain == 3)
+        #expect(risk.topK?.status.capped == true)
+        #expect(risk.kPaths?.status.isUsable == false)
+        #expect(risk.kPaths?.status.reason == "too large")
+        #expect(risk.kPaths?.paths.first?.issueIDs == ["a", "b"])
+        #expect(risk.parallelCut?.suggestions.first?.enabledTracks == ["b", "c"])
+        #expect(risk.parallelCut?.maxParallel == 4)
+    }
 }

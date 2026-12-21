@@ -553,6 +553,30 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 <td>4</td>
 </tr>
 <tr>
+<td>Top-k set (<code>advanced_insights.topk_set</code>)</td>
+<td>Insights panel "Best beads to finish" (vbx-v71u.10)</td>
+<td>Engine + Native</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Critical k-paths (<code>advanced_insights.k_paths</code>)</td>
+<td>Insights panel "Critical paths" (vbx-v71u.10)</td>
+<td>Engine + Native</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Parallel cut (<code>advanced_insights.parallel_cut</code>)</td>
+<td>Insights panel "Parallel cut" (vbx-v71u.10)</td>
+<td>Engine + Native</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Global capacity and label cascades in the report</td>
+<td><code>export_report</code> in markdown, HTML and JSON, as bv's (vbx-987b.4.7); no Insights panel</td>
+<td>Engine</td>
+<td>—</td>
+</tr>
+<tr>
 <td>Live reload (fsnotify + debounce)</td>
 <td>FSEvents watcher, hash-gated reload</td>
 <td>Native</td>
@@ -802,6 +826,12 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 <td><strong>Not built</strong> in the Inspector (no "Possible duplicates" section); the Alerts panel shows the <code>potential_duplicate</code> alert type</td>
 <td>Engine + Native</td>
 <td>4</td>
+</tr>
+<tr>
+<td>bv 0.30 per-bead context</td>
+<td><strong>Built</strong> (vbx-v71u.11) — the Inspector lists the alerts naming the bead, its hygiene suggestions, history milestones and cycle time; a failed alerts or hygiene read shows a dash with the reason, and a section the engine left empty is hidden. <strong>Not built</strong>: <code>blocked_hours</code> — bv's Go correlation record carries no such field (only its web viewer reads one)</td>
+<td>Engine + Native</td>
+<td>—</td>
 </tr>
 <tr>
 <td>bv 0.30 Alerts Hygiene tab</td>

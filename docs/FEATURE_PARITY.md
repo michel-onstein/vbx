@@ -222,6 +222,10 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
 | Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
+| Top-k set (`advanced_insights.topk_set`) | Insights panel "Best beads to finish" (vbx-v71u.10) | Engine + Native | 4 |
+| Critical k-paths (`advanced_insights.k_paths`) | Insights panel "Critical paths" (vbx-v71u.10) | Engine + Native | 4 |
+| Parallel cut (`advanced_insights.parallel_cut`) | Insights panel "Parallel cut" (vbx-v71u.10) | Engine + Native | 4 |
+| Global capacity and label cascades in the report | `export_report` in markdown, HTML and JSON, as bv's (vbx-987b.4.7); no Insights panel | Engine | — |
 | Live reload (fsnotify + debounce) | FSEvents watcher, hash-gated reload | Native | 2 |
 | Polling fallback (`BV_FORCE_POLLING`) | Auto-detected network volumes; Settings override | Native | 2 |
 | Background snapshot worker | Always-on: the engine runs off the main actor by construction | Engine + Native | 1 |
@@ -275,6 +279,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | bv 0.25 alert types (`velocity_drop`, `high_impact_unblock`, `abandoned_claim`, `potential_duplicate`, `priority_mismatch`, `scope_creep`) with `suggested_action` and `labels` | **Built** — bv's `drift.Calculator` emits them through the engine and `vbx-cli`, parity-checked. The Alerts panel names each type with its own symbol (unknown types fall back to a generic one), shows `suggested_action` verbatim under each alert, `labels` as chips, and `related_issue_id` as a bead link; its label picker offers the bead labels `--alert-label` matches; a notification carries the action (vbx-fc7) | Engine + Native | — |
 | Baseline save / show / drift check | Toolbar menu + Alerts integration | Engine + Native | 4 |
 | Duplicate detection | **Not built** in the Inspector (no "Possible duplicates" section); the Alerts panel shows the `potential_duplicate` alert type | Engine + Native | 4 |
+| bv 0.30 per-bead context | **Built** (vbx-v71u.11) — the Inspector lists the alerts naming the bead, its hygiene suggestions, history milestones and cycle time; a failed alerts or hygiene read shows a dash with the reason, and a section the engine left empty is hidden. **Not built**: `blocked_hours` — bv's Go correlation record carries no such field (only its web viewer reads one) | Engine + Native | — |
 | bv 0.30 Alerts Hygiene tab | **Built** — the Alerts panel's second tab lists the engine's `suggest` findings (type, confidence, reason, related bead, bv's command shown verbatim); a failed read is "Hygiene suggestions unavailable" (vbx-v71u.12) | Engine + Native | — |
 | Dependency suggestions | **Not built**: the Inspector "Suggested dependencies" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
 | Label suggestions | **Not built**: the Inspector "Suggested labels" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
