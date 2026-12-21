@@ -1794,17 +1794,27 @@ def run_agents_steps(binary: str, entry: dict, scratch: Path) -> list:
     return results
 
 
-def agents_differences(vbx_run: list, bv_run: list, steps: list) -> list[str]:
+def agents_differences(vbx_run: list, bv_run: list,
+                       steps: list) -> tuple[list[str], list[tuple[str, str]]]:
+    """Undeclared differences, and the steps declared because bv found no `tru`
+    for --toon and printed JSON — where only the exit status is compared."""
     found: list[str] = []
+    declared: list[tuple[str, str]] = []
     for number, (v, b) in enumerate(zip(vbx_run[:-1], bv_run[:-1]), 1):
         step = steps[number - 1]
         shown = " ".join(step["args"] if isinstance(step, dict) else step)
+        compared = ("exit", "stdout", "stderr")
+        if BV_TRU_FALLBACK in b[2]:
+            compared = ("exit",)
+            declared.append((f"step {number} ({shown}) stdout and stderr",
+                             "bv found no `tru` and fell back to JSON; "
+                             "TOON is compared only where `tru` is installed"))
         for what, left, right in zip(("exit", "stdout", "stderr"), v, b):
-            if left != right:
+            if what in compared and left != right:
                 found.append(f"step {number} ({shown}) {what}: {left!r} vs {right!r}")
     if vbx_run[-1] != bv_run[-1]:
         found.append(f"final AGENTS.md: {vbx_run[-1]!r} vs {bv_run[-1]!r}")
-    return found
+    return found, declared
 
 
 def compare_agents(entry: dict, vbx: str, bv: str, workspace: Path,
@@ -1812,7 +1822,7 @@ def compare_agents(entry: dict, vbx: str, bv: str, workspace: Path,
     with tempfile.TemporaryDirectory(prefix="vbx-parity-agents-") as scratch:
         vbx_run = run_agents_steps(vbx, entry, Path(scratch) / "vbx")
         bv_run = run_agents_steps(bv, entry, Path(scratch) / "bv")
-    return agents_differences(vbx_run, bv_run, entry["steps"]), []
+    return agents_differences(vbx_run, bv_run, entry["steps"])
 
 
 def run_export(binary: str, flag: str, args: list[str], places: dict[str, str],

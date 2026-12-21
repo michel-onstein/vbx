@@ -1477,6 +1477,24 @@ def test_describe_without_tru_is_declared(parity) -> None:
           any("stdout differs" in d for d in compared), f"{compared}")
 
 
+
+def test_agents_without_tru_is_declared(parity) -> None:
+    print("\n--agents-add --toon where bv has no tru")
+    steps = [["--agents-add", "--json"], ["--agents-add", "--toon"]]
+    json_out = (0, '{"action":"add"}\n', "")
+    vbx_run = [json_out, (0, "action: add\n", ""), "# Project\n"]
+    bv_run = [json_out, (0, '{"action":"add"}\n', parity.BV_TRU_FALLBACK + "\n"), "# Project\n"]
+    undeclared, declared = parity.agents_differences(vbx_run, bv_run, steps)
+    check("bv's JSON fallback is declared, not a difference",
+          undeclared == [] and len(declared) == 1 and "tru" in declared[0][1], f"{undeclared} {declared}")
+    bv_run[1] = (1, '{"action":"add"}\n', parity.BV_TRU_FALLBACK + "\n")
+    undeclared, _ = parity.agents_differences(vbx_run, bv_run, steps)
+    check("the exit status is still compared", any("exit" in d for d in undeclared), f"{undeclared}")
+    bv_run[1] = (0, '{"action":"add"}\n', "")
+    undeclared, declared = parity.agents_differences(vbx_run, bv_run, steps)
+    check("without the fallback warning the bytes are still compared",
+          declared == [] and any("stdout" in d for d in undeclared), f"{undeclared}")
+
 def main() -> int:
     parity = load_parity()
     test_modifier_rules(parity)
@@ -1510,6 +1528,7 @@ def main() -> int:
     test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)
     test_describe_without_tru_is_declared(parity)
+    test_agents_without_tru_is_declared(parity)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed:")
