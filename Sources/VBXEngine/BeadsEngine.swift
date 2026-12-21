@@ -234,6 +234,12 @@ public actor BeadsEngine {
         try await call("graph", as: GraphResponse.self).edges
     }
 
+    /// The engine's verdict on adding (`from:to`) or removing (`remove:from:to`)
+    /// a dependency, before `br` writes it. `edge` is one bv edge token.
+    public func checkDependency(_ edge: String) async throws -> DependencyCheckReport {
+        try await call("check_dep", request: ["edges": edge], as: DependencyCheckReport.self)
+    }
+
     public func unblocks(_ id: String) async throws -> [String] {
         try await call("unblocks", request: ["id": id], as: UnblocksResponse.self).unblocks
     }

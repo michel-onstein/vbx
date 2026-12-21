@@ -444,7 +444,7 @@ public final class ProjectStore: ObservableObject {
             await loadRecipes()
         case .revisions:
             await loadRevisions()
-        case .causality, .fileLookup, .patch, .unblocks, .cloudflareInstructions:
+        case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .cloudflareInstructions:
             // Read for one bead, path or commit, so the view that asked
             // repeats its own question.
             break
@@ -2103,6 +2103,47 @@ public final class ProjectStore: ObservableObject {
             try await self.writer.setTitle(
                 trimmed, for: ids[0], in: workspace,
                 ifUnchangedSince: self.displayedStamp(of: ids[0]))
+        }.isEmpty
+    }
+
+    /// The engine's verdict on making `id` depend on `target`, or on dropping
+    /// that dependency (`remove`), before anything is written.
+    ///
+    /// Nil when the engine could not answer, with the reason under
+    /// ``EngineReport/dependencyCheck`` — which a caller must show as an
+    /// unavailable check and never read as "safe". No cycle or readiness
+    /// verdict is computed here (ADR-001).
+    public func checkDependency(
+        _ id: Issue.ID, dependsOn target: Issue.ID, remove: Bool
+    ) async -> DependencyCheck? {
+        let edge = (remove ? "remove:" : "") + "\(id):\(target)"
+        guard let report = await fetch(.dependencyCheck, { try await engine.checkDependency(edge) }),
+            let verdict = report.results.first
+        else {
+            if unavailable[.dependencyCheck] == nil {
+                unavailable[.dependencyCheck] = "The engine returned no verdict for \(edge)."
+            }
+            return nil
+        }
+        return verdict
+    }
+
+    /// Writes the dependency edit a ``DependencyCheck`` approved, through `br`.
+    ///
+    /// Refuses a verdict the engine did not allow, so the write can only follow
+    /// a check that said yes. Returns whether it wrote.
+    @discardableResult
+    public func applyDependency(_ check: DependencyCheck) async -> Bool {
+        guard canEditBeads, check.isAllowed, !check.wouldCycle, check.missingIDs.isEmpty
+        else { return false }
+        let from = check.fromID
+        let target = check.toID
+        return await performEdit(on: [from], grouping: .perBead) { ids, workspace in
+            if check.isRemoval {
+                try await self.writer.removeDependency(ids[0], dependsOn: target, in: workspace)
+            } else {
+                try await self.writer.addDependency(ids[0], dependsOn: target, in: workspace)
+            }
         }.isEmpty
     }
 

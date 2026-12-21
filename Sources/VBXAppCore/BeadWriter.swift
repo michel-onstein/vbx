@@ -264,6 +264,37 @@ public final class BeadWriter: ObservableObject {
         try await run(Self.removeLabelArguments(label, from: ids), in: workspace)
     }
 
+    /// Makes `id` depend on `dependsOn` (a blocking edge), through `br dep add`.
+    public func addDependency(
+        _ id: String, dependsOn target: String, in workspace: String
+    ) async throws {
+        try await run(Self.addDependencyArguments(id, dependsOn: target), in: workspace)
+    }
+
+    /// Removes `id`'s dependency on `target`, through `br dep remove`.
+    public func removeDependency(
+        _ id: String, dependsOn target: String, in workspace: String
+    ) async throws {
+        try await run(Self.removeDependencyArguments(id, dependsOn: target), in: workspace)
+    }
+
+    /// The argument vector for adding a dependency, without running it.
+    ///
+    /// Both ids are positional and **the dependent comes first**: `br dep add
+    /// A B` makes A wait on B, the same `from:to` order as the engine's
+    /// `check_dep` edge. Pinned by a test, since reversing them writes the
+    /// opposite edge and nothing complains.
+    public static func addDependencyArguments(_ id: String, dependsOn target: String) -> [String] {
+        ["dep", "add", id, target, "--type", "blocks", "--json"]
+    }
+
+    /// The argument vector for removing a dependency, without running it.
+    public static func removeDependencyArguments(
+        _ id: String, dependsOn target: String
+    ) -> [String] {
+        ["dep", "remove", id, target, "--json"]
+    }
+
     /// The argument vector for adding a label, without running it.
     ///
     /// Note the shape: the issue ids are **positional** and the label is an

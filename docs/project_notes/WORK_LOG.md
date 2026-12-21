@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Dependency edits show the engine's check_dep verdict first (vbx-v71u.3)
+
+The app had no way to add or remove a dependency; the Inspector's Dependencies section now has "Add Dependency…" and a
+remove button per blocking edge, each opening a sheet that asks the engine's `check_dep` (`BeadsEngine.checkDependency`,
+`ProjectStore.checkDependency`) before `br dep add|remove` runs. The sheet lists the engine's verdict (cycle path, beads
+unblocked, a ready bead that would become blocked, missing ids) and enables the write only on an allowed, cycle-free
+verdict (`ProjectStore.applyDependency`). A check the engine could not answer is the new `EngineReport.dependencyCheck`
+unavailable state, never "safe". Not done: the graph's context menu has none today, so the graph entry point is a
+follow-up.
+
+---
+
 ## 2026-12-20 — A report exports in seconds on a large workspace (vbx-m39s.3)
 
 The 3,000-bead export the audit below left as a follow-up drops from over five minutes to about five seconds. The time

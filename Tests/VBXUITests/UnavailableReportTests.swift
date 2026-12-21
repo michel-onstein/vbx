@@ -97,6 +97,8 @@ struct UnavailableReportTests {
             // Nothing cached either: an empty list would be "unblocks 0".
             return await store.unblocks(uncachedBead) == nil
                 && store.knownUnblocks(uncachedBead) == nil
+        case .dependencyCheck:
+            return await store.checkDependency("vbx-14", dependsOn: "vbx-12", remove: false) == nil
         case .cloudflareInstructions:
             if !store.siteBundle.isBuilt {
                 let directory = URL(fileURLWithPath: NSTemporaryDirectory())
@@ -248,7 +250,7 @@ struct UnavailableReportTests {
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
-        case .revisions, .unblocks, .patch, .cloudflareInstructions:
+        case .revisions, .unblocks, .dependencyCheck, .patch, .cloudflareInstructions:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }
