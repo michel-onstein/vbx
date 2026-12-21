@@ -262,6 +262,10 @@ struct GraphView: View {
     /// becomes ready. Off until asked for.
     @State private var whatIfOn = false
     @State private var whatIfResult: WhatIfBatch?
+    /// The dependency edit the context menu opened. It goes through the same
+    /// ``DependencyEditSheet`` as the Inspector, so the engine's `check_dep`
+    /// verdict comes before anything is written.
+    @State private var dependencyEdit: GraphDependencyEdit?
 
     private var canvas: GraphCanvas {
         GraphCanvas(
@@ -322,6 +326,7 @@ struct GraphView: View {
                     .onTapGesture { location in
                         if let hit = canvas.node(at: location) { store.select(id: hit.id) }
                     }
+                    .contextMenu { dependencyMenu }
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let point): hovered = canvas.node(at: point)?.id
@@ -344,6 +349,9 @@ struct GraphView: View {
             controls
         }
         .background(.background.secondary)
+        .sheet(item: $dependencyEdit) { edit in
+            DependencyEditSheet(issue: edit.issue, mode: edit.mode)
+        }
         .task(id: layoutKey) { await rebuild() }
         .onAppear { refreshLayoutKey() }
         .onReceive(store.objectWillChange) { _ in
@@ -361,6 +369,35 @@ struct GraphView: View {
                     message: "No beads match the current filter."
                 )
             }
+        }
+    }
+
+    /// The bead under the pointer, or the selected one: a context menu has no
+    /// click position to hit-test, and hover is where the pointer last was.
+    private var menuSubject: Issue? {
+        (hovered ?? store.focusedID).flatMap { store.issuesByID[$0] }
+    }
+
+    @ViewBuilder
+    private var dependencyMenu: some View {
+        if let issue = menuSubject {
+            Button("Add Dependency to \(issue.id)…") {
+                dependencyEdit = GraphDependencyEdit(issue: issue, mode: .add)
+            }
+            let removable = GraphDependencyMenu.removable(
+                for: issue.id, edges: store.edges, cycles: layout.cycles)
+            if !removable.isEmpty {
+                Menu("Remove Dependency") {
+                    ForEach(removable) { entry in
+                        Button(entry.title) {
+                            dependencyEdit = GraphDependencyEdit(
+                                issue: issue, mode: .remove(target: entry.target))
+                        }
+                    }
+                }
+            }
+        } else {
+            Text("Select a bead to edit its dependencies")
         }
     }
 
@@ -601,5 +638,34 @@ enum GraphLayoutKey {
         hasher.combine(ids)
         hasher.combine(edges)
         return hasher.finalize()
+    }
+}
+
+/// A dependency edit opened from the graph's context menu.
+struct GraphDependencyEdit: Identifiable {
+    let id = UUID()
+    let issue: Issue
+    let mode: DependencyEditSheet.Mode
+}
+
+/// What the graph's context menu offers for removing a bead's dependencies.
+/// Which edges sit on a cycle comes from the layout's own strongly connected
+/// components (presentation, not a metric); the verdict on removing one is
+/// the engine's, in the sheet.
+enum GraphDependencyMenu {
+    struct Entry: Identifiable, Equatable {
+        let target: String
+        let inCycle: Bool
+        var id: String { target }
+        var title: String { inCycle ? "\(target) (cycle cut)" : target }
+    }
+
+    /// The blocking edges leaving `id`, those inside a cycle first.
+    static func removable(for id: String, edges: [GraphEdge], cycles: [[String]]) -> [Entry] {
+        let component = cycles.first { $0.contains(id) }.map(Set.init) ?? []
+        return edges
+            .filter { $0.from == id && $0.type.isBlocking }
+            .map { Entry(target: $0.to, inCycle: component.contains($0.to)) }
+            .sorted { ($0.inCycle ? 0 : 1, $0.target) < ($1.inCycle ? 0 : 1, $1.target) }
     }
 }

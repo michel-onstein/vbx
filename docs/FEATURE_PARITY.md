@@ -220,7 +220,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Cross-repository dependency edges | Graph edges styled as cross-repo | Engine + Native | 3 |
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
-| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
+| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; "Cut…" previews through `check_dep` | Engine + Native | 4 |
 | Top-k set (`advanced_insights.topk_set`) | Insights panel "Best beads to finish" (vbx-v71u.10) | Engine + Native | 4 |
 | Critical k-paths (`advanced_insights.k_paths`) | Insights panel "Critical paths" (vbx-v71u.10) | Engine + Native | 4 |
 | Parallel cut (`advanced_insights.parallel_cut`) | Insights panel "Parallel cut" (vbx-v71u.10) | Engine + Native | 4 |
