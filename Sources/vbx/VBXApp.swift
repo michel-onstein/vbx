@@ -32,6 +32,11 @@ struct VBXApp: App {
         }
         .defaultSize(width: 860, height: 600)
 
+        Window("Robot Protocol Reference", id: "robot-protocol") {
+            RobotProtocolView()
+        }
+        .defaultSize(width: 720, height: 620)
+
         // One window for the app, not one per workspace: it names the app.
         Window("About Visual Beads", id: "about") {
             AboutView()
@@ -320,6 +325,7 @@ struct VBXCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("vbx Tutorial") { openWindow(id: "tutorial", value: "welcome") }
                 .keyboardShortcut("/", modifiers: [.command, .shift])
+            Button("Robot Protocol Reference") { openWindow(id: "robot-protocol") }
         }
     }
 }

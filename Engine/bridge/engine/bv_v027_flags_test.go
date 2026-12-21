@@ -98,3 +98,27 @@ func TestHistoryTimeoutResolution(t *testing.T) {
 		}
 	}
 }
+
+// --robot-triage-by-track and --robot-triage-by-label (vbx-hy5o): the same
+// triage, with the recommendations also grouped.
+func TestTriageGroupsByTrackAndByLabelOnRequest(t *testing.T) {
+	s := openReadiness(t, readinessFixturePath(t))
+	plain := call[map[string]any](t, s, "triage", nil)
+	if plain["recommendations_by_track"] != nil || plain["recommendations_by_label"] != nil {
+		t.Fatalf("an ungrouped triage carries groups: %v", plain["recommendations_by_track"])
+	}
+	byTrack := call[map[string]any](t, s, "triage", map[string]any{"group_by_track": true})
+	if tracks, _ := byTrack["recommendations_by_track"].([]any); len(tracks) == 0 {
+		t.Errorf("group_by_track returned no tracks: %v", byTrack["recommendations_by_track"])
+	}
+	if byTrack["recommendations_by_label"] != nil {
+		t.Errorf("group_by_track also grouped by label")
+	}
+	byLabel := call[map[string]any](t, s, "triage", map[string]any{"group_by_label": true})
+	if labels, _ := byLabel["recommendations_by_label"].([]any); len(labels) == 0 {
+		t.Errorf("group_by_label returned no labels: %v", byLabel["recommendations_by_label"])
+	}
+	if byLabel["recommendations_by_track"] != nil {
+		t.Errorf("group_by_label also grouped by track")
+	}
+}

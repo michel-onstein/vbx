@@ -30,7 +30,7 @@ claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
 `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help`, the
 correlation explain, confirm and reject commands, `--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
-what-if mode, the Robot protocol reference, the briefs, graph export, script
+briefs, graph export, script
 emission, the AGENTS.md blurb and Sparkle self-update.
 
 **Except the bv 0.21–0.25 additions.** The engine runs on bv v0.30.0, and the
@@ -220,7 +220,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.
 | Cross-repository dependency edges | Graph edges styled as cross-repo | Engine + Native | 3 |
 | Cross-repo blocking handoffs (`cross_repo_flow`) | Insights panel, multi-repo workspaces only | Engine + Native | 3 |
 | High-risk watchlist (`high_risk`) | Insights panel | Engine + Native | 4 |
-| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; shown, not run | Engine + Native | 4 |
+| Collateral-ranked cycle cuts (`advanced_insights.cycle_break`) | Insights panel; "Cut…" previews through `check_dep` | Engine + Native | 4 |
 | Top-k set (`advanced_insights.topk_set`) | Insights panel "Best beads to finish" (vbx-v71u.10) | Engine + Native | 4 |
 | Critical k-paths (`advanced_insights.k_paths`) | Insights panel "Critical paths" (vbx-v71u.10) | Engine + Native | 4 |
 | Parallel cut (`advanced_insights.parallel_cut`) | Insights panel "Parallel cut" (vbx-v71u.10) | Engine + Native | 4 |
@@ -282,7 +282,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | bv 0.30 Alerts Hygiene tab | **Built** — the Alerts panel's second tab lists the engine's `suggest` findings (type, confidence, reason, related bead, bv's command shown verbatim); a failed read is "Hygiene suggestions unavailable" (vbx-v71u.12) | Engine + Native | — |
 | Dependency suggestions | **Built** (vbx-v71u.11) — the Inspector's Hygiene section lists the suggestions naming the bead, `missing_dependency` among them, with bv's reason | Engine + Native | 4 |
 | Label suggestions | **Built** (vbx-v71u.11) — a `label_suggestion` naming the bead shows in the Inspector's Hygiene section | Engine + Native | 4 |
-| What-if analysis | **Batch built** (vbx-v71u.4): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. **Not built**: the Graph "what if this closes" mode for one bead; `vbx-cli --robot-whatif` has it | Engine + Native | 4 |
+| What-if analysis | **Built** (vbx-v71u.4 batch): selecting two or more beads shows the engine's batch what-if, synergy included, in the inspector. The Graph's **What if completed** switch simulates completing the selected bead or beads and rings what the engine says becomes ready (vbx-ax74); `vbx-cli --robot-whatif` has it too | Engine + Native | 4 |
 | Risk scoring | Insights, the Sprint view's at-risk list, and the list's Risk and ETA columns, sortable as bv's `Risk ↓` / `ETA ↑` (engine `list_signals`, vbx-v71u.5) | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
 | Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's `feedback.json` lives in its `.bv` directory, and `vbx-cli` and the app read the same file (vbx-987b.1.2, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |
@@ -347,7 +347,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Shortcuts sidebar (`;`) | Menu bar, `⌘/` shortcuts sheet, `⌘K` palette | Native | 2 |
 | Help overlay (`?`) | Searchable Help menu | Native | 2 |
 | Interactive tutorial with progress | Onboarding window with persisted progress | Native | 7 |
-| Update modal | Sparkle 2 | Native | 7 |
+| Update modal | **Not built**: Sparkle 2's, `.dmg` only (ADR-032) | Native | 7 |
 | Agent prompt modal | Prompt-builder sheet | Engine + Native | 6 |
 | Context-sensitive shortcut filtering | Palette scopes to the active view | Native | 2 |
 | Adaptive layout engine (terminal size) | Native responsive layout, split-view collapse, full-screen | Native | 2 |
@@ -368,7 +368,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `bv` command | `vbx-cli` | GUI surface | Phase |
 |---|---|---|---|
 | `--robot-triage` (+ `--graph-root`) | ✓ (takes `--graph-root`, vbx-pfy) | Insights triage section | 6 |
-| `--robot-triage-by-track`, `--robot-triage-by-label` | **Not built**: `vbx-cli` answers unknown command; only `ModifierRules` names them | — | 6 |
+| `--robot-triage-by-track`, `--robot-triage-by-label` | ✓ (vbx-hy5o) the `triage` method with `group_by_track` / `group_by_label`; take every triage modifier, `--brief` included; byte-compared with bv on every fixture | `vbx-cli` | 6 |
 | `--robot-next` (+ `--graph-root`) | ✓ (claim command from the live tracker, CLI only — ADR-020) | "Next bead" toolbar action + Shortcuts intent | 6 |
 | `--robot-plan` | ✓ (since bv 0.29 each item carries `claimable`, `not_ready` and its actions, and `--robot-not-ready-labels` and `--robot-max-results` apply — vbx-987b.3) | Actionable Plan view | 6 |
 | `--robot-insights`, `--robot-metrics` | ✓ (bv 0.29's operational risk: `full_stats.risk_score` and `high_risk` — vbx-987b.3) | Insights dashboard | 6 |
@@ -396,7 +396,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-recipes` | ✓ | Recipe sidebar | 6 |
 | `--recipe <name or path.yaml>` as a global scope on robot commands (bv 0.25) | ✓ `vbx-cli` triage, next, plan, priority, insights, suggest, alerts, graph, capacity, the three label commands, blocker-chain, search, sprint-list, sprint-show, burndown, diff, drift and forecast, diff, drift, forecast and the nine history commands, alone or with `--label`, with `scope.recipe` and `scope_hash`; a path wherever a name goes (also `--robot-recipe-apply` and `--export`); an unknown recipe refused with bv's message and list. Matched in `parity-check.py` (vbx-7d5, vbx-shz, vbx-9gl, vbx-k7j). **Not built:** `--save-baseline`, which refuses either flag | Recipe sidebar applies by name | — |
 | `--robot-by-label`, `--robot-by-assignee` | ✓ (refused beside any command but `--robot-priority`, as in bv — vbx-uao) | Grouping controls | 6 |
-| `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | **Not built**: `vbx-cli` answers unknown command (`--help` is vbx-cli's own usage text) | **Not built**: the Help menu holds only the tutorial, no "Robot protocol reference" | 6 |
+| `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | **Not built**: `vbx-cli` answers unknown command (`--help` is vbx-cli's own usage text) | Help > Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil); the engine's own `--robot-docs` is still not built | 6 |
 | `--robot-not-ready-labels` (+ `BV_ROBOT_NOT_READY_LABELS`), `--robot-max-results`, `--robot-min-confidence` | ✓ (not-ready labels on triage, `--robot-next` and `--robot-plan`, as in bv; the other two read by `--robot-priority`) | ✓ Not-ready labels only (vbx-v71u.7): a per-workspace Settings field, passed to the engine, and a `not-ready` badge in list, board and Inspector. The other two have no control | 6 |
 | `--brief`, `--robot-include-inactive`, `--robot-history-timeout-ms` (bv 0.27) | ✓ (vbx-tk8c) `--brief` compacts `--robot-triage` to its decision fields; `--robot-include-inactive` adds parked, blocked and container-epic diagnostics to triage, priority, insights, forecast and capacity; the timeout (or `BV_ROBOT_HISTORY_TIMEOUT_MS`) bounds triage's history walk, 0 for unbounded, default 10 s. `--robot-next` accepts the timeout but does not walk history. `--brief` is not carried to bv's script and export surfaces (`--emit-script`, `--priority-brief`, `--agent-brief`, `--export-pages`), which do not read it in vbx-cli | `vbx-cli` | 6 |
 | `--robot-whatif` (one bead, or a batch with `synergy_issue_ids`), `--robot-check-dep` (`from:to` and `remove:from:to`, each edge checked with the safe ones before it applied) (bv 0.29) | ✓ `vbx-cli`, bv's ids or edges through `--id`; label, recipe and `--graph-root` scope, `--robot-not-ready-labels` on what-if, and the `br dep` command only where bv offers it — the live tracker, which the app never resolves (ADR-020). Matched in `parity-check.py` (vbx-6e7q) | `vbx-cli` | 6 |
@@ -429,7 +429,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | Shell script emission (`--emit-script`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |
 | Hooks around export phases (`.bv/hooks.yaml`, `--no-hooks`) | ✓ `vbx-cli --export` / `--export-md` run bv's own `pkg/hooks` around the write — pre-export before it (a failure aborts, exit 1), post-export after it (`on_error: fail` exits 1 after the summary), bv's `BV_*` environment with credential-bearing variables scrubbed — and `--no-hooks` skips them. Since bv v0.27.0 a hook runs only for the digest the user reviewed: `--trust-hooks DIGEST` (and `--hook-env NAME` for each ambient variable a hook may read), refused before anything runs or is written otherwise, and an unreadable `hooks.yaml` is an error, not a warning. `bv --hooks-info`, which prints the digest, is not ported — take it from bv. Output, exit status, file and each hook's effects match bv in `parity-check.py` (vbx-uos, vbx-987b.1.5). **Security:** a hook is a command the repository configures, run through `sh -c` with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass `--no-hooks` there. The app runs none (§9) | Engine + Native | — |
 | `AGENTS.md` / `CLAUDE.md` blurb management | **Not built**: no menu item | Engine + Native | 7 |
-| Self-update engine | **Not built**: Sparkle 2 with a signed appcast (README: "Not yet") | Native | 7 |
+| Self-update engine | **Not built**: Sparkle 2 with a signed appcast, in the Developer ID `.dmg` only — the App Store updates its own build. Waits on the owner's EdDSA key and feed URL (ADR-032) | Native | 7 |
 
 ---
 

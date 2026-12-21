@@ -71,10 +71,11 @@ struct HighRiskPanel: View {
 
 /// bv's cycle cuts: the dependency edges whose removal breaks the cycles,
 /// ranked by how many cycles each breaks and how little it frees besides
-/// (its collateral). Shown, never run: the edge is removed in the bead's
-/// dependency editor, which previews it first.
+/// (its collateral). Never run directly: "Cut…" opens the dependency editor,
+/// which previews the removal with the engine's `check_dep` first.
 struct CycleCutsPanel: View {
     @EnvironmentObject var store: ProjectStore
+    @State private var dependencyEdit: GraphDependencyEdit?
 
     var body: some View {
         Panel(
@@ -94,6 +95,14 @@ struct CycleCutsPanel: View {
 
     @ViewBuilder
     private func body(for cuts: OperationalRisk.CycleCuts) -> some View {
+        content(for: cuts)
+            .sheet(item: $dependencyEdit) { edit in
+                DependencyEditSheet(issue: edit.issue, mode: edit.mode)
+            }
+    }
+
+    @ViewBuilder
+    private func content(for cuts: OperationalRisk.CycleCuts) -> some View {
         if !cuts.isUsable {
             Label(cuts.reason ?? "Cycle cuts are \(cuts.state).", systemImage: "exclamationmark.circle")
                 .font(.caption).foregroundStyle(.orange)
@@ -117,6 +126,13 @@ struct CycleCutsPanel: View {
                             Spacer()
                             Text("\(cut.impact) cycle(s) · collateral \(cut.collateral)")
                                 .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            if let issue = store.issuesByID[cut.from] {
+                                Button("Cut…") {
+                                    dependencyEdit = GraphDependencyEdit(
+                                        issue: issue, mode: .remove(target: cut.to))
+                                }
+                                .controlSize(.small)
+                            }
                         }
                         if !cut.rationale.isEmpty {
                             Text(cut.rationale)
