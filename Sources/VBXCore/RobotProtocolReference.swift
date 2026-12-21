@@ -50,6 +50,11 @@ public enum RobotProtocolReference {
             Section(title: "Reports (--export)", lines:
                 FlagSpecs.helpLines(["export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script"]) + modifiers(.export)
                 + FlagSpecs.helpLines(["no-hooks", "diff-since"])),
+            Section(title: "AGENTS.md (vbx-cli only)", lines: [
+                "  --agents-add / --agents-update / --agents-remove / --agents-check / --agents-reset",
+                "                       Add, update or remove bv's beads workflow blurb in",
+                "                       AGENTS.md (or CLAUDE.md); check is the default",
+            ] + FlagSpecs.helpLines(["agents-dry-run", "agents-force"])),
             Section(title: "Search", lines: FlagSpecs.helpLines(["search"]) + modifiers(.search)),
             Section(title: "Suggest", lines: modifiers(.suggest)),
             Section(title: "Graph", lines: modifiers(.graph)),

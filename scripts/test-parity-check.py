@@ -222,10 +222,10 @@ def test_gate(parity) -> None:
           gate({}, "demo", False, "no bv") == "no bv")
     check("scope is reported before the bv reason",
           gate({"only": ["a"]}, "demo", False, "no bv") == "compared over a only")
-    check("all six tables are covered by KINDS",
+    check("all seven tables are covered by KINDS",
           [kind.table for kind in parity.KINDS]
           == ["COMPARISONS", "DESCRIBE_COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
-              "EXPORT_COMPARISONS", "HOOK_COMPARISONS"])
+              "EXPORT_COMPARISONS", "HOOK_COMPARISONS", "AGENTS_COMPARISONS"])
     check("every KINDS table exists", all(isinstance(kind.entries(), list)
                                           for kind in parity.KINDS))
 
@@ -1350,7 +1350,8 @@ def test_bv_failure_is_a_difference(parity) -> None:
     answer = '{"next":{"id":"a"}}'
     entry = {"vbx": "robot-next", "bv": "robot-next", "vbx_path": "next", "bv_path": "next"}
     saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS)
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS,
+             parity.AGENTS_COMPARISONS)
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
         vbx = fake(directory, "vbx", f"case \"$1\" in --list-commands) echo '{listing}';; "
@@ -1365,6 +1366,7 @@ def test_bv_failure_is_a_difference(parity) -> None:
             parity.BASELINE_SAVE_COMPARISONS = []
             parity.EXPORT_COMPARISONS = []
             parity.HOOK_COMPARISONS = []
+            parity.AGENTS_COMPARISONS = []
             results = {}
             for label, bv in (("ok", bv_ok), ("fail", bv_fail), ("moved", bv_moved)):
                 out = io.StringIO()
@@ -1374,7 +1376,7 @@ def test_bv_failure_is_a_difference(parity) -> None:
         finally:
             (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
              parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS,
-             parity.DESCRIBE_COMPARISONS) = saved
+             parity.DESCRIBE_COMPARISONS, parity.AGENTS_COMPARISONS) = saved
     check("a bv that agrees is no difference", results["ok"][0] == (0, 0), str(results["ok"]))
     check("a bv that exits non-zero while vbx answered is a difference",
           results["fail"][0] == (1, 0) and "bv exited 2" in results["fail"][1],
@@ -1407,7 +1409,8 @@ def test_report_is_independent_of_concurrency(parity) -> None:
            "*) echo '{\"x\":1}';; esac\n" % listing)
     entries = [{"vbx": n, "bv": n} for n in names]
     saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS)
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS,
+             parity.AGENTS_COMPARISONS)
     outputs = {}
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
@@ -1429,7 +1432,7 @@ def test_report_is_independent_of_concurrency(parity) -> None:
         finally:
             (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
              parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS,
-             parity.DESCRIBE_COMPARISONS) = saved
+             parity.DESCRIBE_COMPARISONS, parity.AGENTS_COMPARISONS) = saved
     check("the report lists the comparisons in declaration order",
           re.findall(r"match\s+--(\S+)", outputs[4]) == names, outputs[4])
     check("the report is the same at one job and at four", outputs[1] == outputs[4],
@@ -1474,6 +1477,24 @@ def test_describe_without_tru_is_declared(parity) -> None:
           any("stdout differs" in d for d in compared), f"{compared}")
 
 
+
+def test_agents_without_tru_is_declared(parity) -> None:
+    print("\n--agents-add --toon where bv has no tru")
+    steps = [["--agents-add", "--json"], ["--agents-add", "--toon"]]
+    json_out = (0, '{"action":"add"}\n', "")
+    vbx_run = [json_out, (0, "action: add\n", ""), "# Project\n"]
+    bv_run = [json_out, (0, '{"action":"add"}\n', parity.BV_TRU_FALLBACK + "\n"), "# Project\n"]
+    undeclared, declared = parity.agents_differences(vbx_run, bv_run, steps)
+    check("bv's JSON fallback is declared, not a difference",
+          undeclared == [] and len(declared) == 1 and "tru" in declared[0][1], f"{undeclared} {declared}")
+    bv_run[1] = (1, '{"action":"add"}\n', parity.BV_TRU_FALLBACK + "\n")
+    undeclared, _ = parity.agents_differences(vbx_run, bv_run, steps)
+    check("the exit status is still compared", any("exit" in d for d in undeclared), f"{undeclared}")
+    bv_run[1] = (0, '{"action":"add"}\n', "")
+    undeclared, declared = parity.agents_differences(vbx_run, bv_run, steps)
+    check("without the fallback warning the bytes are still compared",
+          declared == [] and any("stdout" in d for d in undeclared), f"{undeclared}")
+
 def main() -> int:
     parity = load_parity()
     test_modifier_rules(parity)
@@ -1507,6 +1528,7 @@ def main() -> int:
     test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)
     test_describe_without_tru_is_declared(parity)
+    test_agents_without_tru_is_declared(parity)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed:")

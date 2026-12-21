@@ -421,6 +421,20 @@ func (r *testRepo) merge(args ...string) {
 	}
 }
 
+// tag runs `git tag` with a pinned identity and date: an annotated tag needs a
+// tagger, and a CI runner has no global user.name to fall back on.
+func (r *testRepo) tag(args ...string) {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"tag"}, args...)...)
+	cmd.Dir = r.dir
+	at := fmt.Sprintf("2026-07-%02dT12:00:00Z", r.day)
+	cmd.Env = append(gitEnv(),
+		"GIT_COMMITTER_NAME=Ada", "GIT_COMMITTER_EMAIL=ada@example.com", "GIT_COMMITTER_DATE="+at)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("tag %v: %v\n%s", args, err, out)
+	}
+}
+
 // The orphan detector asks `git show --name-status` for a commit its walk
 // listed no files for — an empty commit, such as this repository's own root
 // — and objgit refused it, so --robot-orphans failed outright (vbx-lh0).
@@ -1055,4 +1069,69 @@ func TestLimitShorthandAndSortedNoWalkMatchGit(t *testing.T) {
 	}
 	compare(t, r.dir, "", "log", "-3", "--format=%H", "HEAD")
 	refused(t, r.dir, "log", "-1x", "--format=%H", "HEAD")
+}
+
+// vbx-j0bv: correlation's ResolveCommitInRepo resolves a confirmed commit
+// with `rev-parse --verify --quiet --end-of-options <ref>^{commit}` and reads
+// it with `show --no-renames -m --first-parent --numstat --format=...`.
+// objgit refused both, so a commit the user confirmed was missing from every
+// later history read. Each is compared with real git over an empty root, a
+// rename, a binary file, an annotated tag, a merge and an empty commit.
+func TestResolveCommitInRepoShapesMatchGit(t *testing.T) {
+	r := newRepo(t)
+	r.commit("ada", "Empty root\n", "2026-07-01T10:00:00Z")
+	r.write("a.txt", "a\nb\nc\n")
+	r.write("old/name.go", "package x\n// one\n// two\n// three\n// four\n")
+	r.commit("ada", "Root files\n", "")
+	r.mv("old/name.go", "new/name.go")
+	r.write("bin.dat", "\x00\x01\x02")
+	r.commit("alan", "Rename and binary\n", "")
+
+	r.git("checkout", "-q", "-b", "side")
+	r.write("side.txt", "side\n")
+	r.write("a.txt", "a\nb\nc\nside\n")
+	r.commit("alan", "Side work\n", "")
+	r.git("checkout", "-q", "main")
+	r.write("main.txt", "main\n")
+	r.commit("ada", "Main work\n", "")
+	r.merge("--no-ff", "-m", "Merge side", "side")
+	r.commit("ada", "Empty later\n", "")
+	r.tag("-a", "-m", "annotated", "v1", "HEAD~1")
+	r.tag("light", "HEAD~2")
+	r.tag("-a", "-m", "tag of a tree", "treetag", "HEAD^{tree}")
+
+	revs := strings.Fields(r.git("rev-list", "--all"))
+	refs := append([]string{"HEAD", "HEAD~1", "main", "side", "v1", "light", "HEAD^^",
+		// refused by --verify ...^{commit}: ranges, trees, blobs, a tree's tag, nothing
+		"HEAD~2..HEAD", "HEAD^{tree}", "HEAD:a.txt", "treetag", "nosuchref", "^HEAD"}, revs...)
+	for _, h := range revs {
+		refs = append(refs, h[:8])
+	}
+	gitShows(t, r, "Merge side", "log", "--format=%s", "-n", "3")
+	for _, ref := range refs {
+		compare(t, r.dir, "", "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+		// Where it resolves, the show that follows is the one Resolve issues.
+		out := exec.Command("git", "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+		out.Dir, out.Env = r.dir, gitEnv()
+		sha, err := out.Output()
+		if err != nil || strings.HasPrefix(string(sha), "^") {
+			// A negated ref resolves, and git show of it prints nothing;
+			// either way ResolveCommitInRepo fails on the empty metadata.
+			continue
+		}
+		compare(t, r.dir, "", "show", "--no-renames", "-m", "--first-parent", "--numstat",
+			"--format=%H%x00%s%x00%an%x00%ae%x00%aI", "--end-of-options", strings.TrimSpace(string(sha)))
+	}
+}
+
+func TestResolveCommitShapesRefuseWhatTheyDoNotEmulate(t *testing.T) {
+	r := newRepo(t)
+	r.write("a.txt", "a\n")
+	r.commit("ada", "Root\n", "")
+	// Without ^{commit} git prints the tag object itself: another question.
+	refused(t, r.dir, "rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD")
+	// The show flags are answered only as the one set ResolveCommitInRepo uses.
+	refused(t, r.dir, "show", "-m", "--numstat", "--format=%H", "HEAD")
+	refused(t, r.dir, "show", "--no-renames", "-m", "--first-parent", "--name-status", "--format=%H", "HEAD")
+	refused(t, r.dir, "show", "--no-renames", "-m", "--first-parent", "--numstat", "--format=%H", "HEAD", "--", "a.txt")
 }

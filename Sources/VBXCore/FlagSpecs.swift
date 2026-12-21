@@ -166,6 +166,12 @@ public enum FlagSpecs {
         FlagSpec("export-include-graph", .optionalBool, request: "include_graph"),
         FlagSpec("trust-hooks", .string, request: "trust_hooks"),
         FlagSpec("hook-env", .repeated, request: "hook_env"),
+        // bv's AGENTS.md editing (vbx-frrg). The five actions are parsed by
+        // hand beside the feedback pair; these two modify them.
+        FlagSpec("agents-dry-run", .flag, usage: "--agents-dry-run",
+            help: ["With --agents-*, show what would happen without writing"]),
+        FlagSpec("agents-force", .flag, usage: "--agents-force",
+            help: ["With --agents-*, skip the confirmation question"]),
         FlagSpec("no-hooks", .flag, usage: "--no-hooks",
             help: [
                 "Skip .bv/hooks.yaml; by default its pre- and",

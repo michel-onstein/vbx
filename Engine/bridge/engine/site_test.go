@@ -356,3 +356,45 @@ func TestExportSiteViewerCarriesBVsAdditions(t *testing.T) {
 		}
 	}
 }
+
+func TestExportSiteWritesREADMEAndSubtitle(t *testing.T) {
+	s := openFixture(t)
+	out := filepath.Join(t.TempDir(), "site")
+	call[siteShape](t, s, "export_site", map[string]any{
+		"output_dir": out,
+		"title":      "Demo beads",
+		"subtitle":   "A quiet subtitle",
+	})
+
+	readme, err := os.ReadFile(filepath.Join(out, "README.md"))
+	if err != nil {
+		t.Fatalf("README.md missing from the bundle: %v", err)
+	}
+	for _, want := range []string{"# Demo beads\n", "## 📊 Executive Summary", "## 📋 Status Summary", "by [bv](https://github.com/Dicklesworthstone/beads_viewer)*"} {
+		if !strings.Contains(string(readme), want) {
+			t.Errorf("README.md lacks %q:\n%s", want, readme)
+		}
+	}
+
+	want := filepath.Join(t.TempDir(), "bv")
+	if err := export.CopyEmbeddedAssetsWithSubtitle(want, "Demo beads", "A quiet subtitle"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(out, "index.html"))
+	exp, _ := os.ReadFile(filepath.Join(want, "index.html"))
+	if !bytes.Equal(got, exp) || !bytes.Contains(got, []byte("A quiet subtitle")) {
+		t.Errorf("index.html does not carry the subtitle as bv renders it")
+	}
+}
+
+func TestSiteREADMEHelpers(t *testing.T) {
+	if got := truncateTitle("héllo wörld, long title", 10); got != "héllo w..." {
+		t.Errorf("truncateTitle = %q", got)
+	}
+	if got := escapeMarkdownTableCell("a|b\nc\r"); got != `a\|b c` {
+		t.Errorf("escapeMarkdownTableCell = %q", got)
+	}
+	if got := siteREADME("", nil, nil); !strings.HasPrefix(got, "# Project Dashboard\n") {
+		t.Errorf("an empty title should read Project Dashboard: %q", got)
+	}
+}

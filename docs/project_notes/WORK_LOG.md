@@ -5,6 +5,48 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `--export-pages` writes bv's `README.md` and honours `--pages-subtitle` (vbx-v5vg, first slice)
+
+`export_site` takes a `subtitle` (bv's `CopyEmbeddedAssetsWithSubtitle`) and writes `README.md`, `siteREADME` being a port
+of bv's unexported `generateREADME` (`Engine/bridge/engine/site_readme.go`). `--pages-subtitle` is no longer refused.
+**Left open, not done:** the `data/*.json` companions (sprints, suggestions, labels, forecast, history, diff, drift), which
+need ports of seven `buildExport*Payload` functions, `--pages-include-closed=false`, `--pages-include-history=false`,
+`--watch-export` and `--diff-since`; and the byte-for-byte parity comparison, which also has to normalise the SQLite
+database. Tests: `TestExportSiteWritesREADMEAndSubtitle`, `TestSiteREADMEHelpers`.
+
+---
+
+## 2026-12-21 — `vbx-cli --agents-add`, `--agents-update`, `--agents-check`, `--agents-remove`, `--agents-reset` (vbx-frrg)
+
+`agents_action` (`Engine/bridge/engine/agents_action.go`) is a port of the `--agents-*` block `cmd/bv` keeps unexported:
+the same checks in the same order, the same text on the same stream, returned as `stdout`, `stderr` and `exit_code`
+for `vbx-cli` to print. bv's `[Y/n]` question comes back as a `prompt` with nothing written; the CLI asks it on stdin and
+calls again with `force` set. It is answered by a describe-only session (it reads no workspace) and is never offered to
+the app. `--agents-dry-run` and `--agents-force` are flag-table rows; bv's robot rule (BV_ROBOT, `--format`/`--json`/
+`--toon`, `BV_OUTPUT_FORMAT`) turns the outcome into a JSON or TOON document. The parity check gains `AGENTS_COMPARISONS`:
+twenty sequences over a scratch `AGENTS.md` (old, malformed and newer-than-us blurbs, prompts answered yes and no, robot
+output), each compared on exit, stdout, stderr and the file left behind. **Left open:** `--agent-brief`, the bundle of
+about thirteen files, needs a port of seven `buildExport*Payload` functions and bv's robot envelope, which vbx does not
+carry (ADR-023, ADR-024) — filed as a follow-up. Tests: `TestAgents*`, `AGENTS_COMPARISONS`.
+
+---
+
+## 2026-12-21 — objgit answers `ResolveCommitInRepo`'s two git lines (vbx-j0bv)
+
+`rev-parse --verify --quiet --end-of-options <ref>^{commit}` (annotated tags peeled; ranges, trees, blobs and unknown
+refs are git's silent exit 1; a leading `^` prints back as `^<hash>`) and `show --no-renames -m --first-parent --numstat
+--format=<fmt> --end-of-options <sha>` (header, then a blank line and the first-parent numstat, nothing more for an
+empty commit) are answered from the object store, and only in those exact flag sets; any other `-m` / `--first-parent`
+/ `--no-renames` combination is refused. A confirmed commit the bead does not link now reaches `applyFeedback`, so a
+later history read synthesises it into the bead's history as bv's does. The bead's note that the confirm verb's
+confidence 0 differs from bv was wrong: bv records `originalConf = 0.0` for an unlinked commit, and `resolveRepositoryCommit`
+already matches; it stays on `objgit.ResolveCommit`. `ExitError` with no stderr now prints just `exit status N`, as
+`os/exec` does. Tests: `TestResolveCommitInRepoShapesMatchGit` (every ref kind against real git),
+`TestResolveCommitShapesRefuseWhatTheyDoNotEmulate`, `TestConfirmedUnlinkedCommitMatchesBV` (a fixture with a merge,
+confirmed by full, short, branch and merge ref, compared with bv; both shapes in `supportedShapes`).
+
+---
+
 ## 2026-12-21 — `vbx-cli --emit-script`, `--export-graph`, `--export-pages` and the app's graph export and script emission (vbx-qajc)
 
 `emit_script` (`emit_script.go`) renders bv's script from bv's triage and the recommendations' own actions; the
@@ -58,8 +100,8 @@ the stored verdict as its recommendation. A confirmation may name a commit the b
 the object store (`objgit.ResolveCommit`, since objgit refuses the `rev-parse --verify` line bv's
 `ResolveCommitInRepo` issues) and recorded at confidence 0. Parity over the `history` fixture compares all four;
 an explanation's signals are not compared, because bv's own differ by the host's git there (the `\s` regex noted at
-`HISTORY_RUNS`). Known gap: a later history read does not synthesise a confirmed unlinked commit into the bead's
-history, because `applyFeedback` calls `ResolveCommitInRepo`, which objgit refuses. Tests:
+`HISTORY_RUNS`). (The gap that a later history read did not synthesise a confirmed unlinked commit was closed by
+vbx-j0bv.) Tests:
 `TestRobotCorrelationConfirmAndReject`, `TestRobotCorrelationExplain`, `test-parity-check.py`.
 
 ## 2026-12-21 — `vbx-cli --robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` (vbx-vk5k)

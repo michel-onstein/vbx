@@ -37,6 +37,11 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string {
+	if strings.TrimSpace(e.Stderr) == "" {
+		// A silent failure, such as rev-parse --quiet's exit 1: os/exec's
+		// own text, which bv's messages embed.
+		return fmt.Sprintf("exit status %d", e.Code)
+	}
 	return fmt.Sprintf("exit status %d: %s", e.Code, strings.TrimSpace(e.Stderr))
 }
 

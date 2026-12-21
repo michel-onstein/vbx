@@ -32,6 +32,9 @@ type siteRequest struct {
 	// OutputDir is where the bundle is written. Required.
 	OutputDir string `json:"output_dir"`
 	Title     string `json:"title"`
+	// Subtitle is rendered beneath the viewer's heading (bv's
+	// --pages-subtitle).
+	Subtitle string `json:"subtitle"`
 	// IncludeRobotOutputs writes the JSON robot payloads beside the database.
 	IncludeRobotOutputs bool `json:"include_robot_outputs"`
 	// InteractiveGraph adds the standalone HTML graph.
@@ -49,6 +52,9 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	if r.OutputDir == "" {
 		return nil, fmt.Errorf("export_site requires a non-empty \"output_dir\"")
 	}
+	// bv's README is headed by the title as given, so keep it before the
+	// viewer's default is applied.
+	readmeTitle := r.Title
 	if r.Title == "" {
 		r.Title = "Beads"
 	}
@@ -109,7 +115,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	warnings := []string{}
 	if export.HasEmbeddedAssets() {
-		if err := export.CopyEmbeddedAssets(r.OutputDir, r.Title); err != nil {
+		if err := export.CopyEmbeddedAssetsWithSubtitle(r.OutputDir, r.Title, r.Subtitle); err != nil {
 			return nil, fmt.Errorf("copying viewer assets: %w", err)
 		}
 	} else {
@@ -119,6 +125,12 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 		warnings = append(warnings,
 			"this build of the engine has no embedded viewer assets; "+
 				"the bundle contains data but no page to render it")
+	}
+
+	// README.md, as bv writes it beside the viewer.
+	if err := os.WriteFile(filepath.Join(r.OutputDir, "README.md"),
+		[]byte(siteREADME(readmeTitle, &triage, stats)), 0o644); err != nil {
+		warnings = append(warnings, "README: "+err.Error())
 	}
 
 	if r.InteractiveGraph {

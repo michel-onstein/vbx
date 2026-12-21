@@ -411,6 +411,10 @@ var supportedShapes = map[string]bool{
 	"show -s":            true,
 	"show --name-status": true,
 	"show --numstat":     true,
+	// ResolveCommitInRepo, for a confirmed commit the bead does not link
+	// (vbx-j0bv).
+	"rev-parse --verify --quiet":                    true,
+	"show --no-renames -m --first-parent --numstat": true,
 }
 
 // This repository's own history, through the reports vbx builds from it,
@@ -547,6 +551,84 @@ func TestCommitLookupMatchesBV(t *testing.T) {
 	for _, shape := range []string{"log -1", "log --no-merges --name-only --no-walk"} {
 		if rr.seen[shape] == 0 {
 			t.Errorf("%q was never issued; seen: %v", shape, rr.seen)
+		}
+	}
+}
+
+// A confirmation of a commit the bead does not link is resolved by
+// ResolveCommitInRepo — `rev-parse --verify --quiet ...^{commit}` and `show
+// --no-renames -m --first-parent --numstat` — which objgit refused, so the
+// commit never reached the bead's history (vbx-j0bv). The report built with
+// the confirmation is compared with bv's, for an unlinked commit named in
+// full, abbreviated and by branch, and for a merge commit.
+func TestConfirmedUnlinkedCommitMatchesBV(t *testing.T) {
+	isolate(t)
+	rr := recordGit(t)
+	dir, issues := buildRepo(t, historyBeads, historyCommits, ".beads/issues.jsonl")
+	gitOut := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// A merge commit as well, so -m --first-parent has one to take the
+	// first parent of.
+	gitOut("checkout", "-q", "-b", "side", "HEAD~1")
+	if err := os.WriteFile(filepath.Join(dir, "side.txt"), []byte("side\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOut("add", "side.txt")
+	gitOut("-c", "user.name=Ada", "-c", "user.email=ada@example.com", "commit", "-q", "-m", "Side work")
+	gitOut("checkout", "-q", "main")
+	gitOut("-c", "user.name=Ada", "-c", "user.email=ada@example.com", "merge", "-q", "--no-ff", "-m", "Merge side", "side")
+
+	full := gitOut("rev-parse", "HEAD~1") // "Plan the build split": no bead links it
+	merge := gitOut("rev-parse", "HEAD")
+	beadsPath := filepath.Join(dir, ".beads", "issues.jsonl")
+	ours, theirs := beadInfos(issues)
+	for _, sha := range []string{full, full[:10], "main~1", merge} {
+		feedbackDir := t.TempDir()
+		stamp := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+		fb := CorrelationFeedback{CommitSHA: sha, BeadID: "hist-1", FeedbackAt: stamp,
+			FeedbackBy: "tester", Type: FeedbackConfirm}
+		if err := NewFeedbackStore(feedbackDir).Save(fb); err != nil {
+			t.Fatal(err)
+		}
+		store := NewFeedbackStore(feedbackDir)
+		if err := store.Load(); err != nil {
+			t.Fatal(err)
+		}
+		bvStore := bv.NewFeedbackStore(feedbackDir)
+		if err := bvStore.Load(); err != nil {
+			t.Fatal(err)
+		}
+		report, err := NewCorrelator(dir, beadsPath).WithFeedbackStore(store).GenerateReport(ours, CorrelatorOptions{Limit: 500})
+		if err != nil {
+			t.Fatalf("%s: %v", sha, err)
+		}
+		want, err := bv.NewCorrelator(dir, beadsPath).WithFeedbackStore(bvStore).GenerateReport(theirs, bv.CorrelatorOptions{Limit: 500})
+		if err != nil {
+			t.Fatalf("%s: bv: %v", sha, err)
+		}
+		requireSame(t, "report confirming "+sha, report, want)
+
+		confirmed := false
+		for _, commit := range report.Histories["hist-1"].Commits {
+			if commit.Confirmed && strings.HasPrefix(commit.SHA, full[:7]) || commit.SHA == merge && commit.Confirmed {
+				confirmed = true
+			}
+		}
+		if !confirmed {
+			t.Errorf("confirming %s left it out of hist-1's history", sha)
+		}
+	}
+	for _, shape := range []string{"rev-parse --verify --quiet", "show --no-renames -m --first-parent --numstat"} {
+		if rr.seen[shape] == 0 {
+			t.Errorf("no %q invocation was compared; seen: %v", shape, rr.seen)
 		}
 	}
 }
