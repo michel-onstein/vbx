@@ -1643,6 +1643,28 @@ EXPORT_COMPARISONS = [
         ("--export", ["--graph-root", "no-such-bead"]),
         ("--export", ["--graph-root", "vbx-3", "--label", "ui"]),
     )
+] + [
+    # bv's --priority-brief (vbx-rw1x): a triage and the decision intel beside
+    # it, as Markdown. Over the demo and the readiness fixture, in each scope
+    # and with each modifier that reaches it; the history fixture's commits
+    # give --diff-since something to compare.
+    {"name": f"priority-brief {' '.join(args)}".strip()
+     + ("" if only == {"demo"} else f" ({'+'.join(sorted(only))})"), "args": args,
+     "flag": "--priority-brief", "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--robot-max-results", "2"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "no-such-bead"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"sprints"}, []),
+        ({"feedback"}, []),
+        ({"history"}, ["--diff-since", "HEAD~5"]),
+        ({"history"}, ["--diff-since", "HEAD~12", "--label", "parser"]),
+    )
 ]
 
 

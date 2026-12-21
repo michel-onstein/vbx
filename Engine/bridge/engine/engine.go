@@ -553,6 +553,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.graph()
 	case "export_report":
 		return s.exportReport(req)
+	case "priority_brief":
+		return s.priorityBrief(req)
+	case "agents_blurb":
+		return s.agentsBlurb()
 	case "history":
 		return s.historyPayload(req)
 	case "causality":
@@ -1819,7 +1823,7 @@ func (s *Session) graph() ([]byte, error) {
 // in, join triage.alerts. A --graph-root narrows the candidates to the root's
 // subtree first, as bv narrows its context's. Drift that cannot be measured
 // (no project directory) leaves the alerts as triage built them, as bv does.
-func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageRequest, plan triageRun) {
+func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageRequest, plan triageRun) *driftRun {
 	narrow := func(g graphScope) graphScope {
 		if plan.root == "" {
 			return g
@@ -1839,7 +1843,8 @@ func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageReque
 	}
 	run, err := s.computeDriftNarrowed(r.scopeRequest, false, narrow)
 	if err != nil || run == nil || run.result == nil {
-		return
+		return nil
 	}
 	mergeDriftAlerts(result, run.result.Alerts)
+	return run
 }

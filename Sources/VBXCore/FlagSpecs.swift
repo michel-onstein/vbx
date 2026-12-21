@@ -141,6 +141,8 @@ public enum FlagSpecs {
             help: ["Write a report; a --recipe supplies export defaults"]),
         FlagSpec("export-md", .string, usage: "--export-md FILE",
             help: ["The same, always Markdown"]),
+        FlagSpec("priority-brief", .string, usage: "--priority-brief FILE",
+            help: ["Write bv's priority brief: a triage and its decision intel as Markdown"]),
         FlagSpec("export-format", .string, request: "format"),
         FlagSpec("export-template", .string, request: "template"),
         FlagSpec("export-include-graph", .optionalBool, request: "include_graph"),

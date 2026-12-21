@@ -389,6 +389,23 @@ public actor BeadsEngine {
         return try await call("export_report", request: request, as: ReportExport.self)
     }
 
+    /// bv's priority brief (`--priority-brief`) over the whole workspace, or a
+    /// `label`'s or `recipe`'s scope. The content is always returned; the app
+    /// writes it through the save panel's URL, so it works under the sandbox.
+    public func priorityBrief(label: String? = nil, recipe: String? = nil) async throws
+        -> PriorityBrief
+    {
+        var request: [String: Any] = [:]
+        if let label, !label.isEmpty { request["label"] = label }
+        if let recipe, !recipe.isEmpty { request["recipe"] = recipe }
+        return try await call("priority_brief", request: request, as: PriorityBrief.self)
+    }
+
+    /// bv's AGENTS.md blurb, for the user to paste into their agent file.
+    public func agentsBlurb() async throws -> AgentsBlurb {
+        try await call("agents_blurb", as: AgentsBlurb.self)
+    }
+
     // MARK: - Git correlation
     //
     // bv's own correlator, whose git calls the engine answers from the object

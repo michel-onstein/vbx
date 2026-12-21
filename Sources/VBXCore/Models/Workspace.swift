@@ -260,6 +260,35 @@ public struct ReportRequest: Sendable, Hashable {
     }
 }
 
+/// bv's priority brief: a triage and the decision intel beside it, as Markdown
+/// (`bv --priority-brief`). Always returned, and written as well when a path
+/// was given.
+public struct PriorityBrief: Codable, Sendable, Hashable {
+    public var content: String
+    public var issueCount: Int
+    /// Non-empty when the engine also wrote the file itself.
+    public var path: String
+
+    private enum CodingKeys: String, CodingKey {
+        case content, path
+        case issueCount = "issue_count"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        issueCount = try c.decodeIfPresent(Int.self, forKey: .issueCount) ?? 0
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+    }
+}
+
+/// bv's AGENTS.md workflow blurb: the text `bv --agents-add` appends, between
+/// its version markers.
+public struct AgentsBlurb: Codable, Sendable, Hashable {
+    public var version: Int
+    public var content: String
+}
+
 /// A rendered report, and the options it was rendered with once a recipe's
 /// defaults were applied.
 public struct ReportExport: Codable, Sendable, Hashable {

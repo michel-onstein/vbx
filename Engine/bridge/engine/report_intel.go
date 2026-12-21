@@ -83,7 +83,7 @@ func (s *Session) attachReportIntel(
 
 	run, err := s.computeDrift(sc, false)
 	if err == nil && run != nil {
-		options.BaselineDrift = reportBaselineDrift(run, visible)
+		options.BaselineDrift = reportBaselineDrift(run, visible, true)
 	}
 	return nil
 }
@@ -189,14 +189,18 @@ func (s *Session) reportActiveSprint(scope graphScope, exportIssues []model.Issu
 	return nil
 }
 
-// reportBaselineDrift is bv's buildReportBaselineDriftSummary with proactive
-// alerts allowed: the saved baseline's drift, or the alerts alone without one.
-func reportBaselineDrift(run *driftRun, visible map[string]bool) *export.ReportDriftSummary {
+// reportBaselineDrift is bv's buildReportBaselineDriftSummary: the saved
+// baseline's drift, and — only where allowProactive is set, as it is for a
+// report and is not for a priority brief — the alerts alone without one.
+func reportBaselineDrift(run *driftRun, visible map[string]bool, allowProactive bool) *export.ReportDriftSummary {
 	res := run.result
 	if res == nil {
 		return nil
 	}
 	bl := run.saved
+	if bl == nil && !allowProactive {
+		return nil
+	}
 	rank := func(s drift.Severity) int {
 		switch s {
 		case drift.SeverityCritical:

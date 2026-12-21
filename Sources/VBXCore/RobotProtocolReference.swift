@@ -16,7 +16,7 @@ public enum RobotProtocolReference {
 
     /// `--export`, `--search` and the other flags that are not `--robot-*`
     /// commands but are named as what a modifier needs.
-    private static let namedFlags: Set<String> = ["export", "export-md", "search", "diff-since"]
+    private static let namedFlags: Set<String> = ["export", "export-md", "priority-brief", "search", "diff-since"]
 
     /// How a modifier's required bv flag is spelled in vbx-cli, or nil for one
     /// vbx-cli has no flag for.
@@ -45,7 +45,7 @@ public enum RobotProtocolReference {
                 ["path", "workspace", "format", "pretty", "list-commands"])),
             Section(title: "Scope", lines: FlagSpecs.helpLines(["label", "recipe"])),
             Section(title: "Reports (--export)", lines:
-                FlagSpecs.helpLines(["export", "export-md"]) + modifiers(.export)
+                FlagSpecs.helpLines(["export", "export-md", "priority-brief"]) + modifiers(.export)
                 + FlagSpecs.helpLines(["no-hooks", "diff-since"])),
             Section(title: "Search", lines: FlagSpecs.helpLines(["search"]) + modifiers(.search)),
             Section(title: "Suggest", lines: modifiers(.suggest)),

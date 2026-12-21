@@ -256,10 +256,10 @@ the robot protocol with TOON output.</p>
 <p><strong>Not built, corrected 2026-12-21 (vbx-ab8k).</strong> This section once claimed every
 capability in the matrix; rows marked <strong>Not built</strong> were never built, and the
 claim was wrong for them: in <code>vbx-cli</code> the by-track and by-label triage,
-<code>--priority-brief</code>,
 <code>--agent-brief</code>, <code>--export-graph</code>, <code>--export-pages</code> and <code>--emit-script</code>; in the app the
-briefs, graph export, script
-emission, the AGENTS.md blurb and Sparkle self-update.</p>
+agent brief, graph export, script
+emission, AGENTS.md file management and Sparkle self-update. <code>--priority-brief</code> and the
+AGENTS.md blurb were built afterwards (vbx-rw1x).</p>
 <p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.30.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with <code>suggested_action</code> and <code>labels</code>
@@ -1538,7 +1538,13 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>—</td>
 </tr>
 <tr>
-<td>Priority brief, agent brief bundle (<code>--priority-brief</code>, <code>--agent-brief</code>)</td>
+<td>Priority brief (<code>--priority-brief</code>)</td>
+<td>✓ <code>vbx-cli --priority-brief FILE</code> with <code>--label</code>, <code>--recipe</code>, <code>--graph-root</code>, <code>--diff-since</code>, <code>--robot-max-results</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--robot-not-ready-labels</code> and the export hooks; the engine's <code>priority_brief</code>; File → Export Priority Brief. bv's own <code>GeneratePriorityBriefFromTriageJSON</code> renders it, and the file is byte-identical to bv's in <code>parity-check.py</code> (vbx-rw1x)</td>
+<td>Engine + Native</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Agent brief bundle (<code>--agent-brief</code>)</td>
 <td><strong>Not built</strong>: no engine call, no <code>vbx-cli</code> command, no Export submenu</td>
 <td>Engine + Native</td>
 <td>7</td>
@@ -1605,7 +1611,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>AGENTS.md</code> / <code>CLAUDE.md</code> blurb management</td>
-<td><strong>Not built</strong>: no menu item</td>
+<td>File → Copy AGENTS.md Blurb puts bv's versioned blurb (<code>pkg/agents</code>, via the engine's <code>agents_blurb</code>) on the pasteboard. <strong>Not built:</strong> <code>--agents-add</code>, <code>--agents-update</code>, <code>--agents-check</code> and <code>--agents-remove</code> — editing a file in the workspace is not something the sandboxed app does unasked (vbx-rw1x)</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>

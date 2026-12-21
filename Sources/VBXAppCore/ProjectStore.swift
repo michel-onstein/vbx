@@ -2884,6 +2884,61 @@ public final class ProjectStore: ObservableObject {
         return panel.url
     }
 
+    /// Renders bv's priority brief and asks the user where to save it. Returns
+    /// whether a file was written. Like a report, it is the save panel's URL
+    /// that authorises the write.
+    @discardableResult
+    public func exportPriorityBrief() async -> Bool {
+        guard isLoaded, let info else { return false }
+        do {
+            let brief = try await engine.priorityBrief()
+            reportError = nil
+            guard !Task.isCancelled else { return false }
+            let destination = briefDestinationOverride ?? Self.askForBriefDestination
+            guard let url = destination("\(info.displayName)-priority-brief.md") else { return false }
+            try Data(brief.content.utf8).write(to: url, options: .atomic)
+            lastExportPath = url.path
+            return true
+        } catch {
+            reportError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Answers the save panel in place of the user, for a test.
+    var briefDestinationOverride: (@MainActor (String) -> URL?)?
+
+    private static func askForBriefDestination(_ name: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = [.init(filenameExtension: "md") ?? .plainText]
+        panel.message = "Save the priority brief"
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    /// Puts bv's AGENTS.md blurb on the pasteboard, ready to paste into an
+    /// agent instruction file. Returns the text, nil when the engine failed.
+    @discardableResult
+    public func copyAgentsBlurb() async -> String? {
+        do {
+            let blurb = try await engine.agentsBlurb()
+            reportError = nil
+            pasteboardWriter(blurb.content)
+            return blurb.content
+        } catch {
+            reportError = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Where the blurb goes; a test replaces it rather than touch the
+    /// user's pasteboard.
+    var pasteboardWriter: @MainActor (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     /// Writes a rendered report, recording the path or the failure.
     @discardableResult
     public func saveReport(_ report: ReportExport, to url: URL) -> Bool {

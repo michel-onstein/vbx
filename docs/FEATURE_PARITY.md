@@ -27,10 +27,10 @@ the robot protocol with TOON output.
 **Not built, corrected 2026-12-21 (vbx-ab8k).** This section once claimed every
 capability in the matrix; rows marked **Not built** were never built, and the
 claim was wrong for them: in `vbx-cli` the by-track and by-label triage,
-`--priority-brief`,
 `--agent-brief`, `--export-graph`, `--export-pages` and `--emit-script`; in the app the
-briefs, graph export, script
-emission, the AGENTS.md blurb and Sparkle self-update.
+agent brief, graph export, script
+emission, AGENTS.md file management and Sparkle self-update. `--priority-brief` and the
+AGENTS.md blurb were built afterwards (vbx-rw1x).
 
 **Except the bv 0.21–0.25 additions.** The engine runs on bv v0.30.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
@@ -417,7 +417,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 |---|---|---|---|
 | `--export-md` Markdown report with Mermaid | `vbx-cli --export-md`; in the app, File → Export Report (`⌘⇧E`) with Markdown chosen | Engine + Native | 7 |
 | `--export` with `--export-format` (markdown, html, json, csv or mermaid), `--export-template` (a recipe's template runs only when named explicitly; `--export-template=` disables it, bv v0.27.0), `--export-include-graph`, recipe export defaults (bv 0.25, `export.GenerateReport`) | ✓ `vbx-cli` with bv's flags, `--recipe` and `--label`; the engine's `export_report`; File → Export Report sheet (format, graph, template). Byte-identical to bv in `parity-check.py`, except the JSON report's `source_authority` (§9) (vbx-im9) | Engine + Native | — |
-| Priority brief, agent brief bundle (`--priority-brief`, `--agent-brief`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |
+| Priority brief (`--priority-brief`) | ✓ `vbx-cli --priority-brief FILE` with `--label`, `--recipe`, `--graph-root`, `--diff-since`, `--robot-max-results`, `--robot-include-inactive`, `--robot-history-timeout-ms`, `--robot-not-ready-labels` and the export hooks; the engine's `priority_brief`; File → Export Priority Brief. bv's own `GeneratePriorityBriefFromTriageJSON` renders it, and the file is byte-identical to bv's in `parity-check.py` (vbx-rw1x) | Engine + Native | — |
+| Agent brief bundle (`--agent-brief`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |
 | `--export-graph` interactive HTML | **Not built**: no `vbx-cli` command, no Export submenu; the static site's graph page (`site.go`) shares bv's triage read but is not this export | Engine | 7 |
 | Static site export wizard | Native multi-step sheet. `vbx-cli --export-pages` is **Not built** | Engine + Native | 7 |
 | Static site preview / `--watch-export` | Preview window + live reload (the engine's preview server); `--watch-export` itself is not a `vbx-cli` command | Engine + Native | 7 |
@@ -428,7 +429,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | Graph snapshots (SVG/PNG) | Export + drag-out from the canvas + Share sheet | Engine + Native | 3 |
 | Shell script emission (`--emit-script`) | **Not built**: no engine call, no `vbx-cli` command, no Export submenu | Engine + Native | 7 |
 | Hooks around export phases (`.bv/hooks.yaml`, `--no-hooks`) | ✓ `vbx-cli --export` / `--export-md` run bv's own `pkg/hooks` around the write — pre-export before it (a failure aborts, exit 1), post-export after it (`on_error: fail` exits 1 after the summary), bv's `BV_*` environment with credential-bearing variables scrubbed — and `--no-hooks` skips them. Since bv v0.27.0 a hook runs only for the digest the user reviewed: `--trust-hooks DIGEST` (and `--hook-env NAME` for each ambient variable a hook may read), refused before anything runs or is written otherwise, and an unreadable `hooks.yaml` is an error, not a warning. `bv --hooks-info`, which prints the digest, is not ported — take it from bv. Output, exit status, file and each hook's effects match bv in `parity-check.py` (vbx-uos, vbx-987b.1.5). **Security:** a hook is a command the repository configures, run through `sh -c` with your user's rights — exactly as bv runs it, so exporting in an untrusted checkout runs its commands; pass `--no-hooks` there. The app runs none (§9) | Engine + Native | — |
-| `AGENTS.md` / `CLAUDE.md` blurb management | **Not built**: no menu item | Engine + Native | 7 |
+| `AGENTS.md` / `CLAUDE.md` blurb management | File → Copy AGENTS.md Blurb puts bv's versioned blurb (`pkg/agents`, via the engine's `agents_blurb`) on the pasteboard. **Not built:** `--agents-add`, `--agents-update`, `--agents-check` and `--agents-remove` — editing a file in the workspace is not something the sandboxed app does unasked (vbx-rw1x) | Engine + Native | 7 |
 | Self-update engine | **Not built**: Sparkle 2 with a signed appcast, in the Developer ID `.dmg` only — the App Store updates its own build. Waits on the owner's EdDSA key and feed URL (ADR-032) | Native | 7 |
 
 ---

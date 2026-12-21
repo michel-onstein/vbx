@@ -106,3 +106,47 @@ func cancelledExportAsksForNoDestination() async throws {
     #expect(asked.count == 1, "a cancelled export still asked where to save")
     await store.close()
 }
+
+@MainActor
+@Test("File ▸ Export Priority Brief writes bv's brief where the user chooses")
+func appExportsThePriorityBrief() async throws {
+    let store = await loadedStore()
+    let out = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("vbx-app-brief-\(UUID()).md")
+    defer { try? FileManager.default.removeItem(at: out) }
+    var offered: String?
+    store.briefDestinationOverride = { name in
+        offered = name
+        return out
+    }
+    #expect(await store.exportPriorityBrief())
+    #expect(offered == "demo-priority-brief.md")
+    #expect(store.reportError == nil)
+    #expect(store.lastExportPath == out.path)
+    let text = try String(contentsOf: out, encoding: .utf8)
+    #expect(text.contains("Priority Brief"))
+    await store.close()
+}
+
+@MainActor
+@Test("Cancelling the priority brief's save panel writes nothing")
+func cancellingThePriorityBriefWritesNothing() async throws {
+    let store = await loadedStore()
+    store.briefDestinationOverride = { _ in nil }
+    #expect(await store.exportPriorityBrief() == false)
+    #expect(store.lastExportPath == nil)
+    await store.close()
+}
+
+@MainActor
+@Test("Copy AGENTS.md Blurb puts bv's versioned blurb on the pasteboard")
+func appCopiesTheAgentsBlurb() async throws {
+    let store = await loadedStore()
+    var copied: String?
+    store.pasteboardWriter = { copied = $0 }
+    let text = try #require(await store.copyAgentsBlurb())
+    #expect(copied == text)
+    #expect(text.hasPrefix("<!-- bv-agent-instructions-v"))
+    #expect(text.contains("<!-- end-bv-agent-instructions -->"))
+    await store.close()
+}

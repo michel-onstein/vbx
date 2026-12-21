@@ -5,6 +5,24 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --priority-brief`, File → Export Priority Brief and Copy AGENTS.md Blurb (vbx-rw1x)
+
+The engine's `priority_brief` (`priority_brief.go`) assembles what bv's `cmd/bv` keeps unexported — the triage with
+its drift alerts merged, `populatePriorityBriefExecutiveData` (capacity, priority recommendations, advanced insights,
+suggestions, label cascades, cross-repo flow, sprint, baseline drift) and the `--diff-since` section — and hands it to
+bv's own `GeneratePriorityBriefFromTriageJSON`. It reuses the report's decision-intel helpers; the one difference is
+`reportBaselineDrift`'s new `allowProactive` argument, which a report passes true and a brief false (bv's
+`allowProactiveWithoutBaseline`), so a brief shows no "Proactive Alerts" without a saved baseline. Under a
+`--graph-root` the executive data reads the root's subgraph and descendants' velocity, as bv's context does. Parity
+compares the written file byte for byte over the demo, readiness, sprints, feedback and history fixtures. The app
+saves the brief through the save panel and copies bv's AGENTS.md blurb (`agents_blurb`) to the pasteboard. **Not
+done, left open:** `--agent-brief` (the bundle: triage, insights, brief, helpers, plan, drift, suggestions, labels,
+forecast, sprints, history, diff and meta files — each `buildExport*Payload` in `cmd/bv` is a port of its own) and
+the `--agents-*` file commands. Tests: `TestPriorityBrief*`, `TestAgentsBlurbIsBvsVersionedText`,
+`appExportsThePriorityBrief`, `appCopiesTheAgentsBlurb`, `parity-check.py`.
+
+---
+
 ## 2026-12-21 — `vbx-cli --robot-explain-correlation`, `--robot-confirm-correlation`, `--robot-reject-correlation` (vbx-2wsb)
 
 The three join `--robot-ignore-correlation` on one engine handler (`robotCorrelationVerdict`, `robotCorrelationExplain`

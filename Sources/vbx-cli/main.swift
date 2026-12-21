@@ -619,7 +619,7 @@ let robotCommands: [RobotCommand] = [
 /// bv's report flags. `--export` and `--export-md` are not robot commands —
 /// they write a file and print progress, as bv's do — so they are a mode of
 /// their own rather than an entry in `robotCommands`.
-let exportFlags = ["export", "export-md"]
+let exportFlags = ["export", "export-md", "priority-brief"]
 
 /// bv's `parseSearchMinScore`: an empty value is no threshold; anything else
 /// must be a finite number from -1 to 1, or the invocation is wrong (exit 2)
@@ -723,6 +723,78 @@ func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> I
     }
 }
 
+/// The engine request for `--priority-brief`: the scope, the triage flags and
+/// the hook modifiers, the same flags bv reads there.
+func priorityBriefRequest(_ options: Options, path: String) -> [String: Any] {
+    var request = options.fields([
+        "trust-hooks", "hook-env", "robot-not-ready-labels", "robot-include-inactive",
+        "robot-history-timeout-ms", "robot-max-results",
+    ])
+    if let value = options.diffSince, !value.isEmpty { request["diff_since"] = value }
+    request["path"] = path
+    if let value = options.recipe { request["recipe"] = value }
+    if let value = options.label, !value.isEmpty { request["label"] = value }
+    if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    return request
+}
+
+/// Runs `--priority-brief`: writes bv's priority brief and prints its two
+/// progress lines, in bv's order — pre-export hooks, "Generating", the write,
+/// post-export hooks, "Done!".
+func runPriorityBrief(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+    struct Reply: Decodable {
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        let path: String?
+        private enum CodingKeys: String, CodingKey {
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+            case path
+        }
+    }
+    do {
+        let data = try await engine.rawJSON(
+            "priority_brief", request: priorityBriefRequest(options, path: path))
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        if let output = reply.hookPreOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        if let error = reply.hookError, (reply.path ?? "").isEmpty {
+            complain(error)
+            return 1
+        }
+        emit("Generating priority brief to \(path)...")
+        if let output = reply.hookPostOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
+        emit("Done! Priority brief saved to \(path)")
+        return 0
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        complain("Error: \(message)")
+        return 1
+    } catch EngineError.callFailed(_, let message) {
+        // bv announces the brief before it computes the diff, renders or
+        // writes, so a failure from there follows the line; one before it
+        // (the scope, a pre-export hook) does not.
+        if ["Error computing diff since", "Error generating priority brief",
+            "Error writing priority brief"].contains(where: message.hasPrefix)
+        {
+            emit("Generating priority brief to \(path)...")
+        }
+        complain(message)
+        return 1
+    } catch {
+        complain("Error generating priority brief: \(error.localizedDescription)")
+        return 1
+    }
+}
+
 // MARK: - Options
 
 struct Options {
@@ -769,6 +841,10 @@ struct Options {
     var graphRoot: String? { string("graph-root") }
     var exportPath: String? { string("export") }
     var exportMarkdownPath: String? { string("export-md") }
+    var priorityBriefPath: String? { string("priority-brief") }
+    /// The command a modifier is judged against: the robot command, or
+    /// `priority-brief`, which is an export rather than a robot command.
+    var effectiveCommand: String? { command ?? (priorityBriefPath != nil ? "priority-brief" : nil) }
     var searchMinScoreText: String? { string("search-min-score") }
     var noHooks: Bool { isSet("no-hooks") }
     var pretty: Bool { isSet("pretty") }
@@ -821,6 +897,7 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
     switch flag {
     case "export": return present(options.exportPath)
     case "export-md": return present(options.exportMarkdownPath)
+    case "priority-brief": return present(options.priorityBriefPath)
     case "search": return present(options.query)
     case "diff-since": return options.given.contains("diff-since") && present(options.diffSince)
     case "bead-history": return options.command == "robot-history" && present(options.id)
@@ -832,7 +909,7 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
 /// for a bv command vbx-cli does not have.
 func helpSpelling(_ flag: String) -> String? {
     switch flag {
-    case "export", "export-md", "search", "diff-since": return "--" + flag
+    case "export", "export-md", "priority-brief", "search", "diff-since": return "--" + flag
     case "bead-history": return nil  // --robot-history --id, already named
     default: return robotCommands.contains { $0.flag == flag } ? "--" + flag : nil
     }
@@ -983,9 +1060,16 @@ func parseArguments() throws -> Options {
         // from; together one of them would be silently ignored.
         throw UsageError(message: "--workspace and --path cannot be used together")
     }
-    if options.exportPath != nil || options.exportMarkdownPath != nil {
+    if options.exportPath != nil || options.exportMarkdownPath != nil
+        || options.priorityBriefPath != nil
+    {
         if options.exportPath != nil, options.exportMarkdownPath != nil {
             throw UsageError(message: "--export and --export-md specify conflicting output paths")
+        }
+        if options.priorityBriefPath != nil,
+            options.exportPath != nil || options.exportMarkdownPath != nil
+        {
+            throw UsageError(message: "--priority-brief cannot be combined with an export")
         }
         if let command = options.command {
             throw UsageError(message: "--\(command) cannot be combined with an export")
@@ -996,7 +1080,8 @@ func parseArguments() throws -> Options {
     // and refuses it elsewhere rather than answer for the present.
     if let message = ModifierRules.unhonouredViolation(
         given: options.given, command: options.command,
-        exporting: options.exportPath != nil || options.exportMarkdownPath != nil)
+        exporting: options.exportPath != nil || options.exportMarkdownPath != nil
+            || options.priorityBriefPath != nil)
     {
         throw UsageError(message: message)
     }
@@ -1022,11 +1107,11 @@ func parseArguments() throws -> Options {
     }
     // The environment applies only where the flag would, so an exported
     // variable never makes another command a usage error.
-    if let command = options.command, notReadyCommands.contains(command) {
+    if let command = options.effectiveCommand, notReadyCommands.contains(command) {
         options.notReadyLabels = resolvedNotReadyLabels(
             flag: options.notReadyLabels, environment: ProcessInfo.processInfo.environment)
     }
-    if let command = options.command, historyTimeoutCommands.contains(command) {
+    if let command = options.effectiveCommand, historyTimeoutCommands.contains(command) {
         var flag: Int?
         if case .int(let value)? = options.values["robot-history-timeout-ms"] { flag = value }
         if let value = ModifierRules.resolvedHistoryTimeout(
@@ -1122,7 +1207,7 @@ func usageText() -> String {
         "",
         "REPORTS (bv's --export):",
     ])
-    lines.append(contentsOf: FlagSpecs.helpLines(["export", "export-md"]))
+    lines.append(contentsOf: FlagSpecs.helpLines(["export", "export-md", "priority-brief"]))
     lines.append(contentsOf: modifiers(.export))
     lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks", "diff-since"]))
     lines.append(contentsOf: ["", "SEARCH (--robot-search):"])
@@ -1371,7 +1456,7 @@ func run() async -> Int32 {
         return 0
     }
 
-    if let path = options.exportPath ?? options.exportMarkdownPath {
+    if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath {
         let engine = BeadsEngine()
         let info: WorkspaceInfo
         do {
@@ -1395,6 +1480,9 @@ func run() async -> Int32 {
             return 1
         }
         printLoadWarnings(info)
+        if options.priorityBriefPath != nil {
+            return await runPriorityBrief(options, path: path, engine: engine)
+        }
         return await runExport(options, path: path, engine: engine)
     }
 
