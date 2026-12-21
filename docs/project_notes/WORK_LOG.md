@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `--export-pages` writes bv's `README.md` and honours `--pages-subtitle` (vbx-v5vg, first slice)
+
+`export_site` takes a `subtitle` (bv's `CopyEmbeddedAssetsWithSubtitle`) and writes `README.md`, `siteREADME` being a port
+of bv's unexported `generateREADME` (`Engine/bridge/engine/site_readme.go`). `--pages-subtitle` is no longer refused.
+**Left open, not done:** the `data/*.json` companions (sprints, suggestions, labels, forecast, history, diff, drift), which
+need ports of seven `buildExport*Payload` functions, `--pages-include-closed=false`, `--pages-include-history=false`,
+`--watch-export` and `--diff-since`; and the byte-for-byte parity comparison, which also has to normalise the SQLite
+database. Tests: `TestExportSiteWritesREADMEAndSubtitle`, `TestSiteREADMEHelpers`.
+
+---
+
 ## 2026-12-21 — `vbx-cli --agents-add`, `--agents-update`, `--agents-check`, `--agents-remove`, `--agents-reset` (vbx-frrg)
 
 `agents_action` (`Engine/bridge/engine/agents_action.go`) is a port of the `--agents-*` block `cmd/bv` keeps unexported:

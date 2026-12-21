@@ -903,6 +903,7 @@ func runExportGraph(_ options: Options, path: String, engine: BeadsEngine) async
 func runExportPages(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
     var request: [String: Any] = ["output_dir": path]
     if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
+    if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
     request["include_robot_outputs"] = true
     request["interactive_graph"] = true
     emit("Exporting static site...")
@@ -1274,7 +1275,7 @@ func parseArguments() throws -> Options {
             throw UsageError(message: "--\(command) cannot be combined with an export")
         }
         for (flag, what) in [
-            ("pages-subtitle", "a subtitle"), ("pages-include-history", "history in the site"),
+            ("pages-include-history", "history in the site"),
         ] where options.given.contains(flag) && options.exportPagesPath != nil {
             if flag == "pages-include-history", options.values[flag] == .bool(true) { continue }
             throw UsageError(
