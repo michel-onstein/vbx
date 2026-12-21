@@ -611,6 +611,8 @@ MODIFIER_REJECTS = tuple(
         ("robot-next", ["--brief"]),
         ("robot-plan", ["--robot-include-inactive"]),
         ("robot-priority", ["--robot-history-timeout-ms", "5"]),
+        ("robot-file-hotspots", ["--correlation-by", "agent"]),
+        ("robot-file-hotspots", ["--correlation-reason", "noise"]),
         ("robot-file-hotspots", ["--orphans-min-score", "0"]),
         ("robot-file-hotspots", ["--file-beads-limit", "2"]),
         ("robot-orphans", ["--hotspots-limit", "2"]),
@@ -1362,6 +1364,21 @@ COMPARISONS = [
 # by far less than the float tolerance. A show after a write, or with no file,
 # reports a wall-clock updated_at, which is dropped there and only there.
 FEEDBACK_TIME_KEYS = {"created_at", "updated_at", "timestamp", "last_updated"}
+# bv's --robot-ignore-correlation (vbx-v71u.2) records a verdict on one
+# commit-to-bead link in .beads/correlation_feedback.jsonl and prints bv's
+# result map under its robot envelope. The envelope's provenance is compared
+# by every robot command already, so here it is dropped with the two keys vbx
+# does not port (and `version`, `feedback_at`, a wall-clock stamp). `orig_conf` — the strategy's confidence, in the printed
+# result and in the stored record — is dropped too: bv generates the report
+# for one bead, and over this fixture that takes the `git log -G'"id":\s*…'`
+# path whose `\s` the macOS git regex reads as a literal s (see
+# HISTORY_RUNS), so bv's number there is a fact about the host's git, not
+# about the command.
+CORRELATION_FEEDBACK_FLAGS = {"--robot-ignore-correlation"}
+CORRELATION_FEEDBACK_VOLATILE = {
+    "orig_conf", "original_conf", "generated_at", "data_hash", "output_format", "source_path",
+    "source_kind", "scope", "scope_hash", "load_stats", "version", "feedback_at",
+    *ENVELOPE_ONLY_KEYS}
 FEEDBACK_COMPARISONS = [
     # Over every fixture: most have no feedback.json, so these prove the
     # defaults, an unknown bead, and that reset creates the file bv creates.
@@ -1375,6 +1392,19 @@ FEEDBACK_COMPARISONS = [
     {"name": "feedback-accept/ignore", "only": {"feedback", "feedback-few"},
      "steps": [["--feedback-accept", "fb-5"], ["--feedback-ignore", "fb-1"],
                ["--feedback-ignore", "fb-8"], ["--feedback-show"]]},
+    # Ignoring a commit-to-bead link (bv 0.27): by a short SHA, with a reason
+    # and an author; a verdict on a link the bead does not carry, a malformed
+    # argument and an unknown bead, which bv refuses in its own words. The SHA
+    # is the history fixture's "Parse nested blocks (hist-1)" commit, whose
+    # hash is fixed by the dates and authors the fixture pins.
+    {"name": "ignore-correlation", "only": {"history"}, "whole_workspace": True,
+     "steps": [["--robot-ignore-correlation", "161bdd0:hist-1",
+                "--correlation-by", "parity", "--correlation-reason", "noise"],
+               ["--robot-ignore-correlation", "161bdd0:hist-1"],
+               ["--robot-ignore-correlation", "161bdd0:no-such-bead"],
+               ["--robot-ignore-correlation", "deadbeef:hist-1"],
+               ["--robot-ignore-correlation", "nocolon"],
+               ["--robot-ignore-correlation", "161bdd0:"]]},
     # A tombstone is not found; the bead it blocked is.
     {"name": "feedback-accept tombstone", "only": {"readiness", "readiness (beads.db)"},
      "steps": [["--feedback-accept", "rdy-10"], ["--feedback-accept", "rdy-11"]]},
@@ -1751,6 +1781,14 @@ def read_feedback_file(beads: Path):
         return f"<unparseable: {error}>"
 
 
+def read_correlation_feedback(path: Path):
+    """The records of a correlation_feedback.jsonl, parsed, in order."""
+    try:
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    except json.JSONDecodeError as error:
+        return f"<unparseable: {error}>"
+
+
 def feedback_step(step) -> tuple[str | None, list[str]]:
     """A feedback step's (cwd, arguments): a plain list runs from the copy's
     root, and {"cwd": …, "args": […]} from a folder inside it."""
@@ -1793,8 +1831,13 @@ def run_feedback_sequence(binary: str, steps: list, workspace: Path, scratch: Pa
         results.append((status, out, err, args[0] == "--feedback-show" and wrote))
         if args[0] != "--feedback-show":
             wrote = True
-    return results, {str(path.relative_to(scratch)): read_feedback_file(path.parent)
-                     for path in sorted(scratch.rglob("feedback.json"))}
+    files = {str(path.relative_to(scratch)): read_feedback_file(path.parent)
+             for path in sorted(scratch.rglob("feedback.json"))}
+    # bv's correlation verdicts (--robot-ignore-correlation) are one JSON
+    # object per line, in the same folder.
+    files.update({str(path.relative_to(scratch)): read_correlation_feedback(path)
+                  for path in sorted(scratch.rglob("correlation_feedback.jsonl"))})
+    return results, files
 
 
 def _sorted_leaders(match: re.Match) -> str:
@@ -1893,6 +1936,18 @@ def feedback_differences(vbx_run, bv_run, steps: list) -> list[str]:
                 continue
             found.extend(f"{where} {difference}"
                          for difference in describe_differences(left, right))
+        elif step[0] in CORRELATION_FEEDBACK_FLAGS:
+            # A robot payload: bv's envelope keys (and the two vbx does not
+            # port) are not what is under test here, and orig_conf is dropped
+            # for the reason on CORRELATION_FEEDBACK_VOLATILE.
+            try:
+                left = strip_keys(json.loads(vo), CORRELATION_FEEDBACK_VOLATILE)
+                right = strip_keys(json.loads(bo), CORRELATION_FEEDBACK_VOLATILE)
+            except json.JSONDecodeError as error:
+                found.append(f"{where}: could not parse output: {error}")
+                continue
+            found.extend(f"{where} {difference}"
+                         for difference in describe_differences(left, right))
         elif vo != bo:
             found.append(f"{where}: stdout {vo!r} vs {bo!r}")
     for path in sorted(set(vbx_files) | set(bv_files)):
@@ -1904,8 +1959,8 @@ def feedback_differences(vbx_run, bv_run, steps: list) -> list[str]:
         elif vbx_file is not None:
             found.extend(
                 f"{path}{difference}" for difference in describe_differences(
-                    strip_keys(vbx_file, FEEDBACK_TIME_KEYS),
-                    strip_keys(bv_file, FEEDBACK_TIME_KEYS)))
+                    strip_keys(vbx_file, FEEDBACK_TIME_KEYS | CORRELATION_FEEDBACK_VOLATILE),
+                    strip_keys(bv_file, FEEDBACK_TIME_KEYS | CORRELATION_FEEDBACK_VOLATILE)))
     return found
 
 

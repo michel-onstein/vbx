@@ -1093,7 +1093,8 @@ func (s *Session) correlationFeedback() ([]byte, error) {
 	})
 }
 
-// recordFeedback confirms or rejects one link. The confidence recorded
+// recordFeedback confirms, rejects or ignores one link (an ignore carries no
+// accuracy penalty, unlike a reject). The confidence recorded
 // beside the verdict is the strategy's own, read from the report without
 // feedback applied — bv's generateRawCorrelationReport — so a second verdict
 // on the same link does not record the first one's pinned 1.0.
@@ -1126,6 +1127,8 @@ func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) (
 	switch verdict {
 	case correlation.FeedbackReject:
 		err = store.Reject(r.SHA, r.BeadID, r.By, original, r.Reason)
+	case correlation.FeedbackIgnore:
+		err = store.Ignore(r.SHA, r.BeadID, r.By, original, r.Reason)
 	default:
 		err = store.Confirm(r.SHA, r.BeadID, r.By, original, r.Reason)
 	}

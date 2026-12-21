@@ -733,8 +733,9 @@ def test_feedback_recording(parity) -> None:
     print("\nRecording triage feedback (vbx-rt3)")
     flags = {parity.feedback_step(step)[1][0]
              for entry in parity.FEEDBACK_COMPARISONS for step in entry["steps"]}
-    check("all four of bv's feedback flags are compared",
-          flags == {"--feedback-accept", "--feedback-ignore", "--feedback-reset", "--feedback-show"},
+    check("all four of bv's feedback flags, and --robot-ignore-correlation, are compared",
+          flags == {"--feedback-accept", "--feedback-ignore", "--feedback-reset", "--feedback-show",
+                    "--robot-ignore-correlation"},
           str(flags))
 
     steps = [["--feedback-accept", "fb-5"], ["--feedback-show"]]
@@ -781,6 +782,22 @@ def test_feedback_recording(parity) -> None:
     check("the same file written to another directory is a difference",
           any(difference.startswith(".beads/feedback.json") for difference in elsewhere)
           and any(difference.startswith("notes/") for difference in elsewhere), str(elsewhere))
+    # vbx-v71u.2: --robot-ignore-correlation prints a robot payload.
+    link = [["--robot-ignore-correlation", "abc:hist-1"]]
+
+    def ignored(status: str = "ignored", conf: float = 0.9, hash_: str = "h", feedback_at: str = "t"):
+        out = parity.json.dumps({"status": status, "bead": "hist-1", "orig_conf": conf,
+                                 "data_hash": hash_, "version": "v", "generated_at": feedback_at})
+        record = {"commit_sha": "abc", "type": "ignore", "original_conf": conf,
+                  "feedback_at": feedback_at}
+        return ([(0, out, "", False)], {".beads/correlation_feedback.jsonl": [record]})
+
+    check("a robot verdict's envelope, stamps and orig_conf are not differences",
+          parity.feedback_differences(ignored(), ignored(conf=0.907, hash_="x", feedback_at="u"),
+                                      link) == [])
+    wrong = parity.feedback_differences(ignored(), ignored(status="rejected"), link)
+    check("a robot verdict's status is compared",
+          any("status" in difference for difference in wrong), str(wrong))
     check("a step run from a folder is named with it",
           parity.feedback_step_text({"cwd": "notes", "args": ["--feedback-show"]})
           == "(in notes) --feedback-show")

@@ -627,6 +627,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.recordFeedback(req, correlation.FeedbackConfirm)
 	case "correlation_reject":
 		return s.recordFeedback(req, correlation.FeedbackReject)
+	case "robot_correlation_ignore":
+		return s.robotCorrelationIgnore(req)
+	case "correlation_ignore":
+		return s.recordFeedback(req, correlation.FeedbackIgnore)
 	default:
 		return nil, fmt.Errorf("unknown method %q", method)
 	}

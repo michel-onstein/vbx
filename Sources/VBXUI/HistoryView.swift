@@ -228,24 +228,22 @@ struct HistoryView: View {
         .onTapGesture { selectedCommit = commit.sha }
     }
 
-    /// Confirm and reject, which feed back into the engine's confidence.
+    /// Confirm, reject and ignore, which feed back into the engine's confidence.
     @ViewBuilder
     private func feedbackControls(
         bead: String, commit: CorrelatedCommit, verdict: CorrelationFeedback?
     ) -> some View {
         if let verdict {
-            Label(
-                verdict.type == "confirm" ? "Confirmed" : "Rejected",
-                systemImage: verdict.type == "confirm" ? "checkmark.seal.fill" : "xmark.seal.fill"
-            )
-            .font(.caption2)
-            .foregroundStyle(verdict.type == "confirm" ? .green : .red)
+            let look = Self.verdictLook(verdict.type)
+            Label(look.title, systemImage: look.symbol)
+                .font(.caption2)
+                .foregroundStyle(look.color)
         } else {
             HStack(spacing: 2) {
                 Button {
                     Task {
                         await store.recordCorrelation(
-                            sha: commit.sha, beadID: bead, confirmed: true)
+                            .confirm, sha: commit.sha, beadID: bead)
                     }
                 } label: {
                     Image(systemName: "hand.thumbsup")
@@ -255,15 +253,34 @@ struct HistoryView: View {
                 Button {
                     Task {
                         await store.recordCorrelation(
-                            sha: commit.sha, beadID: bead, confirmed: false)
+                            .reject, sha: commit.sha, beadID: bead)
                     }
                 } label: {
                     Image(systemName: "hand.thumbsdown")
                 }
                 .help("This link is wrong — remove it")
+
+                Button {
+                    Task {
+                        await store.recordCorrelation(
+                            .ignore, sha: commit.sha, beadID: bead)
+                    }
+                } label: {
+                    Image(systemName: "eye.slash")
+                }
+                .help("Ignore this link — no accuracy penalty, unlike reject")
             }
             .font(.caption2)
             .buttonStyle(.borderless)
+        }
+    }
+
+    /// How a recorded verdict reads beside its commit.
+    static func verdictLook(_ type: String) -> (title: String, symbol: String, color: Color) {
+        switch type {
+        case "confirm": ("Confirmed", "checkmark.seal.fill", .green)
+        case "ignore": ("Ignored", "eye.slash.fill", .secondary)
+        default: ("Rejected", "xmark.seal.fill", .red)
         }
     }
 
