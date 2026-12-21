@@ -10,6 +10,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 `ProjectStore.loadHistory()` now awaits the walk the open started in the background instead of returning at its
 `historyLoading` guard with nothing loaded. Cause and regression test in BUGS.md.
 
+## 2026-12-21 — Graph what-if mode (vbx-ax74)
+
+A "What if completed" switch in the graph's controls simulates completing the selected bead or beads through the
+engine's what-if (`ProjectStore.simulateCompleting`, the same `what_if` call as the batch; one id gets bv's single
+result, which `WhatIfBatch` decodes too). `GraphCanvas` rings the simulated beads dashed and the beads the engine
+says become ready solid mint; the control shows the engine's direct and cascade counts. The engine returns the
+direct unblocks' ids only, so the cascade is a count, not a highlight. Nothing is computed in Swift, and a failed read
+is unavailable. Tests: `GraphWhatIfTests`.
+
 ## 2026-12-21 — Graph gains a priority-hints overlay (vbx-ncte)
 
 `FEATURE_PARITY.md` listed the overlay as built; it was not. A "Priority hints" switch in the graph's controls now
