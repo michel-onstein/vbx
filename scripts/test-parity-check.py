@@ -222,9 +222,9 @@ def test_gate(parity) -> None:
           gate({}, "demo", False, "no bv") == "no bv")
     check("scope is reported before the bv reason",
           gate({"only": ["a"]}, "demo", False, "no bv") == "compared over a only")
-    check("all five tables are covered by KINDS",
+    check("all six tables are covered by KINDS",
           [kind.table for kind in parity.KINDS]
-          == ["COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
+          == ["COMPARISONS", "DESCRIBE_COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
               "EXPORT_COMPARISONS", "HOOK_COMPARISONS"])
     check("every KINDS table exists", all(isinstance(kind.entries(), list)
                                           for kind in parity.KINDS))
@@ -582,7 +582,7 @@ def test_load_warnings_follow_bv(parity) -> None:
           " in the table",
           found == {"feedback-accept", "feedback-ignore", "save-baseline"}, str(found))
     source = (ROOT / "Sources" / "vbx-cli" / "main.swift").read_text()
-    export = source.split("if let path = options.exportPath ?? options.exportMarkdownPath {", 1)[1]
+    export = source.split("if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath", 1)[1]
     export = export.split("\n    }\n", 1)[0]
     check("--export and --export-md print them, after --recipe resolves and before the export",
           export.index("recipeResolves") < export.index("printLoadWarnings(info)")
@@ -733,9 +733,10 @@ def test_feedback_recording(parity) -> None:
     print("\nRecording triage feedback (vbx-rt3)")
     flags = {parity.feedback_step(step)[1][0]
              for entry in parity.FEEDBACK_COMPARISONS for step in entry["steps"]}
-    check("all four of bv's feedback flags, and --robot-ignore-correlation, are compared",
+    check("all four of bv's feedback flags, and the four correlation commands, are compared",
           flags == {"--feedback-accept", "--feedback-ignore", "--feedback-reset", "--feedback-show",
-                    "--robot-ignore-correlation"},
+                    "--robot-ignore-correlation", "--robot-confirm-correlation",
+                    "--robot-reject-correlation", "--robot-explain-correlation"},
           str(flags))
 
     steps = [["--feedback-accept", "fb-5"], ["--feedback-show"]]
@@ -798,6 +799,26 @@ def test_feedback_recording(parity) -> None:
     wrong = parity.feedback_differences(ignored(), ignored(status="rejected"), link)
     check("a robot verdict's status is compared",
           any("status" in difference for difference in wrong), str(wrong))
+    # vbx-2wsb: an explanation's derived fields are host facts, its link and
+    # stored verdict are not.
+    explain = [["--robot-explain-correlation", "abc:hist-1"]]
+
+    def explained(**fields):
+        out = parity.json.dumps({"commit_sha": "abc", "bead_id": "hist-1", "confidence": 0.9,
+                                 "signals": [1], "summary": "s", "recommendation": "r",
+                                 "data_hash": "h", **fields})
+        return ([(0, out, "", False)], {})
+
+    check("an explanation's derived fields are not differences",
+          parity.feedback_differences(
+              explained(), explained(confidence=0.5, signals=[1, 2], summary="t"), explain) == [])
+    check("an explanation's recommendation is dropped without a verdict, compared with one",
+          parity.feedback_differences(explained(), explained(recommendation="x"), explain) == []
+          and parity.feedback_differences(
+              explained(feedback={"type": "reject"}),
+              explained(feedback={"type": "reject"}, recommendation="x"), explain) != [])
+    check("an explanation's link is compared",
+          parity.feedback_differences(explained(), explained(commit_sha="def"), explain) != [])
     check("a step run from a folder is named with it",
           parity.feedback_step_text({"cwd": "notes", "args": ["--feedback-show"]})
           == "(in notes) --feedback-show")
@@ -1329,7 +1350,7 @@ def test_bv_failure_is_a_difference(parity) -> None:
     answer = '{"next":{"id":"a"}}'
     entry = {"vbx": "robot-next", "bv": "robot-next", "vbx_path": "next", "bv_path": "next"}
     saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS)
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
         vbx = fake(directory, "vbx", f"case \"$1\" in --list-commands) echo '{listing}';; "
@@ -1340,6 +1361,7 @@ def test_bv_failure_is_a_difference(parity) -> None:
         try:
             parity.COMPARISONS = [entry]
             parity.FEEDBACK_COMPARISONS = []
+            parity.DESCRIBE_COMPARISONS = []
             parity.BASELINE_SAVE_COMPARISONS = []
             parity.EXPORT_COMPARISONS = []
             parity.HOOK_COMPARISONS = []
@@ -1351,7 +1373,8 @@ def test_bv_failure_is_a_difference(parity) -> None:
                                                                "w", False), out.getvalue())
         finally:
             (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS,
+             parity.DESCRIBE_COMPARISONS) = saved
     check("a bv that agrees is no difference", results["ok"][0] == (0, 0), str(results["ok"]))
     check("a bv that exits non-zero while vbx answered is a difference",
           results["fail"][0] == (1, 0) and "bv exited 2" in results["fail"][1],
@@ -1384,7 +1407,7 @@ def test_report_is_independent_of_concurrency(parity) -> None:
            "*) echo '{\"x\":1}';; esac\n" % listing)
     entries = [{"vbx": n, "bv": n} for n in names]
     saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS)
     outputs = {}
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
@@ -1393,6 +1416,7 @@ def test_report_is_independent_of_concurrency(parity) -> None:
         try:
             parity.COMPARISONS = entries
             parity.FEEDBACK_COMPARISONS = []
+            parity.DESCRIBE_COMPARISONS = []
             parity.BASELINE_SAVE_COMPARISONS = []
             parity.EXPORT_COMPARISONS = []
             parity.HOOK_COMPARISONS = []
@@ -1404,7 +1428,8 @@ def test_report_is_independent_of_concurrency(parity) -> None:
                 outputs[jobs] = out.getvalue()
         finally:
             (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS,
+             parity.DESCRIBE_COMPARISONS) = saved
     check("the report lists the comparisons in declaration order",
           re.findall(r"match\s+--(\S+)", outputs[4]) == names, outputs[4])
     check("the report is the same at one job and at four", outputs[1] == outputs[4],
@@ -1428,6 +1453,25 @@ def test_byte_stability(parity) -> None:
           "exited 2" in " ".join(parity.byte_differences(failed, failed, args)))
     check("TOON is among the formats held byte-stable",
           any("toon" in command for command in parity.BYTE_STABLE_COMMANDS))
+
+
+def test_describe_without_tru_is_declared(parity) -> None:
+    print("\n--robot-schema --format toon where bv has no tru (vbx-qhsr)")
+    entry = next(e for e in parity.DESCRIBE_COMPARISONS if e["name"] == "robot-schema --format toon")
+    outputs = {"vbx": (0, "schema_version: 1.0.0\n", ""),
+               "bv": (0, '{"schema_version":"1.0.0"}\n', parity.BV_TRU_FALLBACK + "\n")}
+    saved = parity.run
+    try:
+        parity.run = lambda binary, args, workspace: outputs[binary]
+        undeclared, declared = parity.compare_describe(entry, "vbx", "bv", ROOT, "demo")
+        outputs["bv"] = (0, '{"schema_version":"1.0.0"}\n', "")
+        compared, _ = parity.compare_describe(entry, "vbx", "bv", ROOT, "demo")
+    finally:
+        parity.run = saved
+    check("bv's JSON fallback is declared, not a difference",
+          undeclared == [] and len(declared) == 1 and "tru" in declared[0][1], f"{undeclared} {declared}")
+    check("without the fallback warning the bytes are still compared",
+          any("stdout differs" in d for d in compared), f"{compared}")
 
 
 def main() -> int:
@@ -1462,6 +1506,7 @@ def main() -> int:
     test_bv_failure_is_a_difference(parity)
     test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)
+    test_describe_without_tru_is_declared(parity)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed:")

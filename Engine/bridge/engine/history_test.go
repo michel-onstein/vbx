@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -856,6 +857,121 @@ func TestRobotCorrelationIgnore(t *testing.T) {
 		"deadbeef0:proj-1":      "Commit deadbeef0 not found in bead proj-1 correlations",
 	} {
 		_, err := s.Call("robot_correlation_ignore", []byte(fmt.Sprintf(`{"arg":%q}`, arg)))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want %q", arg, err, want)
+		}
+	}
+}
+
+// bv's --robot-confirm-correlation and --robot-reject-correlation record the
+// verdict under their own status; a reject, unlike an ignore, counts against
+// accuracy. Only a confirmation may name a commit the bead's report has not
+// linked: it is resolved in the repository and recorded at confidence 0.
+func TestRobotCorrelationConfirmAndReject(t *testing.T) {
+	type result struct {
+		Status   string  `json:"status"`
+		Commit   string  `json:"commit"`
+		Bead     string  `json:"bead"`
+		By       string  `json:"by"`
+		Reason   string  `json:"reason"`
+		OrigConf float64 `json:"orig_conf"`
+		DataHash string  `json:"data_hash"`
+	}
+	s := openHistorySession(t)
+	before := call[historyPayloadShape](t, s, "history", nil)
+	commits := before.Histories["proj-1"].Commits
+	target := commits[0]
+
+	rejected := call[result](t, s, "robot_correlation_reject",
+		map[string]any{"arg": target.SHA[:8] + ":proj-1", "by": "agent", "reason": "wrong"})
+	if rejected.Status != "rejected" || rejected.Commit != target.SHA || rejected.By != "agent" ||
+		rejected.Reason != "wrong" || rejected.OrigConf != target.Confidence || rejected.DataHash == "" {
+		t.Errorf("reject result %+v", rejected)
+	}
+	stats := call[feedbackShape](t, s, "correlation_feedback", nil)
+	if stats.Stats.Rejected != 1 {
+		t.Errorf("stats after reject %+v", stats.Stats)
+	}
+
+	// A commit that exists in the repository but is linked to no bead.
+	out, err := exec.Command("git", "-C", s.source[:strings.LastIndex(s.source, "/.beads")],
+		"log", "--format=%H %s").Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	var unlinked string
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasSuffix(line, "Tweak an unrelated helper") {
+			unlinked = strings.Fields(line)[0]
+		}
+	}
+	for _, c := range commits {
+		if c.SHA == unlinked {
+			t.Skip("the unrelated commit is linked to proj-1")
+		}
+	}
+	if unlinked == "" {
+		t.Fatal("fixture commit not found")
+	}
+
+	if _, err := s.Call("robot_correlation_reject",
+		[]byte(fmt.Sprintf(`{"arg":%q}`, unlinked+":proj-1"))); err == nil ||
+		!strings.Contains(err.Error(), "not found in bead proj-1 correlations") {
+		t.Errorf("rejecting an unlinked commit: %v", err)
+	}
+	confirmed := call[result](t, s, "robot_correlation_confirm",
+		map[string]any{"arg": unlinked[:10] + ":proj-1"})
+	if confirmed.Status != "confirmed" || confirmed.Commit != unlinked || confirmed.OrigConf != 0 {
+		t.Errorf("confirm result %+v", confirmed)
+	}
+	_, err = s.Call("robot_correlation_confirm", []byte(`{"arg":"deadbeef0:proj-1"}`))
+	if err == nil || !strings.Contains(err.Error(), "not found in bead proj-1 correlations or repository") {
+		t.Errorf("confirming a commit nothing has: %v", err)
+	}
+}
+
+// bv's --robot-explain-correlation scores the commit from the strategy's own
+// report, so a rejected pair is still explained, carrying the stored verdict
+// as its recommendation.
+func TestRobotCorrelationExplain(t *testing.T) {
+	type explained struct {
+		CommitSHA      string  `json:"commit_sha"`
+		BeadID         string  `json:"bead_id"`
+		Confidence     float64 `json:"confidence"`
+		Recommendation string  `json:"recommendation"`
+		DataHash       string  `json:"data_hash"`
+		Signals        []struct {
+			Type string `json:"type"`
+		} `json:"signals"`
+		Feedback *struct {
+			Type string `json:"type"`
+		} `json:"feedback"`
+	}
+	s := openHistorySession(t)
+	before := call[historyPayloadShape](t, s, "history", nil)
+	target := before.Histories["proj-1"].Commits[0]
+	arg := map[string]any{"arg": target.SHA[:8] + ":proj-1"}
+
+	plain := call[explained](t, s, "robot_correlation_explain", arg)
+	if plain.CommitSHA != target.SHA || plain.BeadID != "proj-1" || plain.Confidence != target.Confidence ||
+		len(plain.Signals) == 0 || plain.Feedback != nil || plain.DataHash == "" {
+		t.Errorf("explanation %+v", plain)
+	}
+
+	call[map[string]any](t, s, "robot_correlation_reject",
+		map[string]any{"arg": target.SHA + ":proj-1", "by": "agent", "reason": "wrong"})
+	after := call[explained](t, s, "robot_correlation_explain", arg)
+	if after.CommitSHA != target.SHA || after.Feedback == nil || after.Feedback.Type != "reject" ||
+		after.Recommendation != "rejected by feedback (agent): wrong" {
+		t.Errorf("explanation after a reject %+v", after)
+	}
+
+	for arg, want := range map[string]string{
+		"nocolon":               "expected format: SHA:beadID",
+		target.SHA + ":no-such": "Bead not found: no-such",
+		"deadbeef0:proj-1":      "Commit deadbeef0 not found in bead proj-1 correlations",
+	} {
+		_, err := s.Call("robot_correlation_explain", []byte(fmt.Sprintf(`{"arg":%q}`, arg)))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: error %v, want %q", arg, err, want)
 		}

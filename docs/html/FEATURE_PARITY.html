@@ -256,11 +256,12 @@ the robot protocol with TOON output.</p>
 <p><strong>Not built, corrected 2026-12-21 (vbx-ab8k).</strong> This section once claimed every
 capability in the matrix; rows marked <strong>Not built</strong> were never built, and the
 claim was wrong for them: in <code>vbx-cli</code> the by-track and by-label triage,
-<code>--robot-capabilities</code>, <code>--robot-schema</code>, <code>--robot-docs</code>, <code>--robot-help</code>, the
-correlation explain, confirm and reject commands, <code>--priority-brief</code>,
 <code>--agent-brief</code>, <code>--export-graph</code>, <code>--export-pages</code> and <code>--emit-script</code>; in the app the
-briefs, graph export, script
-emission, the AGENTS.md blurb and Sparkle self-update.</p>
+agent brief, graph export, script
+emission, AGENTS.md file management and Sparkle self-update. <code>--priority-brief</code> and the
+AGENTS.md blurb were built afterwards (vbx-rw1x), and <code>--export-graph</code>, <code>--emit-script</code>
+and a first <code>--export-pages</code>, with the app's graph export and script emission, after
+that (vbx-qajc).</p>
 <p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.30.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with <code>suggested_action</code> and <code>labels</code>
@@ -908,7 +909,7 @@ not been re-sequenced; treat them as intent, not as a claim about what exists.</
 </tr>
 <tr>
 <td>Correlation feedback: explain / confirm / reject</td>
-<td>Inline controls in the History view</td>
+<td>Inline controls in the History view; <code>vbx-cli --robot-explain-correlation</code>, <code>--robot-confirm-correlation</code> and <code>--robot-reject-correlation</code> (vbx-2wsb)</td>
 <td>Engine + Native</td>
 <td>5</td>
 </tr>
@@ -1351,8 +1352,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>6</td>
 </tr>
 <tr>
-<td><code>--robot-explain-correlation</code>, <code>--robot-confirm-correlation</code>, <code>--robot-reject-correlation</code></td>
-<td><strong>Not built</strong> in <code>vbx-cli</code>: the engine has confirm and reject (<code>correlation_confirm</code>, <code>correlation_reject</code>) and the History view's buttons use them, but no command exposes them; explain exists nowhere</td>
+<td><code>--robot-explain-correlation SHA:ID</code>, <code>--robot-confirm-correlation SHA:ID</code>, <code>--robot-reject-correlation SHA:ID</code> (+ <code>--correlation-by</code>, <code>--correlation-reason</code>)</td>
+<td>✓ <code>vbx-cli</code>, through the engine's <code>robot_correlation_explain</code>, <code>_confirm</code> and <code>_reject</code>, sharing the ignore command's handler: bv's result map and error lines, short SHAs, the stored verdict in an explanation, compared in <code>parity-check</code> (vbx-2wsb). A confirmation may name a commit the bead does not link, which is resolved in the object store and recorded at confidence 0; <code>--label</code> and <code>--recipe</code> are refused. An explanation's signals are bv's own, which differ by the host's git over the <code>history</code> fixture, so only the link and the verdict are compared</td>
 <td>History confirm and reject buttons</td>
 <td>6</td>
 </tr>
@@ -1436,8 +1437,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-capabilities</code>, <code>--robot-schema</code>, <code>--robot-docs</code>, <code>--robot-help</code></td>
-<td><strong>Not built</strong>: <code>vbx-cli</code> answers unknown command (<code>--help</code> is vbx-cli's own usage text)</td>
-<td>Help &gt; Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil); the engine's own <code>--robot-docs</code> is still not built</td>
+<td><strong>Built</strong> (vbx-vk5k): <code>vbx-cli</code> prints bv's own output, captured at the engine's version and answered with no workspace; <code>--robot-docs</code> takes its topic as <code>--id</code>; byte-identical to bv in the parity check; <code>--robot-schema --format toon</code> too (vbx-qhsr)</td>
+<td>Help &gt; Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil)</td>
 <td>6</td>
 </tr>
 <tr>
@@ -1466,7 +1467,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--diff-since</code> beside <code>--export</code> / <code>--export-md</code> (bv 0.29's "Changes since" summary; bv 0.30 also on <code>--export-graph</code> and the briefs)</td>
-<td>✓ (vbx-axvt) the report renders <code>--robot-diff</code>'s scoped diff, unannotated, under the export's label, recipe and <code>--graph-root</code> (vbx-8051, which also scopes the report itself), in markdown, html and json (<code>diff_since</code> / <code>diff</code>); refused beside csv, mermaid or a custom template with bv's text. <code>--export-graph</code> and the briefs are not <code>vbx-cli</code> commands, so there is nothing for it to modify there; they take it when they are ported</td>
+<td>✓ (vbx-axvt) the report renders <code>--robot-diff</code>'s scoped diff, unannotated, under the export's label, recipe and <code>--graph-root</code> (vbx-8051, which also scopes the report itself), in markdown, html and json (<code>diff_since</code> / <code>diff</code>); refused beside csv, mermaid or a custom template with bv's text. <code>--export-graph</code> takes it too (vbx-qajc: an overlay on the interactive page, refused beside a <code>.svg</code> or <code>.png</code> target with bv's text); <code>--emit-script</code> and <code>--export-pages</code> are refused it, since the script has no diff and the site's <code>diff.json</code> is not built; the agent brief is not a <code>vbx-cli</code> command yet, so there is nothing for it to modify there</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>
@@ -1539,20 +1540,26 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>—</td>
 </tr>
 <tr>
-<td>Priority brief, agent brief bundle (<code>--priority-brief</code>, <code>--agent-brief</code>)</td>
+<td>Priority brief (<code>--priority-brief</code>)</td>
+<td>✓ <code>vbx-cli --priority-brief FILE</code> with <code>--label</code>, <code>--recipe</code>, <code>--graph-root</code>, <code>--diff-since</code>, <code>--robot-max-results</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--robot-not-ready-labels</code> and the export hooks; the engine's <code>priority_brief</code>; File → Export Priority Brief. bv's own <code>GeneratePriorityBriefFromTriageJSON</code> renders it, and the file is byte-identical to bv's in <code>parity-check.py</code> (vbx-rw1x)</td>
+<td>Engine + Native</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Agent brief bundle (<code>--agent-brief</code>)</td>
 <td><strong>Not built</strong>: no engine call, no <code>vbx-cli</code> command, no Export submenu</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>
 <tr>
 <td><code>--export-graph</code> interactive HTML</td>
-<td><strong>Not built</strong>: no <code>vbx-cli</code> command, no Export submenu; the static site's graph page (<code>site.go</code>) shares bv's triage read but is not this export</td>
-<td>Engine</td>
+<td>✓ (vbx-qajc) <code>vbx-cli --export-graph FILE</code> writes bv's own <code>GenerateInteractiveGraphHTML</code> page (<code>.svg</code> and <code>.png</code> are bv's <code>SaveGraphSnapshot</code>; <code>html</code> or an empty value auto-names the file as bv does) with <code>--label</code>, <code>--recipe</code>, <code>--graph-root</code>, <code>--graph-title</code>, <code>--graph-preset</code>, <code>--diff-since</code>, <code>--history-limit</code>, <code>--robot-include-inactive</code>, <code>--robot-not-ready-labels</code> and the export hooks; File → Export Graph saves the page through the save panel. Parity compares the page over the demo, readiness, sprints, feedback and history fixtures, with the robot envelope's <code>version</code>, <code>authority_hash</code> and <code>source_authority</code> (which vbx does not carry, ADR-023 and ADR-024) and the analysis timings normalised away</td>
+<td>Engine + Native</td>
 <td>7</td>
 </tr>
 <tr>
 <td>Static site export wizard</td>
-<td>Native multi-step sheet. <code>vbx-cli --export-pages</code> is <strong>Not built</strong></td>
+<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds the wizard's bundle (<code>export_site</code>) with <code>--pages-title</code>; it is <strong>not</strong> bv's bundle byte for byte, and so is not in the parity check: bv also writes <code>README.md</code> and the <code>data/*.json</code> companions (sprints, suggestions, labels, forecast, history, diff, drift), and honours <code>--pages-subtitle</code>, <code>--pages-include-closed=false</code>, <code>--pages-include-history=false</code> and <code>--watch-export</code>. Those four flags are refused with a message saying so, <code>--diff-since</code> beside it likewise</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>
@@ -1575,6 +1582,12 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <td>7</td>
 </tr>
 <tr>
+<td>Static site viewer features of bv 0.28-0.30 (readiness filters, Hygiene tab, batch what-if, check-dep HUD, Blocking Tree mode, CSV/JSON export)</td>
+<td>✓ The engine's <code>export_site</code> copies bv's embedded viewer, byte-identical to <code>bv --export-pages</code>'s; asserted by <code>TestExportSiteViewerCarriesBVsAdditions</code> (vbx-v71u.15)</td>
+<td>Engine</td>
+<td>7</td>
+</tr>
+<tr>
 <td>WASM hybrid search scorer for the static bundle</td>
 <td>Built and embedded as <code>bv</code> does</td>
 <td>Engine</td>
@@ -1588,7 +1601,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Shell script emission (<code>--emit-script</code>)</td>
-<td><strong>Not built</strong>: no engine call, no <code>vbx-cli</code> command, no Export submenu</td>
+<td>✓ (vbx-qajc) <code>vbx-cli --emit-script</code> prints bv's script of the top recommendations — bash, fish or zsh (<code>--script-format</code>), <code>--script-limit</code> or <code>--robot-max-results</code> — with <code>--label</code>, <code>--recipe</code>, <code>--robot-include-inactive</code> and <code>--robot-not-ready-labels</code>; also beside <code>--robot-triage</code>, as bv allows. The engine's <code>emit_script</code> composes it from bv's triage; the claim commands come from the recommendations' own actions, never assembled here. The parity check compares it exactly, less bv's <code># Source authority:</code> header line, which reports a multi-source selection vbx does not do (ADR-024). File → Export Ready-Work Script saves it, executable</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>
@@ -1600,7 +1613,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>AGENTS.md</code> / <code>CLAUDE.md</code> blurb management</td>
-<td><strong>Not built</strong>: no menu item</td>
+<td>File → Copy AGENTS.md Blurb puts bv's versioned blurb (<code>pkg/agents</code>, via the engine's <code>agents_blurb</code>) on the pasteboard. <strong>Not built:</strong> <code>--agents-add</code>, <code>--agents-update</code>, <code>--agents-check</code> and <code>--agents-remove</code> — editing a file in the workspace is not something the sandboxed app does unasked (vbx-rw1x)</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>

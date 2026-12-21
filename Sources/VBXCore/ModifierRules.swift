@@ -114,6 +114,7 @@ public enum ModifierRules {
             "search-min-score", requires: ["search"], section: .search,
             usage: "--search-min-score S",
             help: "Minimum text similarity before hybrid ranking (-1..1); exact ids also obey it"),
+        ModifierRule("schema-command", requires: ["robot-schema"], section: nil),
         ModifierRule(
             "suggest-type", requires: ["robot-suggest"], section: .suggest,
             usage: "--suggest-type T", help: "Only duplicate, dependency, label or cycle"),
@@ -129,6 +130,12 @@ public enum ModifierRules {
         ModifierRule(
             "graph-depth", requires: ["robot-graph"], section: .graph,
             usage: "--graph-depth N", help: "How deep below --graph-root (default 0, unlimited)"),
+        ModifierRule(
+            "graph-preset", requires: ["export-graph"], section: .export,
+            usage: "--graph-preset compact|roomy", help: "The static graph's layout (default compact)"),
+        ModifierRule(
+            "graph-title", requires: ["export-graph"], section: .export,
+            usage: "--graph-title T", help: "The graph's title (default: the project's name)"),
         ModifierRule(
             "severity", requires: ["robot-alerts", "robot-drift", "check-drift"], section: .alerts,
             usage: "--severity S", help: "Only info, warning or critical alerts"),
@@ -271,6 +278,24 @@ public enum ModifierRules {
         ModifierRule(
             "robot-by-assignee", requires: ["robot-priority"], section: .priority,
             usage: "--robot-by-assignee A", help: "Only recommendations for the assignee's beads"),
+        ModifierRule(
+            "script-limit", requires: ["emit-script"], section: .export,
+            usage: "--script-limit N", help: "Beads in the script (default 5)"),
+        ModifierRule(
+            "script-format", requires: ["emit-script"], section: .export,
+            usage: "--script-format bash|fish|zsh", help: "The script's shell (default bash)"),
+        ModifierRule(
+            "pages-title", requires: ["export-pages"], section: .export,
+            usage: "--pages-title T", help: "The site's title"),
+        ModifierRule(
+            "pages-subtitle", requires: ["export-pages"], section: .export,
+            usage: "--pages-subtitle T", help: "The site's subtitle"),
+        ModifierRule(
+            "pages-include-closed", requires: ["export-pages"], section: .export,
+            usage: "--pages-include-closed[=false]", help: "Closed beads in the site (default true)"),
+        ModifierRule(
+            "pages-include-history", requires: ["export-pages", "agent-brief"], section: .export,
+            usage: "--pages-include-history[=false]", help: "Git history for time travel (default true)"),
         // bv v0.30.0 appends this rule after the others, and only for a
         // non-TUI invocation: --graph-root scopes every robot command below.
         ModifierRule(
@@ -515,9 +540,9 @@ func goQuoted(_ value: String) -> String {
 
 public enum EnumRules {
     /// bv's enum rules for every enum flag vbx-cli accepts, in bv's order.
-    /// bv's `--script-format` is left out: vbx-cli has no `--emit-script`.
     public static let all: [EnumRule] = [
-        EnumRule(flag: "graph-format", allowed: ["json", "dot", "mermaid"])
+        EnumRule(flag: "graph-format", allowed: ["json", "dot", "mermaid"]),
+        EnumRule(flag: "script-format", allowed: ["bash", "fish", "zsh"]),
     ]
 
     /// The first given flag whose value is not allowed: bv's

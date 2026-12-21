@@ -279,8 +279,10 @@ func writeToonListObject(out *strings.Builder, object toonValue, depth int) {
 			switch {
 			case i == 0 && j == 0:
 				fmt.Fprintf(out, "%s- %s\n", itemIndent, line)
-			case i == 0:
-				// Continuation of the first field indents past the hyphen.
+			case i == 0 && field.kind == toonArray:
+				// Continuation of a first-field array (its rows) indents past the
+				// hyphen. An object's children do not: they sit one level under
+				// the key, which is already two columns past the hyphen (vbx-qhsr).
 				fmt.Fprintf(out, "%s  %s\n", siblingIndent, line)
 			default:
 				fmt.Fprintf(out, "%s%s\n", siblingIndent, line)
@@ -421,7 +423,7 @@ func toonNeedsQuoting(value string) bool {
 	if toonNumberLike.MatchString(value) {
 		return true
 	}
-	if strings.HasPrefix(value, "-") || strings.HasPrefix(value, "#") {
+	if strings.HasPrefix(value, "-") {
 		return true
 	}
 	if strings.ContainsAny(value, ":\"\\[]{},") {

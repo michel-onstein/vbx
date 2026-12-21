@@ -325,3 +325,33 @@ func historyTimeoutResolution() {
     #expect(ModifierRules.resolvedHistoryTimeout(
         flag: nil, environment: ["BV_ROBOT_HISTORY_TIMEOUT_MS": "-5"]) == nil)
 }
+
+// vbx-qajc: the graph, script and site modifiers each need their own export,
+// and --script-format's values are bv's enum.
+@Test("The graph, script and site modifiers are refused alone and accepted beside their export")
+func graphScriptAndSiteModifiers() {
+    let pairs = [
+        ("graph-preset", "export-graph"), ("graph-title", "export-graph"),
+        ("script-limit", "emit-script"), ("script-format", "emit-script"),
+        ("pages-title", "export-pages"), ("pages-subtitle", "export-pages"),
+        ("pages-include-closed", "export-pages"),
+    ]
+    for (modifier, command) in pairs {
+        #expect(ModifierRules.violation(given: [modifier], isActive: active(command: nil)) != nil)
+        #expect(ModifierRules.violation(
+            given: [modifier], isActive: active(command: nil, also: [command])) == nil)
+        #expect(ModifierRules.violation(
+            given: [modifier], isActive: active(command: "robot-triage")) != nil)
+    }
+}
+
+@Test("--script-format accepts bash, fish and zsh and suggests the nearest on a typo")
+func scriptFormatEnum() {
+    for value in ["bash", "fish", "ZSH"] {
+        #expect(EnumRules.violation(value: { $0 == "script-format" ? value : nil }) == nil)
+    }
+    #expect(EnumRules.violation(value: { $0 == "script-format" ? "bsh" : nil })
+        == "invalid --script-format \"bsh\" (expected one of bash, fish, zsh); did you mean \"bash\"?")
+    #expect(EnumRules.violation(value: { $0 == "script-format" ? "powershell" : nil })
+        == "invalid --script-format \"powershell\" (expected one of bash, fish, zsh)")
+}

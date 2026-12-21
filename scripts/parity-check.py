@@ -594,6 +594,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-triage", ["--search-min-score", "0.3"]),
         ("robot-triage", ["--search-mode", "text"]),
         ("robot-triage", ["--search-preset", "default"]),
+        ("robot-triage", ["--schema-command", "robot-triage"]),
         ("robot-plan", ["--suggest-type", "cycle"]),
         ("robot-plan", ["--suggest-confidence", "0.5"]),
         ("robot-plan", ["--suggest-bead", "vbx-3"]),
@@ -643,6 +644,18 @@ MODIFIER_REJECTS = tuple(
         ("robot-graph", ["--graph-format", "mermiad"]),
         ("robot-graph", ["--graph-format", ""]),
         ("robot-triage", ["--graph-format", "svg"]),
+        # The graph, script and site modifiers (vbx-qajc), each beside a
+        # command they do not modify; --script-format's enum rule follows
+        # the placement rule, as --graph-format's does.
+        ("robot-triage", ["--graph-preset", "roomy"]),
+        ("robot-triage", ["--graph-title", "T"]),
+        ("robot-triage", ["--script-limit", "2"]),
+        ("robot-triage", ["--script-format", "fish"]),
+        ("robot-triage", ["--script-format", "powershell"]),
+        ("robot-triage", ["--pages-title", "T"]),
+        ("robot-triage", ["--pages-subtitle", "T"]),
+        ("robot-triage", ["--pages-include-closed"]),
+        ("robot-triage", ["--pages-include-history"]),
     )
 ) + (
     ("robot-forecast", ["--id", "all", "--capacity-label", "ui"], ["all", "--capacity-label", "ui"]),
@@ -1399,11 +1412,20 @@ FEEDBACK_TIME_KEYS = {"created_at", "updated_at", "timestamp", "last_updated"}
 # path whose `\s` the macOS git regex reads as a literal s (see
 # HISTORY_RUNS), so bv's number there is a fact about the host's git, not
 # about the command.
-CORRELATION_FEEDBACK_FLAGS = {"--robot-ignore-correlation"}
+CORRELATION_FEEDBACK_FLAGS = {
+    "--robot-ignore-correlation", "--robot-confirm-correlation",
+    "--robot-reject-correlation", "--robot-explain-correlation"}
 CORRELATION_FEEDBACK_VOLATILE = {
     "orig_conf", "original_conf", "generated_at", "data_hash", "output_format", "source_path",
     "source_kind", "scope", "scope_hash", "load_stats", "version", "feedback_at",
     *ENVELOPE_ONLY_KEYS}
+# --robot-explain-correlation scores the commit from the same confidence, and
+# so from the same strategy match, as orig_conf above: on this fixture bv's
+# git reads one signal fewer, so everything derived from the commit's methods
+# differs by host, not by command. What is compared is the link, the stored
+# verdict, and the recommendation once a verdict has replaced the derived one.
+CORRELATION_EXPLAIN_DERIVED = {
+    "confidence", "confidence_pct", "level", "method", "signals", "total_weight", "summary"}
 FEEDBACK_COMPARISONS = [
     # Over every fixture: most have no feedback.json, so these prove the
     # defaults, an unknown bead, and that reset creates the file bv creates.
@@ -1430,6 +1452,26 @@ FEEDBACK_COMPARISONS = [
                ["--robot-ignore-correlation", "deadbeef:hist-1"],
                ["--robot-ignore-correlation", "nocolon"],
                ["--robot-ignore-correlation", "161bdd0:"]]},
+    # The other verdicts and the explanation (vbx-2wsb): each by a short SHA,
+    # an explanation after a verdict carrying it, a confirmation of a commit
+    # the bead does not link (resolved in the repository, recorded at
+    # confidence 0), and bv's refusals — an unlinked commit for a reject or an
+    # explain, an unknown commit anywhere, an unknown bead, a malformed link.
+    {"name": "confirm-reject-explain-correlation", "only": {"history"}, "whole_workspace": True,
+     "steps": [["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-reject-correlation", "161bdd0:hist-1",
+                "--correlation-by", "parity", "--correlation-reason", "wrong"],
+               ["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:hist-1",
+                "--correlation-reason", "after all"],
+               ["--robot-explain-correlation", "161bdd0:hist-1"],
+               ["--robot-confirm-correlation", "HEAD:hist-1"],
+               ["--robot-reject-correlation", "HEAD:hist-2"],
+               ["--robot-explain-correlation", "deadbeef:hist-1"],
+               ["--robot-confirm-correlation", "deadbeef:hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:no-such-bead"],
+               ["--robot-explain-correlation", "nocolon"],
+               ["--robot-confirm-correlation", "161bdd0:"]]},
     # A tombstone is not found; the bead it blocked is.
     {"name": "feedback-accept tombstone", "only": {"readiness", "readiness (beads.db)"},
      "steps": [["--feedback-accept", "rdy-10"], ["--feedback-accept", "rdy-11"]]},
@@ -1469,6 +1511,38 @@ FEEDBACK_COMPARISONS = [
 # file are compared. Only created_at is the wall clock on both sides (bv's
 # baseline.New never reads SOURCE_DATE_EPOCH); it is dropped from the file and
 # its line from the summary.
+# bv's self-description: --robot-capabilities, --robot-schema, --robot-docs
+# and --robot-help print static text, answered before any workspace is read.
+# vbx serves bv's own output, captured at the engine's version by
+# scripts/vendor-selfdescribe.py, so each is compared byte for byte — exit
+# status, stdout and stderr — with the clock pinned. bv's topic is the flag's
+# value; vbx's is --id. --robot-schema --format toon is compared too: the
+# schema's anyOf lists of objects are what once nested differently (vbx-qhsr);
+# bv needs `tru` on the PATH for it, and without one the difference is declared.
+DESCRIBE_ONLY = {"only": {"demo"}}
+DESCRIBE_COMPARISONS = [
+    {"name": "robot-capabilities", "vbx": "robot-capabilities",
+     "vbx_args": ["--robot-capabilities"], "bv_args": ["--robot-capabilities"], **DESCRIBE_ONLY},
+    {"name": "robot-schema", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema"], "bv_args": ["--robot-schema"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --format toon", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--format", "toon"],
+     "bv_args": ["--robot-schema", "--format", "toon"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --schema-command robot-triage", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--schema-command", "robot-triage"],
+     "bv_args": ["--robot-schema", "--schema-command", "robot-triage"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --schema-command robot-trige", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--schema-command", "robot-trige"],
+     "bv_args": ["--robot-schema", "--schema-command", "robot-trige"], **DESCRIBE_ONLY},
+    *({"name": f"robot-docs {topic}", "vbx": "robot-docs",
+       "vbx_args": ["--robot-docs", "--id", topic], "bv_args": ["--robot-docs", topic],
+       **DESCRIBE_ONLY}
+      for topic in ("guide", "commands", "examples", "env", "exit-codes", "all", "gide", "nonsense")),
+    {"name": "robot-help", "vbx": "robot-help",
+     "vbx_args": ["--robot-help"], "bv_args": ["--robot-help"], **DESCRIBE_ONLY},
+]
+
+
 BASELINE_SAVE_COMPARISONS = [
     {"name": "save-baseline", "only": {"history"},
      "args": ["--save-baseline", "parity baseline"]},
@@ -1585,7 +1659,96 @@ EXPORT_COMPARISONS = [
         ("--export", ["--graph-root", "no-such-bead"]),
         ("--export", ["--graph-root", "vbx-3", "--label", "ui"]),
     )
+] + [
+    # bv's --priority-brief (vbx-rw1x): a triage and the decision intel beside
+    # it, as Markdown. Over the demo and the readiness fixture, in each scope
+    # and with each modifier that reaches it; the history fixture's commits
+    # give --diff-since something to compare.
+    {"name": f"priority-brief {' '.join(args)}".strip()
+     + ("" if only == {"demo"} else f" ({'+'.join(sorted(only))})"), "args": args,
+     "flag": "--priority-brief", "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--robot-max-results", "2"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "no-such-bead"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"sprints"}, []),
+        ({"feedback"}, []),
+        ({"history"}, ["--diff-since", "HEAD~5"]),
+        ({"history"}, ["--diff-since", "HEAD~12", "--label", "parser"]),
+    )
+] + [
+    # bv's --emit-script (vbx-qajc): the shell script of the top ready beads,
+    # on stdout. Its header's "# Source authority:" line is bv's multi-source
+    # selection report, which vbx does not carry (ADR-024), so it is dropped
+    # from bv's output (SOURCE_AUTHORITY_LINE).
+    {"name": f"emit-script {' '.join(args)}".strip()
+     + ("" if only == {"demo"} else f" ({'+'.join(sorted(only))})"), "args": args,
+     "flag": "--emit-script", "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--script-limit", "2"]),
+        ({"demo"}, ["--script-format", "fish"]),
+        ({"demo"}, ["--script-format", "zsh", "--script-limit", "3"]),
+        ({"demo"}, ["--robot-max-results", "2"]),
+        ({"demo"}, ["--script-limit", "4", "--robot-max-results", "2"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"sprints"}, []),
+        ({"demo"}, ["--script-format", "powershell"]),
+        ({"demo"}, ["--robot-triage"]),
+        ({"demo"}, ["--robot-insights"]),
+    )
+] + [
+    # bv's --export-graph (vbx-qajc): the interactive HTML page. bv's page
+    # embeds its robot envelope, whose version, authority_hash and
+    # source_authority vbx does not carry (ADR-023, ADR-024), and the
+    # milliseconds each analysis took; GRAPH_VOLATILE normalises those.
+    {"name": f"export-graph {' '.join(args)}".strip()
+     + ("" if only == {"demo"} else f" ({'+'.join(sorted(only))})"), "args": args,
+     "flag": "--export-graph", "ext": ".html", "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--graph-title", "Parity"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "no-such-bead"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"history"}, ["--diff-since", "HEAD~5"]),
+        ({"demo"}, ["--graph-preset", "roomy"]),
+    )
+] + [
+    # --diff-since beside the two exports that do not read it (vbx-qajc): bv
+    # accepts it silently; vbx-cli refuses rather than answer for the present
+    # with exit 0 (vbx-xthd), so only its side is compared.
+    {"name": f"{flag.removeprefix('--')} --diff-since HEAD~1 (refused)", "flag": flag,
+     "args": ["--diff-since", "HEAD~1"], "vbx_refuses": f"--diff-since is not supported with {flag}",
+     "only": {"demo"}}
+    for flag in ("--emit-script", "--export-pages")
 ]
+
+SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
+GRAPH_VOLATILE = [
+    (re.compile(r'"authority_hash":"[0-9a-f]+",'), ""),
+    (re.compile(r'"source_authority":\{.*?"sources":\[.*?\]\},'), ""),
+    (re.compile(r'"source_authority":\{"claim_safe":true\},'), ""),
+    (re.compile(r',"version":"v[0-9.]+"\};'), "};"),
+    (re.compile(r'"(duration_ms|ms|compute_time_ms)":[0-9.e+-]+'), r'"\1":0'),
+]
+
+
+def normalise_graph_export(text: str) -> str:
+    """The graph page with what vbx does not carry, and timings, removed."""
+    for pattern, replacement in GRAPH_VOLATILE:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def write_export_inputs(scratch: Path) -> dict[str, str]:
@@ -1602,14 +1765,27 @@ def write_export_inputs(scratch: Path) -> dict[str, str]:
 
 
 def run_export(binary: str, flag: str, args: list[str], places: dict[str, str],
-               workspace: Path) -> tuple[int, str, str, bytes | None]:
-    """Runs one export; returns (status, stdout, stderr, the file or None)."""
-    out = Path(places["out"])
+               workspace: Path, ext: str = "") -> tuple[int, str, str, bytes | None]:
+    """Runs one export; returns (status, stdout, stderr, the file or None).
+
+    `--emit-script` names no file: its script is the stdout. `ext` is the
+    suffix the exported file needs to be taken for the format it is."""
+    out = Path(places["out"] + ext)
     if out.exists():
         out.unlink()
-    status, stdout, stderr = run(
-        binary, [flag, str(out), *(arg.format(**places) for arg in args)], workspace)
-    return status, stdout, stderr, out.read_bytes() if out.exists() else None
+    formatted = [arg.format(**places) for arg in args]
+    if flag == "--emit-script":
+        status, stdout, stderr = run(binary, [flag, *formatted], workspace)
+        stderr = stderr.replace("Run vbx-cli --help for the command list.\n", "")
+        return status, SOURCE_AUTHORITY_LINE.sub("", stdout), stderr, None
+    status, stdout, stderr = run(binary, [flag, str(out), *formatted], workspace)
+    stderr = stderr.replace("Run vbx-cli --help for the command list.\n", "")
+    stdout = stdout.replace(str(out), "{out}")
+    stderr = stderr.replace(str(out), "{out}")
+    data = out.read_bytes() if out.exists() else None
+    if data is not None and flag == "--export-graph":
+        data = normalise_graph_export(data.decode(errors="replace")).encode()
+    return status, stdout, stderr, data
 
 
 def export_differences(vbx_run, bv_run) -> list[str]:
@@ -1638,7 +1814,13 @@ def export_differences(vbx_run, bv_run) -> list[str]:
             blines = bfile.decode(errors="replace").splitlines()
             for number, (a, b) in enumerate(zip(vlines, blines), 1):
                 if a != b:
-                    found.append(f"file line {number}: {a!r} vs {b!r}")
+                    # The graph page is one very long line: show where it
+                    # first differs, not its first 100 kilobytes.
+                    column = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y),
+                                  min(len(a), len(b)))
+                    lo = max(0, column - 80)
+                    found.append(f"file line {number}, column {column}: "
+                                 f"{a[lo:column + 160]!r} vs {b[lo:column + 160]!r}")
                     break
             else:
                 found.append(f"file: {len(vfile)} bytes vs {len(bfile)}")
@@ -1965,9 +2147,14 @@ def feedback_differences(vbx_run, bv_run, steps: list) -> list[str]:
             # A robot payload: bv's envelope keys (and the two vbx does not
             # port) are not what is under test here, and orig_conf is dropped
             # for the reason on CORRELATION_FEEDBACK_VOLATILE.
+            dropped = set(CORRELATION_FEEDBACK_VOLATILE)
+            if step[0] == "--robot-explain-correlation":
+                dropped |= CORRELATION_EXPLAIN_DERIVED
+                if '"feedback"' not in vo + bo:
+                    dropped.add("recommendation")
             try:
-                left = strip_keys(json.loads(vo), CORRELATION_FEEDBACK_VOLATILE)
-                right = strip_keys(json.loads(bo), CORRELATION_FEEDBACK_VOLATILE)
+                left = strip_keys(json.loads(vo), dropped)
+                right = strip_keys(json.loads(bo), dropped)
             except json.JSONDecodeError as error:
                 found.append(f"{where}: could not parse output: {error}")
                 continue
@@ -2662,6 +2849,30 @@ def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
     return undeclared, accepted
 
 
+# What bv prints on stderr when --format toon has no `tru` to encode with.
+BV_TRU_FALLBACK = "warning: tru not available; falling back to JSON"
+
+
+def compare_describe(entry: dict, vbx: str, bv: str, workspace: Path,
+                     label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Runs one DESCRIBE_COMPARISONS entry: status, stdout and stderr, byte for byte."""
+    vbx_run = run(vbx, entry["vbx_args"], workspace)
+    bv_run = run(bv, entry["bv_args"], workspace)
+    if BV_TRU_FALLBACK in bv_run[2]:
+        # bv encodes TOON by running toon_rust's `tru`, and prints JSON when it
+        # cannot find one; vbx encodes TOON itself. CI has no `tru`, so there
+        # the two cannot be compared, and saying so is not agreement.
+        return [], [("stdout and stderr", "bv found no `tru` and fell back to JSON; "
+                     "TOON is compared only where `tru` is installed")]
+    differences = []
+    for index, what in enumerate(("exit status", "stdout", "stderr")):
+        if vbx_run[index] != bv_run[index]:
+            excerpt = (lambda value: str(value)[:80])
+            differences.append(f"{what} differs: {excerpt(vbx_run[index])!r} vs "
+                               f"{excerpt(bv_run[index])!r}")
+    return differences, []
+
+
 def compare_feedback(entry: dict, vbx: str, bv: str, workspace: Path,
                      label: str) -> tuple[list[str], list[tuple[str, str]]]:
     with tempfile.TemporaryDirectory(prefix="vbx-parity-feedback-") as scratch:
@@ -2686,10 +2897,19 @@ def compare_baseline(entry: dict, vbx: str, bv: str, workspace: Path,
 def compare_export(entry: dict, vbx: str, bv: str, workspace: Path,
                    label: str) -> tuple[list[str], list[tuple[str, str]]]:
     flag = entry.get("flag", "--export")
+    if "vbx_refuses" in entry:
+        target = [] if flag == "--emit-script" else ["out"]
+        status, _, stderr = run(vbx, [flag, *target, *entry["args"]], workspace)
+        first = (stderr.strip().splitlines() or [""])[0]
+        if status == 0 or first != f"Error: {entry['vbx_refuses']}":
+            return ([f"expected vbx-cli to refuse with {entry['vbx_refuses']!r}: "
+                     f"exit {status}, {first!r}"], [])
+        return [], []
     with tempfile.TemporaryDirectory(prefix="vbx-parity-export-") as scratch:
         places = write_export_inputs(Path(scratch))
-        vbx_run = run_export(vbx, flag, entry["args"], places, workspace)
-        bv_run = run_export(bv, flag, entry["args"], places, workspace)
+        ext = entry.get("ext", "")
+        vbx_run = run_export(vbx, flag, entry["args"], places, workspace, ext)
+        bv_run = run_export(bv, flag, entry["args"], places, workspace, ext)
     return export_differences(vbx_run, bv_run), []
 
 
@@ -2743,6 +2963,8 @@ def _export_flag(entry: dict) -> str:
 KINDS = [
     Kind("COMPARISONS", lambda e: e.get("name", e["vbx"]),
          lambda e, available: e["vbx"] in available, compare_command, command_precheck),
+    Kind("DESCRIBE_COMPARISONS", lambda e: e["name"],
+         lambda e, available: e["vbx"] in available, compare_describe),
     Kind("FEEDBACK_COMPARISONS", lambda e: e["name"],
          lambda e, available: {feedback_step(step)[1][0].removeprefix("--")
                                for step in e["steps"]} <= available,

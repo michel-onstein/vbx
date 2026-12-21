@@ -141,6 +141,26 @@ public enum FlagSpecs {
             help: ["Write a report; a --recipe supplies export defaults"]),
         FlagSpec("export-md", .string, usage: "--export-md FILE",
             help: ["The same, always Markdown"]),
+        FlagSpec("priority-brief", .string, usage: "--priority-brief FILE",
+            help: ["Write bv's priority brief: a triage and its decision intel as Markdown"]),
+        FlagSpec("export-graph", .string, usage: "--export-graph FILE",
+            help: [
+                "Write the dependency graph: .html is interactive,",
+                ".svg or .png a static picture; html or an empty value",
+                "names an HTML file after the project",
+            ]),
+        FlagSpec("graph-preset", .lowercased, request: "preset"),
+        FlagSpec("graph-title", .string, request: "title"),
+        FlagSpec("export-pages", .string, usage: "--export-pages DIR",
+            help: ["Write a static site (the Export Static Site bundle) into DIR"]),
+        FlagSpec("pages-title", .string, request: "title"),
+        FlagSpec("pages-subtitle", .string, request: "subtitle"),
+        FlagSpec("pages-include-closed", .optionalBool, request: "include_closed"),
+        FlagSpec("pages-include-history", .optionalBool, request: "include_history"),
+        FlagSpec("emit-script", .flag, usage: "--emit-script",
+            help: ["Print a shell script for the top ready beads"]),
+        FlagSpec("script-limit", .int, request: "limit"),
+        FlagSpec("script-format", .lowercased, request: "format"),
         FlagSpec("export-format", .string, request: "format"),
         FlagSpec("export-template", .string, request: "template"),
         FlagSpec("export-include-graph", .optionalBool, request: "include_graph"),
@@ -173,6 +193,9 @@ public enum FlagSpecs {
         FlagSpec("forecast-label", .string, request: "forecast_label"),
         FlagSpec("forecast-sprint", .string, request: "forecast_sprint"),
         FlagSpec("forecast-agents", .int, request: "agents", defaultValue: .int(1)),
+
+        // Self-description: bv's --robot-schema takes one command's name.
+        FlagSpec("schema-command", .string, request: "command"),
 
         // Graph.
         FlagSpec("graph-format", .string, request: "format"),

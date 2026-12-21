@@ -87,12 +87,23 @@ struct RobotCommand {
     /// printing it, as bv's --check-drift does: 0 no drift, 1 critical, 2
     /// warning. Only drift.
     var exitsWithPayloadCode = false
+    /// True when bv answers the flag before it reads any workspace, because
+    /// what it prints is static: its self-description (--robot-capabilities,
+    /// --robot-schema, --robot-docs, --robot-help). The engine session is
+    /// opened to describe and loads nothing, so these answer in a folder that
+    /// holds no beads at all.
+    var describesProtocol = false
+    /// The exit status when the payload carries a top-level `error`, as bv's
+    /// --robot-docs does for an unknown topic: the payload is printed on
+    /// stdout and the process exits 2.
+    var errorPayloadStatus: Int32?
 
     init(
         _ flag: String, method: String, summary: String, waitsForPhase2: Bool = false,
         scope: ScopeRule = .ignored, printsMessage: Bool = false, bvErrorText: Bool = false,
         printsLoadWarnings: Bool = false, answersBeforeDiscovery: Bool = false,
-        exitsWithPayloadCode: Bool = false,
+        exitsWithPayloadCode: Bool = false, describesProtocol: Bool = false,
+        errorPayloadStatus: Int32? = nil,
         request: @escaping (Options) throws -> [String: Any]? = { _ in nil }
     ) {
         self.flag = flag
@@ -106,6 +117,8 @@ struct RobotCommand {
         self.printsLoadWarnings = printsLoadWarnings
         self.answersBeforeDiscovery = answersBeforeDiscovery
         self.exitsWithPayloadCode = exitsWithPayloadCode
+        self.describesProtocol = describesProtocol
+        self.errorPayloadStatus = errorPayloadStatus
     }
 
     /// True when a `--recipe` must resolve before the command runs: bv
@@ -200,6 +213,19 @@ func groupedTriageRequest(_ key: String) -> (Options) -> [String: Any]? {
         request[key] = true
         return request
     }
+}
+
+/// The correlation commands that take bv's `SHA:ID` as their value.
+let correlationFlags: Set<String> = [
+    "--robot-explain-correlation", "--robot-confirm-correlation",
+    "--robot-reject-correlation", "--robot-ignore-correlation",
+]
+
+/// Their request: the link, and who is recording the verdict and why.
+let correlationRequest: (Options) throws -> [String: Any]? = { options in
+    var request = options.fields(["correlation-by", "correlation-reason"])
+    request["arg"] = options.string("correlation") ?? ""
+    return request
 }
 
 let robotCommands: [RobotCommand] = [
@@ -453,19 +479,27 @@ let robotCommands: [RobotCommand] = [
         "robot-correlation-stats", method: "correlation_feedback",
         summary: "Correlation feedback accuracy", scope: .validated),
 
-    // Records a verdict on one commit-to-bead link without an accuracy penalty
-    // (bv 0.27). It takes SHA:ID as its value, as bv's flag does, and writes
-    // the workspace's correlation feedback file; --label and --recipe scope
-    // bv's lookup, which vbx does not port, so they are refused.
+    // Why a commit is linked to a bead, and the verdicts that feed
+    // --robot-correlation-stats: confirm, reject and ignore (bv 0.27). Each
+    // takes SHA:ID as its value, as bv's flag does; the verdicts write the
+    // workspace's correlation feedback file. --label and --recipe scope bv's
+    // lookup, which vbx does not port, so they are refused.
+    RobotCommand(
+        "robot-explain-correlation", method: "robot_correlation_explain",
+        summary: "Why a commit is linked to a bead", scope: .unported,
+        bvErrorText: true, request: correlationRequest),
+    RobotCommand(
+        "robot-confirm-correlation", method: "robot_correlation_confirm",
+        summary: "Confirm a commit-to-bead link is correct", scope: .unported,
+        bvErrorText: true, request: correlationRequest),
+    RobotCommand(
+        "robot-reject-correlation", method: "robot_correlation_reject",
+        summary: "Reject an incorrect commit-to-bead link", scope: .unported,
+        bvErrorText: true, request: correlationRequest),
     RobotCommand(
         "robot-ignore-correlation", method: "robot_correlation_ignore",
         summary: "Ignore a commit-to-bead link, with no accuracy penalty", scope: .unported,
-        bvErrorText: true,
-        request: { options in
-            var request = options.fields(["correlation-by", "correlation-reason"])
-            request["arg"] = options.string("correlation") ?? ""
-            return request
-        }),
+        bvErrorText: true, request: correlationRequest),
 
     // Time travel
     RobotCommand("robot-revisions", method: "revisions", summary: "Bead-changing commits"),
@@ -529,6 +563,30 @@ let robotCommands: [RobotCommand] = [
             ["name": try options.require("recipe", for: "robot-recipe-apply", allowEmpty: true)]
         }),
     RobotCommand("robot-repos", method: "repos", summary: "Repositories in the workspace"),
+    // bv's self-description, answered before any workspace is read (vbx-vk5k).
+    // What it prints is bv's own, captured at the engine's version
+    // (scripts/vendor-selfdescribe.py); the topic is --id, as the value of
+    // every other command naming a thing.
+    RobotCommand(
+        "robot-capabilities", method: "describe",
+        summary: "bv's command and contract manifest", describesProtocol: true,
+        request: { _ in ["what": "capabilities"] }),
+    RobotCommand(
+        "robot-schema", method: "describe",
+        summary: "JSON Schemas of the robot outputs (--schema-command NAME for one)",
+        bvErrorText: true, describesProtocol: true,
+        request: { options in options.fields(["schema-command"]).merging(["what": "schema"]) { a, _ in a } }),
+    RobotCommand(
+        "robot-docs", method: "describe",
+        summary: "Agent documentation by topic (--id guide|commands|examples|env|exit-codes|all)",
+        describesProtocol: true, errorPayloadStatus: 2,
+        request: { options in
+            ["what": "docs", "topic": try options.require("id", for: "robot-docs")]
+        }),
+    RobotCommand(
+        "robot-help", method: "describe", summary: "bv's agent help text",
+        printsMessage: true, describesProtocol: true,
+        request: { _ in ["what": "help"] }),
     RobotCommand("robot-info", method: "info", summary: "Resolved source and hash"),
     RobotCommand("robot-issues", method: "issues", summary: "Every bead"),
 
@@ -561,7 +619,7 @@ let robotCommands: [RobotCommand] = [
 /// bv's report flags. `--export` and `--export-md` are not robot commands —
 /// they write a file and print progress, as bv's do — so they are a mode of
 /// their own rather than an entry in `robotCommands`.
-let exportFlags = ["export", "export-md"]
+let exportFlags = ["export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script"]
 
 /// bv's `parseSearchMinScore`: an empty value is no threshold; anything else
 /// must be a finite number from -1 to 1, or the invocation is wrong (exit 2)
@@ -665,6 +723,202 @@ func runExport(_ options: Options, path: String, engine: BeadsEngine) async -> I
     }
 }
 
+/// The engine request for `--priority-brief`: the scope, the triage flags and
+/// the hook modifiers, the same flags bv reads there.
+func priorityBriefRequest(_ options: Options, path: String) -> [String: Any] {
+    var request = options.fields([
+        "trust-hooks", "hook-env", "robot-not-ready-labels", "robot-include-inactive",
+        "robot-history-timeout-ms", "robot-max-results",
+    ])
+    if let value = options.diffSince, !value.isEmpty { request["diff_since"] = value }
+    request["path"] = path
+    if let value = options.recipe { request["recipe"] = value }
+    if let value = options.label, !value.isEmpty { request["label"] = value }
+    if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    return request
+}
+
+/// Runs `--priority-brief`: writes bv's priority brief and prints its two
+/// progress lines, in bv's order — pre-export hooks, "Generating", the write,
+/// post-export hooks, "Done!".
+func runPriorityBrief(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+    struct Reply: Decodable {
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        let path: String?
+        private enum CodingKeys: String, CodingKey {
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+            case path
+        }
+    }
+    do {
+        let data = try await engine.rawJSON(
+            "priority_brief", request: priorityBriefRequest(options, path: path))
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        if let output = reply.hookPreOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        if let error = reply.hookError, (reply.path ?? "").isEmpty {
+            complain(error)
+            return 1
+        }
+        emit("Generating priority brief to \(path)...")
+        if let output = reply.hookPostOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
+        emit("Done! Priority brief saved to \(path)")
+        return 0
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        complain("Error: \(message)")
+        return 1
+    } catch EngineError.callFailed(_, let message) {
+        // bv announces the brief before it computes the diff, renders or
+        // writes, so a failure from there follows the line; one before it
+        // (the scope, a pre-export hook) does not.
+        if ["Error computing diff since", "Error generating priority brief",
+            "Error writing priority brief"].contains(where: message.hasPrefix)
+        {
+            emit("Generating priority brief to \(path)...")
+        }
+        complain(message)
+        return 1
+    } catch {
+        complain("Error generating priority brief: \(error.localizedDescription)")
+        return 1
+    }
+}
+
+/// The engine request for `--emit-script`: the triage flags and the script's
+/// own two. `--robot-max-results` is the limit when `--script-limit` was not
+/// given, as in bv.
+func emitScriptRequest(_ options: Options) -> [String: Any] {
+    var request = options.fields([
+        "robot-not-ready-labels", "robot-include-inactive", "robot-history-timeout-ms",
+        "script-limit", "script-format",
+    ])
+    if !options.given.contains("script-limit"),
+        case .int(let limit)? = options.values["robot-max-results"], limit > 0
+    {
+        request["limit"] = limit
+    }
+    if let value = options.recipe { request["recipe"] = value }
+    if let value = options.label, !value.isEmpty { request["label"] = value }
+    return request
+}
+
+/// Runs `--emit-script`: prints bv's shell script of the top recommendations.
+func runEmitScript(_ options: Options, engine: BeadsEngine) async -> Int32 {
+    struct Reply: Decodable { let script: String }
+    do {
+        let data = try await engine.rawJSON("emit_script", request: emitScriptRequest(options))
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        print(reply.script, terminator: "")
+        return 0
+    } catch EngineError.callFailed(_, let message) {
+        complain(message)
+        return 1
+    } catch {
+        complain("Error: \(error.localizedDescription)")
+        return 1
+    }
+}
+
+/// The engine request for `--export-graph`.
+func exportGraphRequest(_ options: Options, path: String) -> [String: Any] {
+    var request = options.fields([
+        "trust-hooks", "hook-env", "robot-not-ready-labels", "robot-include-inactive",
+        "history-limit", "graph-preset", "graph-title",
+    ])
+    request["path"] = path
+    if let value = options.diffSince, !value.isEmpty { request["diff_since"] = value }
+    if let value = options.recipe { request["recipe"] = value }
+    if let value = options.label, !value.isEmpty { request["label"] = value }
+    if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    return request
+}
+
+/// Runs `--export-graph`: writes bv's interactive graph or static snapshot and
+/// prints its one-line summary, between the export hooks' output.
+func runExportGraph(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+    struct Reply: Decodable {
+        let path: String
+        let format: String
+        let nodes: Int
+        let edges: Int
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        private enum CodingKeys: String, CodingKey {
+            case path, format, nodes, edges
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+        }
+    }
+    do {
+        let data = try await engine.rawJSON(
+            "export_graph", request: exportGraphRequest(options, path: path))
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        if let output = reply.hookPreOutput, !output.isEmpty { print(output, terminator: "") }
+        if let error = reply.hookError, reply.path.isEmpty {
+            complain(error)
+            return 1
+        }
+        if let output = reply.hookPostOutput, !output.isEmpty { print(output, terminator: "") }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
+        if reply.format == "html" {
+            emit("✓ Interactive graph exported to \(reply.path) (\(reply.nodes) nodes, \(reply.edges) edges)")
+        } else {
+            emit("✓ Graph exported to \(reply.path) (\(reply.nodes) nodes) - tip: use .html for interactive graphs")
+        }
+        return 0
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        complain("Error: \(message)")
+        return 1
+    } catch EngineError.callFailed(_, let message) {
+        complain(message)
+        return 1
+    } catch {
+        complain("Error exporting graph: \(error.localizedDescription)")
+        return 1
+    }
+}
+
+/// Runs `--export-pages`: builds the static site bundle the app's Export
+/// Static Site wizard builds, into the directory, and says how to look at it.
+func runExportPages(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+    var request: [String: Any] = ["output_dir": path]
+    if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
+    request["include_robot_outputs"] = true
+    request["interactive_graph"] = true
+    emit("Exporting static site...")
+    do {
+        _ = try await engine.rawJSON("export_site", request: request)
+    } catch EngineError.callFailed(_, let message) {
+        complain("Error: \(message)")
+        return 1
+    } catch {
+        complain("Error: \(error.localizedDescription)")
+        return 1
+    }
+    emit("")
+    emit("✓ Static site exported to: \(path)")
+    emit("")
+    emit("Or open in browser:")
+    emit("  open \(path)/index.html")
+    return 0
+}
+
 // MARK: - Options
 
 struct Options {
@@ -711,6 +965,32 @@ struct Options {
     var graphRoot: String? { string("graph-root") }
     var exportPath: String? { string("export") }
     var exportMarkdownPath: String? { string("export-md") }
+    var priorityBriefPath: String? { string("priority-brief") }
+    /// bv's `--export-graph`: an empty value is its auto-named HTML file.
+    var exportGraphPath: String? {
+        guard given.contains("export-graph") else { return nil }
+        let value = string("export-graph") ?? ""
+        return value.trimmingCharacters(in: .whitespaces).isEmpty ? "html" : value
+    }
+    var exportPagesPath: String? { string("export-pages") }
+    var emitScript: Bool { isSet("emit-script") }
+    /// Whether the invocation is one of the file-writing exports (or the
+    /// script emission), which are modes of their own rather than entries in
+    /// `robotCommands`.
+    var exportsAnything: Bool {
+        exportPath != nil || exportMarkdownPath != nil || priorityBriefPath != nil
+            || exportGraphPath != nil || exportPagesPath != nil
+    }
+    /// The command a modifier is judged against: the robot command, or the
+    /// export's name, which is a flag rather than a robot command.
+    var effectiveCommand: String? {
+        if emitScript { return "emit-script" }
+        if let command { return command }
+        if priorityBriefPath != nil { return "priority-brief" }
+        if exportGraphPath != nil { return "export-graph" }
+        if exportPagesPath != nil { return "export-pages" }
+        return nil
+    }
     var searchMinScoreText: String? { string("search-min-score") }
     var noHooks: Bool { isSet("no-hooks") }
     var pretty: Bool { isSet("pretty") }
@@ -763,6 +1043,10 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
     switch flag {
     case "export": return present(options.exportPath)
     case "export-md": return present(options.exportMarkdownPath)
+    case "priority-brief": return present(options.priorityBriefPath)
+    case "export-graph": return options.exportGraphPath != nil
+    case "export-pages": return present(options.exportPagesPath)
+    case "emit-script": return options.emitScript
     case "search": return present(options.query)
     case "diff-since": return options.given.contains("diff-since") && present(options.diffSince)
     case "bead-history": return options.command == "robot-history" && present(options.id)
@@ -774,7 +1058,9 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
 /// for a bv command vbx-cli does not have.
 func helpSpelling(_ flag: String) -> String? {
     switch flag {
-    case "export", "export-md", "search", "diff-since": return "--" + flag
+    case "export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script",
+        "search", "diff-since":
+        return "--" + flag
     case "bead-history": return nil  // --robot-history --id, already named
     default: return robotCommands.contains { $0.flag == flag } ? "--" + flag : nil
     }
@@ -789,7 +1075,7 @@ func isBooleanFlag(_ arg: String) -> Bool {
     }
     switch arg {
     case "--json", "--toon", "--feedback-reset", "--feedback-show": return true
-    case "--robot-ignore-correlation": return false
+    case _ where correlationFlags.contains(arg): return false
     default: return arg.hasPrefix("--robot-")
     }
 }
@@ -880,7 +1166,7 @@ func parseArguments() throws -> Options {
             options.values["id"] = .string(bead)
         case "--feedback-reset", "--feedback-show":
             try select(arg)
-        case "--robot-ignore-correlation":
+        case _ where correlationFlags.contains(arg):
             try select(arg)
             // bv's spelling: SHA:ID is the flag's value.
             let link = try value(arg)
@@ -916,7 +1202,8 @@ func parseArguments() throws -> Options {
     }
     // Then its enum flags' values, with the same status.
     if let message = EnumRules.violation(value: { flag in
-        flag == "graph-format" && options.given.contains(flag) ? options.string("graph-format") : nil
+        ["graph-format", "script-format"].contains(flag) && options.given.contains(flag)
+            ? options.string(flag) : nil
     }) {
         throw UsageError(message: message, status: 1)
     }
@@ -925,12 +1212,47 @@ func parseArguments() throws -> Options {
         // from; together one of them would be silently ignored.
         throw UsageError(message: "--workspace and --path cannot be used together")
     }
-    if options.exportPath != nil || options.exportMarkdownPath != nil {
+    // bv's non-empty check on the exports that name a destination.
+    for flag in ["export", "export-md", "export-pages", "priority-brief"]
+    where options.given.contains(flag) && (options.string(flag) ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    {
+        throw UsageError(message: "--\(flag) requires a non-empty value", status: 1)
+    }
+    if options.emitScript {
+        // bv runs --emit-script beside --robot-triage and nothing else.
+        if let command = options.command, command != "robot-triage" {
+            throw UsageError(
+                message: "--emit-script cannot be combined with --\(command) (use standalone or with --robot-triage)",
+                status: 1)
+        }
+        for name in ["export", "export-md", "priority-brief", "export-graph", "export-pages"]
+        where options.given.contains(name) {
+            throw UsageError(
+                message: "--emit-script cannot be combined with --\(name) (use standalone or with --robot-triage)",
+                status: 1)
+        }
+    } else if options.exportsAnything {
         if options.exportPath != nil, options.exportMarkdownPath != nil {
             throw UsageError(message: "--export and --export-md specify conflicting output paths")
         }
+        let named = ["export", "export-md", "priority-brief", "export-graph", "export-pages"]
+            .filter { options.given.contains($0) }
+        if named.count > 1, !(named.count == 2 && named.contains("export") && named.contains("export-md")) {
+            throw UsageError(message: "--\(named[0]) cannot be combined with --\(named[1])", status: 1)
+        }
         if let command = options.command {
             throw UsageError(message: "--\(command) cannot be combined with an export")
+        }
+        for (flag, what) in [
+            ("pages-subtitle", "a subtitle"), ("pages-include-history", "history in the site"),
+        ] where options.given.contains(flag) && options.exportPagesPath != nil {
+            if flag == "pages-include-history", options.values[flag] == .bool(true) { continue }
+            throw UsageError(
+                message: "--\(flag) is not supported by vbx-cli --export-pages yet (\(what))")
+        }
+        if options.values["pages-include-closed"] == .bool(false) {
+            throw UsageError(
+                message: "--pages-include-closed=false is not supported by vbx-cli --export-pages yet")
         }
     }
     // bv honours --as-of and --diff-since on every command; vbx-cli reads
@@ -938,9 +1260,15 @@ func parseArguments() throws -> Options {
     // and refuses it elsewhere rather than answer for the present.
     if let message = ModifierRules.unhonouredViolation(
         given: options.given, command: options.command,
-        exporting: options.exportPath != nil || options.exportMarkdownPath != nil)
+        exporting: options.exportsAnything || options.emitScript)
     {
         throw UsageError(message: message)
+    }
+    // bv takes --diff-since beside the script and the site and the site's
+    // diff.json is not built here; refuse rather than answer without it.
+    if options.given.contains("diff-since"), options.emitScript || options.exportPagesPath != nil {
+        throw UsageError(
+            message: "--diff-since is not supported with --\(options.emitScript ? "emit-script" : "export-pages")")
     }
     // Checked only beside a query, as bv checks it: without --search the flag
     // means nothing, and bv ignores it rather than failing.
@@ -964,11 +1292,11 @@ func parseArguments() throws -> Options {
     }
     // The environment applies only where the flag would, so an exported
     // variable never makes another command a usage error.
-    if let command = options.command, notReadyCommands.contains(command) {
+    if let command = options.effectiveCommand, notReadyCommands.contains(command) {
         options.notReadyLabels = resolvedNotReadyLabels(
             flag: options.notReadyLabels, environment: ProcessInfo.processInfo.environment)
     }
-    if let command = options.command, historyTimeoutCommands.contains(command) {
+    if let command = options.effectiveCommand, historyTimeoutCommands.contains(command) {
         var flag: Int?
         if case .int(let value)? = options.values["robot-history-timeout-ms"] { flag = value }
         if let value = ModifierRules.resolvedHistoryTimeout(
@@ -1064,7 +1392,9 @@ func usageText() -> String {
         "",
         "REPORTS (bv's --export):",
     ])
-    lines.append(contentsOf: FlagSpecs.helpLines(["export", "export-md"]))
+    lines.append(contentsOf: FlagSpecs.helpLines([
+        "export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script",
+    ]))
     lines.append(contentsOf: modifiers(.export))
     lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks", "diff-since"]))
     lines.append(contentsOf: ["", "SEARCH (--robot-search):"])
@@ -1152,6 +1482,40 @@ func printMessage(
     }
 }
 
+/// Calls the command's engine method and prints its payload, as the engine
+/// wrote it, returning the process's exit status.
+func printPayload(
+    of command: RobotCommand, request: [String: Any]?, options: Options, engine: BeadsEngine
+) async -> Int32 {
+    do {
+        let data = try await engine.rawJSON(command.method, request: request)
+        var status = command.exitsWithPayloadCode ? payloadExitCode(data) : 0
+        if let failure = command.errorPayloadStatus, payloadHasError(data) { status = failure }
+
+        // The payload goes out as the engine wrote it — to stdout, or to the
+        // TOON encoder — never through a Swift dictionary, whose key order is
+        // seeded per process (vbx-kp8c). Only --pretty reformats it.
+        if options.format == "toon" {
+            emit(try await engine.toon(data, outputFormat: "toon"))
+            return status
+        }
+
+        emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
+        return status
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
+        // scope with the `Error: ` prefix its handlers' own errors lack.
+        complain("Error: \(message)")
+        return 1
+    } catch EngineError.callFailed(_, let message) where command.bvErrorText {
+        complain(message)
+        return 1
+    } catch {
+        complain("Error handling --\(command.flag): \(error.localizedDescription)")
+        return 1
+    }
+}
+
 /// The `exit_code` a payload carries — drift's verdict — or 0 when it has
 /// none.
 func payloadExitCode(_ data: Data) -> Int32 {
@@ -1160,6 +1524,13 @@ func payloadExitCode(_ data: Data) -> Int32 {
         private enum CodingKeys: String, CodingKey { case exitCode = "exit_code" }
     }
     return (try? JSONDecoder().decode(Verdict.self, from: data))?.exitCode ?? 0
+}
+
+/// Whether a payload carries a top-level `error`, which bv's --robot-docs
+/// sets for an unknown topic.
+func payloadHasError(_ data: Data) -> Bool {
+    struct Failure: Decodable { let error: String? }
+    return (try? JSONDecoder().decode(Failure.self, from: data))?.error != nil
 }
 
 /// bv's `env.Robot.Bool()`: `BV_ROBOT` set to 1, true, yes or on, in any case
@@ -1272,7 +1643,9 @@ func run() async -> Int32 {
         return 0
     }
 
-    if let path = options.exportPath ?? options.exportMarkdownPath {
+    if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath
+        ?? options.exportGraphPath ?? options.exportPagesPath ?? (options.emitScript ? "" : nil)
+    {
         let engine = BeadsEngine()
         let info: WorkspaceInfo
         do {
@@ -1296,6 +1669,18 @@ func run() async -> Int32 {
             return 1
         }
         printLoadWarnings(info)
+        if options.emitScript {
+            return await runEmitScript(options, engine: engine)
+        }
+        if options.priorityBriefPath != nil {
+            return await runPriorityBrief(options, path: path, engine: engine)
+        }
+        if options.exportGraphPath != nil {
+            return await runExportGraph(options, path: path, engine: engine)
+        }
+        if options.exportPagesPath != nil {
+            return await runExportPages(options, path: path, engine: engine)
+        }
         return await runExport(options, path: path, engine: engine)
     }
 
@@ -1319,6 +1704,20 @@ func run() async -> Int32 {
     }
 
     let engine = BeadsEngine()
+    if command.describesProtocol {
+        do {
+            try await engine.openDescribing()
+        } catch {
+            complain("Error: \(error.localizedDescription)")
+            return 1
+        }
+        defer { Task { await engine.close() } }
+        if command.printsMessage {
+            return await printMessage(of: command, request: request, engine: engine)
+        }
+        return await printPayload(of: command, request: request, options: options, engine: engine)
+    }
+
     let info: WorkspaceInfo
     do {
         // The CLI is never sandboxed, so it alone may ask `br` what it
@@ -1364,32 +1763,7 @@ func run() async -> Int32 {
         return await printMessage(of: command, request: request, engine: engine)
     }
 
-    do {
-        let data = try await engine.rawJSON(command.method, request: request)
-        let status = command.exitsWithPayloadCode ? payloadExitCode(data) : 0
-
-        // The payload goes out as the engine wrote it — to stdout, or to the
-        // TOON encoder — never through a Swift dictionary, whose key order is
-        // seeded per process (vbx-kp8c). Only --pretty reformats it.
-        if options.format == "toon" {
-            emit(try await engine.toon(data, outputFormat: "toon"))
-            return status
-        }
-
-        emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
-        return status
-    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
-        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
-        // scope with the `Error: ` prefix its handlers' own errors lack.
-        complain("Error: \(message)")
-        return 1
-    } catch EngineError.callFailed(_, let message) where command.bvErrorText {
-        complain(message)
-        return 1
-    } catch {
-        complain("Error handling --\(command.flag): \(error.localizedDescription)")
-        return 1
-    }
+    return await printPayload(of: command, request: request, options: options, engine: engine)
 }
 
 exit(await run())

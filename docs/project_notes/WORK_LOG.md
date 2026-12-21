@@ -5,6 +5,81 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --emit-script`, `--export-graph`, `--export-pages` and the app's graph export and script emission (vbx-qajc)
+
+`emit_script` (`emit_script.go`) renders bv's script from bv's triage and the recommendations' own actions; the
+parity check compares it exactly, less bv's `# Source authority:` header line. `export_graph` (`export_graph.go`)
+assembles what `cmd/bv` keeps unexported — scope, triage, drift alerts, hygiene suggestions, history, the diff overlay,
+the robot envelope — and hands it to bv's `GenerateInteractiveGraphHTML` (or `SaveGraphSnapshot` for `.svg`/`.png`);
+parity compares the page over every fixture, normalising the envelope keys vbx does not carry and the analysis
+timings. Two traps found on the way: `triageRequest.GraphRoot` hides the embedded scope's field of the same JSON name,
+so a handler that scopes through `view` must copy it across; and an export's history correlates the scope's core
+beads, not the one-hop context around them. `--export-pages DIR` wires `vbx-cli` to the existing `export_site`
+bundle, which is **not** bv's `--export-pages` byte for byte (no `README.md`, no `data/*.json` companions) and so is
+not parity-checked; `--pages-subtitle`, `--pages-include-closed=false`, `--pages-include-history=false` and
+`--diff-since` are refused by name. **Left open:** that bundle's parity, a follow-up bead. The app gains File →
+Export Graph… and Export Ready-Work Script…. Tests: `TestEmitScript*`, `TestExportGraph*`, `appExportsTheGraph`,
+`appExportsTheReadyScript`, `parity-check.py`.
+
+---
+
+## 2026-12-21 — TOON encoder matches bv on anyOf lists of objects (vbx-qhsr)
+
+Fixed the nesting of an object that is the first field of a list item, and stopped quoting a leading `#`
+(`Engine/bridge/engine/toon.go`). The parity check now compares `--robot-schema --format toon` byte for byte, so the
+exclusion recorded under vbx-vk5k is gone. Tests: `TestTOONAnyOfListOfObjectsNesting`, `TestTOONQuotingRules`.
+
+---
+
+## 2026-12-21 — `vbx-cli --priority-brief`, File → Export Priority Brief and Copy AGENTS.md Blurb (vbx-rw1x)
+
+The engine's `priority_brief` (`priority_brief.go`) assembles what bv's `cmd/bv` keeps unexported — the triage with
+its drift alerts merged, `populatePriorityBriefExecutiveData` (capacity, priority recommendations, advanced insights,
+suggestions, label cascades, cross-repo flow, sprint, baseline drift) and the `--diff-since` section — and hands it to
+bv's own `GeneratePriorityBriefFromTriageJSON`. It reuses the report's decision-intel helpers; the one difference is
+`reportBaselineDrift`'s new `allowProactive` argument, which a report passes true and a brief false (bv's
+`allowProactiveWithoutBaseline`), so a brief shows no "Proactive Alerts" without a saved baseline. Under a
+`--graph-root` the executive data reads the root's subgraph and descendants' velocity, as bv's context does. Parity
+compares the written file byte for byte over the demo, readiness, sprints, feedback and history fixtures. The app
+saves the brief through the save panel and copies bv's AGENTS.md blurb (`agents_blurb`) to the pasteboard. **Not
+done, left open:** `--agent-brief` (the bundle: triage, insights, brief, helpers, plan, drift, suggestions, labels,
+forecast, sprints, history, diff and meta files — each `buildExport*Payload` in `cmd/bv` is a port of its own) and
+the `--agents-*` file commands. Tests: `TestPriorityBrief*`, `TestAgentsBlurbIsBvsVersionedText`,
+`appExportsThePriorityBrief`, `appCopiesTheAgentsBlurb`, `parity-check.py`.
+
+---
+
+## 2026-12-21 — `vbx-cli --robot-explain-correlation`, `--robot-confirm-correlation`, `--robot-reject-correlation` (vbx-2wsb)
+
+The three join `--robot-ignore-correlation` on one engine handler (`robotCorrelationVerdict`, `robotCorrelationExplain`
+in `correlation_robot.go`): bv's result map and error lines, short SHAs, `--correlation-by` / `--correlation-reason`.
+An explanation scores the commit from the strategy's own report, so a rejected pair is still explained, and carries
+the stored verdict as its recommendation. A confirmation may name a commit the bead does not link: it is resolved in
+the object store (`objgit.ResolveCommit`, since objgit refuses the `rev-parse --verify` line bv's
+`ResolveCommitInRepo` issues) and recorded at confidence 0. Parity over the `history` fixture compares all four;
+an explanation's signals are not compared, because bv's own differ by the host's git there (the `\s` regex noted at
+`HISTORY_RUNS`). Known gap: a later history read does not synthesise a confirmed unlinked commit into the bead's
+history, because `applyFeedback` calls `ResolveCommitInRepo`, which objgit refuses. Tests:
+`TestRobotCorrelationConfirmAndReject`, `TestRobotCorrelationExplain`, `test-parity-check.py`.
+
+## 2026-12-21 — `vbx-cli --robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` (vbx-vk5k)
+
+bv prints these from tables in its `package main`, which cannot be imported, so the engine serves bv's own output:
+`scripts/vendor-selfdescribe.py` captures it from the `bv` at go.mod's version into
+`Engine/bridge/engine/selfdescribe/` (`--check` proves the copy; `generated_at` is a sentinel the engine replaces with
+the clock per call). A session opened with `OpenConfig.Describe` loads nothing and answers only `describe` and `toon`,
+so the commands work outside any workspace, as bv's do. `--robot-docs` takes the topic as `--id`; an unknown topic is a
+payload with `error` and exit 2, an unknown `--schema-command` bv's stderr text and exit 1. Parity compares all four
+byte for byte (status, stdout, stderr). (The `--format toon` gap this entry once recorded closed in
+vbx-qhsr.) Tests: `selfdescribe_test.go`, `selfDescriptionNeedsNoWorkspace`.
+
+## 2026-12-21 — The static site carries bv 0.28-0.30's viewer additions (vbx-v71u.15)
+
+Checked, no code change: `export_site` copies the viewer through `export.CopyEmbeddedAssets` from the bv module the
+engine pins, so the readiness filters, Hygiene tab, batch what-if, check-dep HUD, Tree mode and CSV/JSON/Markdown
+export arrive with it. The demo fixture's bundle from the engine and from `bv --export-pages` hold the same viewer
+files. Test: `TestExportSiteViewerCarriesBVsAdditions` (byte-equal to bv's embedded copy, plus a marker per feature).
+
 ## 2026-12-21 — Robot protocol reference in the Help menu (vbx-wqil)
 
 Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `vbx-cli --help` documents. The text is

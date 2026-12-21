@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Dicklesworthstone/beads_viewer/pkg/export"
 )
 
 type siteShape struct {
@@ -301,5 +304,55 @@ func TestEnsureRepositoryCreatesUnderTheNamedOwner(t *testing.T) {
 				t.Errorf("POSTed to %v, want %s", posted, tc.wantPath)
 			}
 		})
+	}
+}
+
+// TestExportSiteViewerCarriesBVsAdditions holds the app's bundle to bv's own:
+// the viewer is copied from the exporter embedded in the pinned bv module, so
+// the readiness filters, Hygiene tab, check-dep HUD, Tree mode and CSV/JSON
+// export that bv 0.28-0.30 added arrive with it (vbx-v71u.15). A byte-for-byte
+// match with what bv writes is the claim; the markers say what is in those
+// bytes, so a bump that drops a feature fails here rather than silently.
+func TestExportSiteViewerCarriesBVsAdditions(t *testing.T) {
+	s := openFixture(t)
+	out := filepath.Join(t.TempDir(), "site")
+	call[siteShape](t, s, "export_site", map[string]any{
+		"output_dir": out,
+		"title":      "Demo beads",
+	})
+
+	want := filepath.Join(t.TempDir(), "bv")
+	if err := export.CopyEmbeddedAssets(want, "Demo beads"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"index.html", "viewer.js", "graph.js", "charts.js", "styles.css"} {
+		got, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatalf("%s missing from the bundle: %v", name, err)
+		}
+		exp, err := os.ReadFile(filepath.Join(want, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, exp) {
+			t.Errorf("%s differs from bv's embedded copy", name)
+		}
+	}
+
+	markers := map[string][]string{
+		"index.html": {"Hygiene", "check-dep", "active-not-ready-filter-pill", "Tree mode"},
+		"viewer.js":  {"Hygiene", "check-dep", "text/csv"},
+		"graph.js":   {"what-if"},
+	}
+	for name, words := range markers {
+		data, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range words {
+			if !bytes.Contains(bytes.ToLower(data), bytes.ToLower([]byte(w))) {
+				t.Errorf("%s lacks %q", name, w)
+			}
+		}
 	}
 }

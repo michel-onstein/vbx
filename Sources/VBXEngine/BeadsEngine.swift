@@ -172,6 +172,33 @@ public actor BeadsEngine {
         return try Self.decode("info", as: WorkspaceInfo.self, from: info)
     }
 
+    /// Opens a session that loads no workspace, for bv's self-description
+    /// commands (`--robot-capabilities`, `--robot-schema`, `--robot-docs`,
+    /// `--robot-help`), which bv answers before it reads anything. The session
+    /// answers only `describe` and `toon`. Only `vbx-cli` calls it (vbx-vk5k).
+    public func openDescribing() async throws {
+        await waitForOpen()
+        opening = true
+        defer { finishOpening() }
+        close()
+
+        let beforeCall = beforeCall
+        let envelope = try await Self.offPool {
+            beforeCall?("open")
+            return try #"{"describe":true}"#.withCString { cfg -> EngineEnvelope in
+                guard let result = vbx_open(UnsafeMutablePointer(mutating: cfg)) else {
+                    throw EngineError.openFailed("engine returned no response")
+                }
+                defer { vbx_free(result) }
+                return try Self.decodeEnvelope(from: result)
+            }
+        }
+        guard envelope.ok, let h = envelope.handle else {
+            throw EngineError.openFailed(envelope.error ?? "unknown error")
+        }
+        handle = h
+    }
+
     /// Detaches the open handle. New calls fail with ``EngineError/notOpen``
     /// at once; the engine session is released now, or — when calls are still
     /// running on it — by the last of them as it returns.
@@ -360,6 +387,39 @@ public actor BeadsEngine {
         if let value = options.title { request["title"] = value }
         if let path { request["path"] = path }
         return try await call("export_report", request: request, as: ReportExport.self)
+    }
+
+    /// bv's priority brief (`--priority-brief`) over the whole workspace, or a
+    /// `label`'s or `recipe`'s scope. The content is always returned; the app
+    /// writes it through the save panel's URL, so it works under the sandbox.
+    public func priorityBrief(label: String? = nil, recipe: String? = nil) async throws
+        -> PriorityBrief
+    {
+        var request: [String: Any] = [:]
+        if let label, !label.isEmpty { request["label"] = label }
+        if let recipe, !recipe.isEmpty { request["recipe"] = recipe }
+        return try await call("priority_brief", request: request, as: PriorityBrief.self)
+    }
+
+    /// bv's interactive graph page (`--export-graph`), returned rather than
+    /// written, so the app's save panel authorises the write under the sandbox.
+    public func exportGraph(label: String? = nil, recipe: String? = nil) async throws -> GraphExport {
+        var request: [String: Any] = ["path": "html", "inline": true]
+        if let label, !label.isEmpty { request["label"] = label }
+        if let recipe, !recipe.isEmpty { request["recipe"] = recipe }
+        return try await call("export_graph", request: request, as: GraphExport.self)
+    }
+
+    /// bv's shell script of the top recommendations (`--emit-script`).
+    /// `format` is bash, fish or zsh; `limit` is bv's default of five at zero.
+    public func emitScript(format: String = "bash", limit: Int = 0) async throws -> ReadyScript {
+        try await call(
+            "emit_script", request: ["format": format, "limit": limit], as: ReadyScript.self)
+    }
+
+    /// bv's AGENTS.md blurb, for the user to paste into their agent file.
+    public func agentsBlurb() async throws -> AgentsBlurb {
+        try await call("agents_blurb", as: AgentsBlurb.self)
     }
 
     // MARK: - Git correlation

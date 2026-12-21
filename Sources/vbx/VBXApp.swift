@@ -280,6 +280,14 @@ struct VBXCommands: Commands {
             Button("Export Report…") { reportExportPresented?.wrappedValue = true }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(store?.isLoaded != true || reportExportPresented == nil)
+            Button("Export Priority Brief…") { Task { await store?.exportPriorityBrief() } }
+                .disabled(store?.isLoaded != true)
+            Button("Export Graph…") { Task { await store?.exportGraph() } }
+                .disabled(store?.isLoaded != true)
+            Button("Export Ready-Work Script…") { Task { await store?.exportReadyScript() } }
+                .disabled(store?.isLoaded != true)
+            Button("Copy AGENTS.md Blurb") { Task { await store?.copyAgentsBlurb() } }
+                .disabled(store == nil)
             Button("Export Static Site…") { exportWizardPresented?.wrappedValue = true }
                 .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(store?.isLoaded != true || exportWizardPresented == nil)
