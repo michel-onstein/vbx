@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.43.1 — 2026-12-21
+
+### Fixes
+
+- Batch: batch what-if, risk watchlist, ignore-correlation, hygiene, readiness labels, sprint ETA (vbx-v71u.2/.4/.7/.9/.12/.14) ([#215](https://github.com/michel-onstein/vbx/pull/215))
+
 ## 0.43.0 — 2026-12-21
 
 ### Features
