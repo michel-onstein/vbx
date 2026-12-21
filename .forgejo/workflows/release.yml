@@ -15,8 +15,11 @@
 #
 # `main` refuses direct pushes. The one exception is Forgejo's "unprotected file
 # patterns" on its branch rule, docs/RELEASES.md and docs/html/**: a push that
-# changes nothing else is let through, so the job's own token can record a
-# release and can change no code (ADR-033). There is no key to keep or rotate.
+# changes nothing else is let through, so a release can be recorded this way and
+# no code can be changed (ADR-033). The push is the bot vbx-ci's, with
+# VBX_RELEASE_TOKEN: the job's own token cannot push to a protected branch at
+# all, exempt files or not. Forgejo 17 answers it with an internal server error,
+# because its hook looks the pusher up as a real user first.
 #
 # No action is used: the job container has no node, and a plain git fetch with
 # the job's token needs none.
@@ -77,8 +80,11 @@ jobs:
         run: ./scripts/version-bump.sh
 
       - name: Push the tag and the notes
+        env:
+          VBX_RELEASE_TOKEN: ${{ secrets.VBX_RELEASE_TOKEN }}
         run: |
+          [ -n "$VBX_RELEASE_TOKEN" ] || { echo "::error::the secret VBX_RELEASE_TOKEN is not set"; exit 1; }
           # --follow-tags pushes the annotated tag along with the commit, and
           # nothing at all when the bump was a no-op.
-          git -c "http.extraHeader=Authorization: token $FORGEJO_TOKEN" \
+          git -c "http.extraHeader=Authorization: token $VBX_RELEASE_TOKEN" \
             push --follow-tags origin main

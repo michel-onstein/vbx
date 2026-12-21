@@ -2131,6 +2131,11 @@ def test_release_workflow() -> None:
           "version-bump.sh" in text and "git tag -a" not in text)
     check("it fetches the tags the bump reads",
           "fetch -q --tags" in text and "--depth" not in text)
+    # The job's own token gets a 500 from Forgejo on a protected branch, which is
+    # how the first release after the move failed (ADR-033).
+    push = text[text.index("- name: Push the tag"):]
+    check("it pushes as the release bot, not with the job's token",
+          "token $VBX_RELEASE_TOKEN" in push and "token $FORGEJO_TOKEN" not in push)
     # GitHub is a push mirror (ADR-033): a workflow left there would tag its main
     # the day somebody turns Actions back on, and the mirror would fight it.
     check("no workflow is left for the GitHub mirror to run",

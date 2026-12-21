@@ -285,7 +285,8 @@ view snapshots for inspection.
   every pull request: `--linux` on `ellert-pool`, all of it in a fresh macOS VM.
   `release.yml` tags and records on every merge; it builds, signs and publishes
   nothing, because no runner holds the signing identity. It is idempotent, so a
-  re-run on a tagged commit does nothing.
+  re-run on a tagged commit does nothing. It pushes as `vbx-ci`, with the secret
+  `VBX_RELEASE_TOKEN`.
 - **A signing config written before the bvx → vbx rename is dead, silently.**
   Every `BVX_*` key is unrecognised, so `package-app.sh --check` reported "no
   distribution channel is configured" — which reads as "not set up yet" while a

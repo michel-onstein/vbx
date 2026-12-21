@@ -2108,13 +2108,17 @@ This replaces the mechanism of
 and keeps its aim. `main` still takes no direct push. Forgejo has no per-key bypass
 the runners could use, since they reach it over HTTPS only, but its branch rule can
 exempt file patterns: `docs/RELEASES.md` and `docs/html/**`. The Release job pushes
-those with its own short-lived token.
+those as the bot `vbx-ci`, a write collaborator on this repository alone. Its own
+short-lived token was tried first and cannot: Forgejo 17 answers it with an internal
+server error on any protected branch.
 
 **Consequences.**
 
 - **The release bypass got narrower.** The deploy key could push anything to `main`.
   The exemption lets a direct push change the release notes and their HTML and
-  nothing else, and there is no key to keep. It applies to anyone with write access.
+  nothing else. It applies to anyone with write access. The bot's token is a secret
+  of this repository, `VBX_RELEASE_TOKEN`, minted and rotated by Q-Jam's network
+  repository.
 - **Pull request numbers start again at 1.** Release notes link numbers to GitHub up
   to the last release cut there, and leave later ones as plain text:
   `release-notes.py` holds that boundary as a constant. Rendering no longer depends
