@@ -1504,14 +1504,17 @@ FEEDBACK_COMPARISONS = [
 # vbx serves bv's own output, captured at the engine's version by
 # scripts/vendor-selfdescribe.py, so each is compared byte for byte — exit
 # status, stdout and stderr — with the clock pinned. bv's topic is the flag's
-# value; vbx's is --id. --format toon is not compared: the engine's TOON
-# encoder lays out a schema's anyOf lists differently from bv's tru (vbx-vk5k).
+# value; vbx's is --id. --robot-schema --format toon is compared too: the
+# schema's anyOf lists of objects are what once nested differently (vbx-qhsr).
 DESCRIBE_ONLY = {"only": {"demo"}}
 DESCRIBE_COMPARISONS = [
     {"name": "robot-capabilities", "vbx": "robot-capabilities",
      "vbx_args": ["--robot-capabilities"], "bv_args": ["--robot-capabilities"], **DESCRIBE_ONLY},
     {"name": "robot-schema", "vbx": "robot-schema",
      "vbx_args": ["--robot-schema"], "bv_args": ["--robot-schema"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --format toon", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--format", "toon"],
+     "bv_args": ["--robot-schema", "--format", "toon"], **DESCRIBE_ONLY},
     {"name": "robot-schema --schema-command robot-triage", "vbx": "robot-schema",
      "vbx_args": ["--robot-schema", "--schema-command", "robot-triage"],
      "bv_args": ["--robot-schema", "--schema-command", "robot-triage"], **DESCRIBE_ONLY},

@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — TOON encoder matches bv on anyOf lists of objects (vbx-qhsr)
+
+Fixed the nesting of an object that is the first field of a list item, and stopped quoting a leading `#`
+(`Engine/bridge/engine/toon.go`). The parity check now compares `--robot-schema --format toon` byte for byte, so the
+exclusion recorded under vbx-vk5k is gone. Tests: `TestTOONAnyOfListOfObjectsNesting`, `TestTOONQuotingRules`.
+
 ## 2026-12-21 — `vbx-cli --priority-brief`, File → Export Priority Brief and Copy AGENTS.md Blurb (vbx-rw1x)
 
 The engine's `priority_brief` (`priority_brief.go`) assembles what bv's `cmd/bv` keeps unexported — the triage with
@@ -44,8 +50,8 @@ bv prints these from tables in its `package main`, which cannot be imported, so 
 the clock per call). A session opened with `OpenConfig.Describe` loads nothing and answers only `describe` and `toon`,
 so the commands work outside any workspace, as bv's do. `--robot-docs` takes the topic as `--id`; an unknown topic is a
 payload with `error` and exit 2, an unknown `--schema-command` bv's stderr text and exit 1. Parity compares all four
-byte for byte (status, stdout, stderr). Known gap: `--robot-schema --format toon` differs from bv's in how the TOON
-encoder nests `anyOf` lists. Tests: `selfdescribe_test.go`, `selfDescriptionNeedsNoWorkspace`.
+byte for byte (status, stdout, stderr). (The `--format toon` gap this entry once recorded closed in
+vbx-qhsr.) Tests: `selfdescribe_test.go`, `selfDescriptionNeedsNoWorkspace`.
 
 ## 2026-12-21 — The static site carries bv 0.28-0.30's viewer additions (vbx-v71u.15)
 
