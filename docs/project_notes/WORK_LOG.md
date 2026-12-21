@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Selecting several beads shows their batch what-if (vbx-v71u.4)
+
+With two or more beads selected the inspector now shows bv's batch what-if instead of one bead's detail: the synergy
+figure (beads only the whole batch unblocks), direct and transitive unblocks, the beads freed and the engine's
+explanation. `BeadsEngine.whatIfBatch` calls the existing `what_if` method; `WhatIfBatch` decodes it and Swift only
+formats. A failed call is `EngineReport.whatIf`, drawn as unavailable rather than "unblocks nothing". Not done: a
+marking key (bv's `W`) or a board entry point; the selection is the batch.
+
+---
+
 ## 2026-12-21 — The bead list gains Risk and ETA columns (vbx-v71u.5)
 
 bv v0.29/v0.30's list shows a risk and an ETA badge and sorts by `Risk ↓` and `ETA ↑`; vbx's list now has both as

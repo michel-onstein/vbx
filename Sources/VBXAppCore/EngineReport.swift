@@ -39,6 +39,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case patch
     case unblocks
     case dependencyCheck
+    case whatIf
     case cloudflareInstructions
 
     /// The report's name in "<name> unavailable".
@@ -68,6 +69,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .patch: "Diff"
         case .unblocks: "Unblocks"
         case .dependencyCheck: "Dependency check"
+        case .whatIf: "What-if"
         case .cloudflareInstructions: "Cloudflare instructions"
         }
     }
