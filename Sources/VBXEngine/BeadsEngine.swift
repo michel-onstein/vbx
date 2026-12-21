@@ -401,6 +401,22 @@ public actor BeadsEngine {
         return try await call("priority_brief", request: request, as: PriorityBrief.self)
     }
 
+    /// bv's interactive graph page (`--export-graph`), returned rather than
+    /// written, so the app's save panel authorises the write under the sandbox.
+    public func exportGraph(label: String? = nil, recipe: String? = nil) async throws -> GraphExport {
+        var request: [String: Any] = ["path": "html", "inline": true]
+        if let label, !label.isEmpty { request["label"] = label }
+        if let recipe, !recipe.isEmpty { request["recipe"] = recipe }
+        return try await call("export_graph", request: request, as: GraphExport.self)
+    }
+
+    /// bv's shell script of the top recommendations (`--emit-script`).
+    /// `format` is bash, fish or zsh; `limit` is bv's default of five at zero.
+    public func emitScript(format: String = "bash", limit: Int = 0) async throws -> ReadyScript {
+        try await call(
+            "emit_script", request: ["format": format, "limit": limit], as: ReadyScript.self)
+    }
+
     /// bv's AGENTS.md blurb, for the user to paste into their agent file.
     public func agentsBlurb() async throws -> AgentsBlurb {
         try await call("agents_blurb", as: AgentsBlurb.self)

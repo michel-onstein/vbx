@@ -582,7 +582,7 @@ def test_load_warnings_follow_bv(parity) -> None:
           " in the table",
           found == {"feedback-accept", "feedback-ignore", "save-baseline"}, str(found))
     source = (ROOT / "Sources" / "vbx-cli" / "main.swift").read_text()
-    export = source.split("if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath {", 1)[1]
+    export = source.split("if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath", 1)[1]
     export = export.split("\n    }\n", 1)[0]
     check("--export and --export-md print them, after --recipe resolves and before the export",
           export.index("recipeResolves") < export.index("printLoadWarnings(info)")

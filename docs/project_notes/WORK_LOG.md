@@ -5,6 +5,24 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --emit-script`, `--export-graph`, `--export-pages` and the app's graph export and script emission (vbx-qajc)
+
+`emit_script` (`emit_script.go`) renders bv's script from bv's triage and the recommendations' own actions; the
+parity check compares it exactly, less bv's `# Source authority:` header line. `export_graph` (`export_graph.go`)
+assembles what `cmd/bv` keeps unexported — scope, triage, drift alerts, hygiene suggestions, history, the diff overlay,
+the robot envelope — and hands it to bv's `GenerateInteractiveGraphHTML` (or `SaveGraphSnapshot` for `.svg`/`.png`);
+parity compares the page over every fixture, normalising the envelope keys vbx does not carry and the analysis
+timings. Two traps found on the way: `triageRequest.GraphRoot` hides the embedded scope's field of the same JSON name,
+so a handler that scopes through `view` must copy it across; and an export's history correlates the scope's core
+beads, not the one-hop context around them. `--export-pages DIR` wires `vbx-cli` to the existing `export_site`
+bundle, which is **not** bv's `--export-pages` byte for byte (no `README.md`, no `data/*.json` companions) and so is
+not parity-checked; `--pages-subtitle`, `--pages-include-closed=false`, `--pages-include-history=false` and
+`--diff-since` are refused by name. **Left open:** that bundle's parity, a follow-up bead. The app gains File →
+Export Graph… and Export Ready-Work Script…. Tests: `TestEmitScript*`, `TestExportGraph*`, `appExportsTheGraph`,
+`appExportsTheReadyScript`, `parity-check.py`.
+
+---
+
 ## 2026-12-21 — `vbx-cli --priority-brief`, File → Export Priority Brief and Copy AGENTS.md Blurb (vbx-rw1x)
 
 The engine's `priority_brief` (`priority_brief.go`) assembles what bv's `cmd/bv` keeps unexported — the triage with

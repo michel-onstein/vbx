@@ -553,6 +553,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.graph()
 	case "export_report":
 		return s.exportReport(req)
+	case "emit_script":
+		return s.emitScript(req)
+	case "export_graph":
+		return s.exportGraph(req)
 	case "priority_brief":
 		return s.priorityBrief(req)
 	case "agents_blurb":

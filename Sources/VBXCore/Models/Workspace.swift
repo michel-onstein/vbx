@@ -282,6 +282,37 @@ public struct PriorityBrief: Codable, Sendable, Hashable {
     }
 }
 
+/// bv's interactive graph page (`bv --export-graph out.html`), as the engine
+/// rendered it. The app writes it through the save panel's URL.
+public struct GraphExport: Codable, Sendable, Hashable {
+    public var content: String
+    public var nodes: Int
+    public var edges: Int
+
+    private enum CodingKeys: String, CodingKey { case content, nodes, edges }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        nodes = try c.decodeIfPresent(Int.self, forKey: .nodes) ?? 0
+        edges = try c.decodeIfPresent(Int.self, forKey: .edges) ?? 0
+    }
+}
+
+/// The shell script of the top recommendations (`bv --emit-script`).
+public struct ReadyScript: Codable, Sendable, Hashable {
+    public var script: String
+    public var count: Int
+
+    private enum CodingKeys: String, CodingKey { case script, count }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        script = try c.decodeIfPresent(String.self, forKey: .script) ?? ""
+        count = try c.decodeIfPresent(Int.self, forKey: .count) ?? 0
+    }
+}
+
 /// bv's AGENTS.md workflow blurb: the text `bv --agents-add` appends, between
 /// its version markers.
 public struct AgentsBlurb: Codable, Sendable, Hashable {

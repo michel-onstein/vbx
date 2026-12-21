@@ -644,6 +644,18 @@ MODIFIER_REJECTS = tuple(
         ("robot-graph", ["--graph-format", "mermiad"]),
         ("robot-graph", ["--graph-format", ""]),
         ("robot-triage", ["--graph-format", "svg"]),
+        # The graph, script and site modifiers (vbx-qajc), each beside a
+        # command they do not modify; --script-format's enum rule follows
+        # the placement rule, as --graph-format's does.
+        ("robot-triage", ["--graph-preset", "roomy"]),
+        ("robot-triage", ["--graph-title", "T"]),
+        ("robot-triage", ["--script-limit", "2"]),
+        ("robot-triage", ["--script-format", "fish"]),
+        ("robot-triage", ["--script-format", "powershell"]),
+        ("robot-triage", ["--pages-title", "T"]),
+        ("robot-triage", ["--pages-subtitle", "T"]),
+        ("robot-triage", ["--pages-include-closed"]),
+        ("robot-triage", ["--pages-include-history"]),
     )
 ) + (
     ("robot-forecast", ["--id", "all", "--capacity-label", "ui"], ["all", "--capacity-label", "ui"]),
@@ -1665,7 +1677,74 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--diff-since", "HEAD~5"]),
         ({"history"}, ["--diff-since", "HEAD~12", "--label", "parser"]),
     )
+] + [
+    # bv's --emit-script (vbx-qajc): the shell script of the top ready beads,
+    # on stdout. Its header's "# Source authority:" line is bv's multi-source
+    # selection report, which vbx does not carry (ADR-024), so it is dropped
+    # from bv's output (SOURCE_AUTHORITY_LINE).
+    {"name": f"emit-script {' '.join(args)}".strip()
+     + ("" if only == {"demo"} else f" ({'+'.join(sorted(only))})"), "args": args,
+     "flag": "--emit-script", "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--script-limit", "2"]),
+        ({"demo"}, ["--script-format", "fish"]),
+        ({"demo"}, ["--script-format", "zsh", "--script-limit", "3"]),
+        ({"demo"}, ["--robot-max-results", "2"]),
+        ({"demo"}, ["--script-limit", "4", "--robot-max-results", "2"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"sprints"}, []),
+        ({"demo"}, ["--script-format", "powershell"]),
+        ({"demo"}, ["--robot-triage"]),
+        ({"demo"}, ["--robot-insights"]),
+    )
+] + [
+    # bv's --export-graph (vbx-qajc): the interactive HTML page. bv's page
+    # embeds its robot envelope, whose version, authority_hash and
+    # source_authority vbx does not carry (ADR-023, ADR-024), and the
+    # milliseconds each analysis took; GRAPH_VOLATILE normalises those.
+    {"name": f"export-graph {' '.join(args)}".strip()
+     + ("" if only == {"demo"} else f" ({'+'.join(sorted(only))})"), "args": args,
+     "flag": "--export-graph", "ext": ".html", "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--graph-title", "Parity"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "no-such-bead"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"history"}, ["--diff-since", "HEAD~5"]),
+        ({"demo"}, ["--graph-preset", "roomy"]),
+    )
+] + [
+    # --diff-since beside the two exports that do not read it (vbx-qajc): bv
+    # accepts it silently; vbx-cli refuses rather than answer for the present
+    # with exit 0 (vbx-xthd), so only its side is compared.
+    {"name": f"{flag.removeprefix('--')} --diff-since HEAD~1 (refused)", "flag": flag,
+     "args": ["--diff-since", "HEAD~1"], "vbx_refuses": f"--diff-since is not supported with {flag}",
+     "only": {"demo"}}
+    for flag in ("--emit-script", "--export-pages")
 ]
+
+SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
+GRAPH_VOLATILE = [
+    (re.compile(r'"authority_hash":"[0-9a-f]+",'), ""),
+    (re.compile(r'"source_authority":\{.*?"sources":\[.*?\]\},'), ""),
+    (re.compile(r'"source_authority":\{"claim_safe":true\},'), ""),
+    (re.compile(r',"version":"v[0-9.]+"\};'), "};"),
+    (re.compile(r'"(duration_ms|ms|compute_time_ms)":[0-9.e+-]+'), r'"\1":0'),
+]
+
+
+def normalise_graph_export(text: str) -> str:
+    """The graph page with what vbx does not carry, and timings, removed."""
+    for pattern, replacement in GRAPH_VOLATILE:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def write_export_inputs(scratch: Path) -> dict[str, str]:
@@ -1682,14 +1761,27 @@ def write_export_inputs(scratch: Path) -> dict[str, str]:
 
 
 def run_export(binary: str, flag: str, args: list[str], places: dict[str, str],
-               workspace: Path) -> tuple[int, str, str, bytes | None]:
-    """Runs one export; returns (status, stdout, stderr, the file or None)."""
-    out = Path(places["out"])
+               workspace: Path, ext: str = "") -> tuple[int, str, str, bytes | None]:
+    """Runs one export; returns (status, stdout, stderr, the file or None).
+
+    `--emit-script` names no file: its script is the stdout. `ext` is the
+    suffix the exported file needs to be taken for the format it is."""
+    out = Path(places["out"] + ext)
     if out.exists():
         out.unlink()
-    status, stdout, stderr = run(
-        binary, [flag, str(out), *(arg.format(**places) for arg in args)], workspace)
-    return status, stdout, stderr, out.read_bytes() if out.exists() else None
+    formatted = [arg.format(**places) for arg in args]
+    if flag == "--emit-script":
+        status, stdout, stderr = run(binary, [flag, *formatted], workspace)
+        stderr = stderr.replace("Run vbx-cli --help for the command list.\n", "")
+        return status, SOURCE_AUTHORITY_LINE.sub("", stdout), stderr, None
+    status, stdout, stderr = run(binary, [flag, str(out), *formatted], workspace)
+    stderr = stderr.replace("Run vbx-cli --help for the command list.\n", "")
+    stdout = stdout.replace(str(out), "{out}")
+    stderr = stderr.replace(str(out), "{out}")
+    data = out.read_bytes() if out.exists() else None
+    if data is not None and flag == "--export-graph":
+        data = normalise_graph_export(data.decode(errors="replace")).encode()
+    return status, stdout, stderr, data
 
 
 def export_differences(vbx_run, bv_run) -> list[str]:
@@ -1718,7 +1810,13 @@ def export_differences(vbx_run, bv_run) -> list[str]:
             blines = bfile.decode(errors="replace").splitlines()
             for number, (a, b) in enumerate(zip(vlines, blines), 1):
                 if a != b:
-                    found.append(f"file line {number}: {a!r} vs {b!r}")
+                    # The graph page is one very long line: show where it
+                    # first differs, not its first 100 kilobytes.
+                    column = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y),
+                                  min(len(a), len(b)))
+                    lo = max(0, column - 80)
+                    found.append(f"file line {number}, column {column}: "
+                                 f"{a[lo:column + 160]!r} vs {b[lo:column + 160]!r}")
                     break
             else:
                 found.append(f"file: {len(vfile)} bytes vs {len(bfile)}")
@@ -2785,10 +2883,19 @@ def compare_baseline(entry: dict, vbx: str, bv: str, workspace: Path,
 def compare_export(entry: dict, vbx: str, bv: str, workspace: Path,
                    label: str) -> tuple[list[str], list[tuple[str, str]]]:
     flag = entry.get("flag", "--export")
+    if "vbx_refuses" in entry:
+        target = [] if flag == "--emit-script" else ["out"]
+        status, _, stderr = run(vbx, [flag, *target, *entry["args"]], workspace)
+        first = (stderr.strip().splitlines() or [""])[0]
+        if status == 0 or first != f"Error: {entry['vbx_refuses']}":
+            return ([f"expected vbx-cli to refuse with {entry['vbx_refuses']!r}: "
+                     f"exit {status}, {first!r}"], [])
+        return [], []
     with tempfile.TemporaryDirectory(prefix="vbx-parity-export-") as scratch:
         places = write_export_inputs(Path(scratch))
-        vbx_run = run_export(vbx, flag, entry["args"], places, workspace)
-        bv_run = run_export(bv, flag, entry["args"], places, workspace)
+        ext = entry.get("ext", "")
+        vbx_run = run_export(vbx, flag, entry["args"], places, workspace, ext)
+        bv_run = run_export(bv, flag, entry["args"], places, workspace, ext)
     return export_differences(vbx_run, bv_run), []
 
 
