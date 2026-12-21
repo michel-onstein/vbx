@@ -1764,6 +1764,57 @@ def write_export_inputs(scratch: Path) -> dict[str, str]:
     return places
 
 
+AGENTS_ENV = {"BV_NO_SAVED_CONFIG": "1"}
+
+
+def agents_fixture(initial: str | None, scratch: Path) -> Path:
+    """A scratch directory, holding an AGENTS.md when `initial` is not None."""
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    scratch.mkdir(parents=True)
+    if initial is not None:
+        (scratch / "AGENTS.md").write_text(initial)
+    return scratch
+
+
+def run_agents_steps(binary: str, entry: dict, scratch: Path) -> list:
+    """Runs an entry's steps in turn on one scratch AGENTS.md; returns each
+    step's (status, stdout, stderr) and, last, the file's final text."""
+    directory = agents_fixture(entry.get("initial"), scratch)
+    results = []
+    for step in entry["steps"]:
+        args, stdin = (step["args"], step.get("stdin")) if isinstance(step, dict) else (step, None)
+        status, out, err = run(binary, args, directory, AGENTS_ENV, stdin)
+        err = err.replace("Run vbx-cli --help for the command list.\n", "")
+        for root in (str(directory.resolve()), str(directory)):
+            out, err = out.replace(root, "<dir>"), err.replace(root, "<dir>")
+        results.append((status, out, err))
+    final = directory / "AGENTS.md"
+    results.append(final.read_text() if final.exists() else None)
+    return results
+
+
+def agents_differences(vbx_run: list, bv_run: list, steps: list) -> list[str]:
+    found: list[str] = []
+    for number, (v, b) in enumerate(zip(vbx_run[:-1], bv_run[:-1]), 1):
+        step = steps[number - 1]
+        shown = " ".join(step["args"] if isinstance(step, dict) else step)
+        for what, left, right in zip(("exit", "stdout", "stderr"), v, b):
+            if left != right:
+                found.append(f"step {number} ({shown}) {what}: {left!r} vs {right!r}")
+    if vbx_run[-1] != bv_run[-1]:
+        found.append(f"final AGENTS.md: {vbx_run[-1]!r} vs {bv_run[-1]!r}")
+    return found
+
+
+def compare_agents(entry: dict, vbx: str, bv: str, workspace: Path,
+                   label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-agents-") as scratch:
+        vbx_run = run_agents_steps(vbx, entry, Path(scratch) / "vbx")
+        bv_run = run_agents_steps(bv, entry, Path(scratch) / "bv")
+    return agents_differences(vbx_run, bv_run, entry["steps"]), []
+
+
 def run_export(binary: str, flag: str, args: list[str], places: dict[str, str],
                workspace: Path, ext: str = "") -> tuple[int, str, str, bytes | None]:
     """Runs one export; returns (status, stdout, stderr, the file or None).
@@ -1873,6 +1924,49 @@ HOOK_CONFIGS = {
     # A file that does not parse is bv's warning, and the export goes on.
     "unreadable": "hooks: [not, a, map\n",
 }
+# bv's AGENTS.md editing (vbx-frrg), run on a scratch directory holding an
+# AGENTS.md of the entry's `initial` text (or none), step after step. BV_NO_SAVED_CONFIG
+# keeps the prompt preference out of the user's config directory. Each side
+# runs in a directory of its own, and its name is "<dir>" in what is compared.
+OLD_BLURB = "# Notes\n\nsome text\n\n<!-- bv-agent-instructions-v1 -->\nold\n<!-- end-bv-agent-instructions -->\n"
+AGENTS_COMPARISONS = [
+    {"name": name, "only": {"demo"}, "initial": initial, "steps": steps}
+    for name, initial, steps in (
+        ("agents-check: no file", None, [["--agents-check"], ["--agents-check", "--json"]]),
+        ("agents-check is the default", "# x\n", [["--agents-dry-run"], ["--agents-force", "--json"]]),
+        ("agents-add creates the file", None,
+         [["--agents-add", "--agents-dry-run"], ["--agents-add", "--agents-force"],
+          ["--agents-check"], ["--agents-add"], ["--agents-add", "--json"]]),
+        ("agents-add appends", "# Project\n", [["--agents-add", "--agents-force"], ["--agents-check"]]),
+        ("agents-add asks, and takes yes", "# Project\n",
+         [{"args": ["--agents-add"], "stdin": "y\n"}, ["--agents-check", "--json"]]),
+        ("agents-add asks, and takes no", "# Project\n",
+         [{"args": ["--agents-add"], "stdin": "n\n"}, ["--agents-check"]]),
+        ("agents-add --json is not asked", "# Project\n",
+         [["--agents-add", "--json"], ["--agents-add", "--toon"]]),
+        ("agents-update upgrades an old blurb", OLD_BLURB,
+         [["--agents-check"], ["--agents-add"], ["--agents-update", "--agents-dry-run"],
+          ["--agents-update", "--agents-force"], ["--agents-update", "--json"], ["--agents-check"]]),
+        ("agents-update refuses without a blurb", "# Project\n",
+         [["--agents-update"], ["--agents-update", "--json"]]),
+        ("agents-update with no file", None, [["--agents-update"]]),
+        ("agents-remove", OLD_BLURB,
+         [["--agents-remove", "--agents-dry-run"], ["--agents-remove", "--agents-force"],
+          ["--agents-remove"], ["--agents-remove", "--json"]]),
+        ("agents-remove with no file", None, [["--agents-remove"], ["--agents-remove", "--json"]]),
+        ("agents-remove asks, and takes no", OLD_BLURB, [{"args": ["--agents-remove"], "stdin": "no\n"}]),
+        ("agents-reset", "# x\n",
+         [["--agents-reset"], ["--agents-reset", "--agents-dry-run"], ["--agents-reset", "--json"]]),
+        ("agents: a malformed blurb",
+         "<!-- bv-agent-instructions-v8 -->\nno end marker\n",
+         [["--agents-check"], ["--agents-add"], ["--agents-update"], ["--agents-remove"],
+          ["--agents-check", "--json"]]),
+        ("agents: a blurb from a newer bv",
+         "<!-- bv-agent-instructions-v99 -->\nnewer\n<!-- end-bv-agent-instructions -->\n",
+         [["--agents-check"], ["--agents-add"], ["--agents-update"], ["--agents-remove"]]),
+        ("agents: two actions are refused", "# x\n", [["--agents-add", "--agents-remove"]]),
+    )
+]
 HOOK_COMPARISONS = [
     {"name": f"export hooks:{config} {' '.join(args)}".strip(), "config": config,
      "args": args, "only": {"demo"}}
@@ -2239,7 +2333,8 @@ def check_bv_version(engine: str | None, bv_path: str | None,
 
 
 def run(binary: str, args: list[str], cwd: Path,
-        env: dict[str, str] | None = None) -> tuple[int, str, str]:
+        env: dict[str, str] | None = None,
+        stdin: str | None = None) -> tuple[int, str, str]:
     """Runs a binary, returning (status, stdout, stderr).
 
     `env` adds variables on top of the inherited environment — a comparison's
@@ -2260,6 +2355,8 @@ def run(binary: str, args: list[str], cwd: Path,
         text=True,
         timeout=180,
         env=environment,
+        # No input unless asked: an --agents-* question reads its answer here.
+        input=stdin if stdin is not None else "",
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -2742,7 +2839,7 @@ def implemented_commands(vbx: str, cwd: Path) -> set[str]:
     listing = json.loads(out)
     # The report flags are a mode rather than a robot command, listed apart.
     return ({entry["flag"] for entry in listing["commands"]}
-            | set(listing.get("exports", [])))
+            | set(listing.get("exports", [])) | set(listing.get("agents", [])))
 
 
 def bv_refusal_difference(status: int, stderr: str) -> str:
@@ -2976,6 +3073,8 @@ KINDS = [
          lambda e, available: _export_flag(e) in available, compare_export),
     Kind("HOOK_COMPARISONS", lambda e: e["name"],
          lambda e, available: _export_flag(e) in available, compare_hook),
+    Kind("AGENTS_COMPARISONS", lambda e: e["name"],
+         lambda e, available: "agents-add" in available, compare_agents),
 ]
 
 

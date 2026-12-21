@@ -496,9 +496,10 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 	}
 	if s.config.Describe {
 		// Opened for bv's self-description, which loaded nothing: anything
-		// else would answer over an empty graph.
+		// else would answer over an empty graph. bv's AGENTS.md editing reads
+		// no workspace either, so it shares the session.
 		switch method {
-		case "describe", "toon":
+		case "describe", "toon", "agents_action":
 		default:
 			return nil, fmt.Errorf("method %q is not available to a session opened to describe the protocol", method)
 		}
@@ -561,6 +562,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.priorityBrief(req)
 	case "agents_blurb":
 		return s.agentsBlurb()
+	case "agents_action":
+		return agentsAction(req)
 	case "history":
 		return s.historyPayload(req)
 	case "causality":

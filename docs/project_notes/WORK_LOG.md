@@ -5,6 +5,21 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --agents-add`, `--agents-update`, `--agents-check`, `--agents-remove`, `--agents-reset` (vbx-frrg)
+
+`agents_action` (`Engine/bridge/engine/agents_action.go`) is a port of the `--agents-*` block `cmd/bv` keeps unexported:
+the same checks in the same order, the same text on the same stream, returned as `stdout`, `stderr` and `exit_code`
+for `vbx-cli` to print. bv's `[Y/n]` question comes back as a `prompt` with nothing written; the CLI asks it on stdin and
+calls again with `force` set. It is answered by a describe-only session (it reads no workspace) and is never offered to
+the app. `--agents-dry-run` and `--agents-force` are flag-table rows; bv's robot rule (BV_ROBOT, `--format`/`--json`/
+`--toon`, `BV_OUTPUT_FORMAT`) turns the outcome into a JSON or TOON document. The parity check gains `AGENTS_COMPARISONS`:
+twenty sequences over a scratch `AGENTS.md` (old, malformed and newer-than-us blurbs, prompts answered yes and no, robot
+output), each compared on exit, stdout, stderr and the file left behind. **Left open:** `--agent-brief`, the bundle of
+about thirteen files, needs a port of seven `buildExport*Payload` functions and bv's robot envelope, which vbx does not
+carry (ADR-023, ADR-024) — filed as a follow-up. Tests: `TestAgents*`, `AGENTS_COMPARISONS`.
+
+---
+
 ## 2026-12-21 — `vbx-cli --emit-script`, `--export-graph`, `--export-pages` and the app's graph export and script emission (vbx-qajc)
 
 `emit_script` (`emit_script.go`) renders bv's script from bv's triage and the recommendations' own actions; the

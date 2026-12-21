@@ -1613,8 +1613,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>AGENTS.md</code> / <code>CLAUDE.md</code> blurb management</td>
-<td>File → Copy AGENTS.md Blurb puts bv's versioned blurb (<code>pkg/agents</code>, via the engine's <code>agents_blurb</code>) on the pasteboard. <strong>Not built:</strong> <code>--agents-add</code>, <code>--agents-update</code>, <code>--agents-check</code> and <code>--agents-remove</code> — editing a file in the workspace is not something the sandboxed app does unasked (vbx-rw1x)</td>
-<td>Engine + Native</td>
+<td>File → Copy AGENTS.md Blurb puts bv's versioned blurb (<code>pkg/agents</code>, via the engine's <code>agents_blurb</code>) on the pasteboard. <code>vbx-cli --agents-add</code>, <code>--agents-update</code>, <code>--agents-check</code>, <code>--agents-remove</code> and <code>--agents-reset</code>, with <code>--agents-dry-run</code> and <code>--agents-force</code>, edit the file found from the working directory up as bv does, compared with bv on a scratch <code>AGENTS.md</code> (vbx-frrg). The app never gets them: editing a file in the workspace is not something the sandboxed app does unasked (ADR-020)</td>
+<td>Engine + CLI</td>
 <td>7</td>
 </tr>
 <tr>

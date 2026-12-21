@@ -619,6 +619,10 @@ let robotCommands: [RobotCommand] = [
 /// bv's report flags. `--export` and `--export-md` are not robot commands —
 /// they write a file and print progress, as bv's do — so they are a mode of
 /// their own rather than an entry in `robotCommands`.
+/// bv's AGENTS.md editing, which edits a file rather than reporting: the five
+/// actions, listed so the parity check can tell what vbx-cli implements.
+let agentsFlags = ["agents-add", "agents-update", "agents-remove", "agents-check", "agents-reset"]
+
 let exportFlags = ["export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script"]
 
 /// bv's `parseSearchMinScore`: an empty value is no threshold; anything else
@@ -932,6 +936,9 @@ struct Options {
     var given: Set<String> = []
     /// bv's --save-baseline value: the baseline's description.
     var baselineDescription: String?
+    /// The `--agents-*` actions given (add, update, remove, check, reset), in
+    /// order. bv refuses more than one.
+    var agentsActions: [String] = []
     /// bv's --search-min-score, parsed once the query is known.
     var searchMinScore: Double?
 
@@ -977,6 +984,11 @@ struct Options {
     /// Whether the invocation is one of the file-writing exports (or the
     /// script emission), which are modes of their own rather than entries in
     /// `robotCommands`.
+    /// Whether the invocation is bv's AGENTS.md editing: an action, or the
+    /// modifiers that default to a check.
+    var editsAgentsFile: Bool {
+        !agentsActions.isEmpty || given.contains("agents-dry-run") || given.contains("agents-force")
+    }
     var exportsAnything: Bool {
         exportPath != nil || exportMarkdownPath != nil || priorityBriefPath != nil
             || exportGraphPath != nil || exportPagesPath != nil
@@ -1074,7 +1086,9 @@ func isBooleanFlag(_ arg: String) -> Bool {
         return spec.kind == .flag || spec.kind == .optionalBool
     }
     switch arg {
-    case "--json", "--toon", "--feedback-reset", "--feedback-show": return true
+    case "--json", "--toon", "--feedback-reset", "--feedback-show", "--agents-add",
+        "--agents-update", "--agents-remove", "--agents-check", "--agents-reset":
+        return true
     case _ where correlationFlags.contains(arg): return false
     default: return arg.hasPrefix("--robot-")
     }
@@ -1166,6 +1180,8 @@ func parseArguments() throws -> Options {
             options.values["id"] = .string(bead)
         case "--feedback-reset", "--feedback-show":
             try select(arg)
+        case "--agents-add", "--agents-update", "--agents-remove", "--agents-check", "--agents-reset":
+            options.agentsActions.append(String(arg.dropFirst("--agents-".count)))
         case _ where correlationFlags.contains(arg):
             try select(arg)
             // bv's spelling: SHA:ID is the flag's value.
@@ -1206,6 +1222,20 @@ func parseArguments() throws -> Options {
             ? options.string(flag) : nil
     }) {
         throw UsageError(message: message, status: 1)
+    }
+    if options.editsAgentsFile {
+        // bv's two refusals, in its order: another primary command beside it,
+        // then more than one action.
+        if options.command != nil || options.exportsAnything || options.emitScript {
+            throw UsageError(
+                message: "multiple primary robot commands specified: an --agents-* flag cannot be combined with another command",
+                status: 1)
+        }
+        if options.agentsActions.count > 1 {
+            throw UsageError(
+                message: "specify at most one --agents-* action (--agents-add, --agents-remove, --agents-update, --agents-check, or --agents-reset)",
+                status: 1)
+        }
     }
     if options.given.contains("workspace"), options.given.contains("path") {
         // --workspace names what to load and --path where to discover it
@@ -1448,6 +1478,14 @@ func usageText() -> String {
     lines.append(contentsOf: modifiers(.triage))
     lines.append(contentsOf: [
         "",
+        "AGENTS.md (edits the file found from here up; vbx-cli only, the app never does):",
+        "  --agents-add / --agents-update / --agents-remove / --agents-check / --agents-reset",
+        "                       Add, update or remove bv's beads workflow blurb in",
+        "                       AGENTS.md (or CLAUDE.md); check is the default",
+    ])
+    lines.append(contentsOf: FlagSpecs.helpLines(["agents-dry-run", "agents-force"]))
+    lines.append(contentsOf: [
+        "",
         "TRIAGE FEEDBACK (writes .beads/feedback.json, as bv does):",
         "  --feedback-accept ID / --feedback-ignore ID",
         "                       Record a verdict on a recommendation; the weights",
@@ -1608,6 +1646,78 @@ func idPatternError(_ error: Error) -> String? {
     return nil
 }
 
+// MARK: - AGENTS.md editing
+
+/// Whether bv would answer an `--agents-*` flag as a document: its robot mode,
+/// or a structured format asked for by flag or environment.
+func agentsRobotMode(_ options: Options, environment: [String: String]) -> Bool {
+    func present(_ name: String) -> Bool {
+        !(environment[name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    return robotModeForced(environment) || options.values["format"] != nil
+        || present("BV_OUTPUT_FORMAT") || present("TOON_DEFAULT_FORMAT")
+}
+
+/// Runs `--agents-add`, `-update`, `-remove`, `-check` and `-reset` (bv's
+/// AGENTS.md editing). The engine decides and writes; it returns what bv
+/// prints, on the stream bv prints it, and the status. When bv would ask first
+/// the engine returns the question instead, nothing changed, and the answer
+/// comes from stdin here — an engine in a process has no terminal.
+func runAgents(_ options: Options) async -> Int32 {
+    struct Reply: Decodable {
+        let stdout: String
+        let stderr: String
+        let exitCode: Int32
+        let prompt: String?
+        private enum CodingKeys: String, CodingKey {
+            case stdout, stderr, prompt
+            case exitCode = "exit_code"
+        }
+    }
+    let robot = agentsRobotMode(options, environment: ProcessInfo.processInfo.environment)
+    let engine = BeadsEngine()
+    do {
+        try await engine.openDescribing()
+    } catch {
+        complain("Error: \(error.localizedDescription)")
+        return 1
+    }
+    defer { Task { await engine.close() } }
+    var request: [String: Any] = [
+        "action": options.agentsActions.first ?? "check",
+        "dry_run": options.given.contains("agents-dry-run"),
+        "force": options.given.contains("agents-force"),
+        "robot": robot,
+    ]
+    do {
+        var reply = try JSONDecoder().decode(
+            Reply.self, from: try await engine.rawJSON("agents_action", request: request))
+        if let question = reply.prompt {
+            print(question, terminator: "")
+            fflush(stdout)
+            let answer = (readLine() ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !answer.isEmpty, answer != "y", answer != "yes" {
+                emit("Cancelled.")
+                return 0
+            }
+            request["force"] = true
+            reply = try JSONDecoder().decode(
+                Reply.self, from: try await engine.rawJSON("agents_action", request: request))
+        }
+        var out = reply.stdout
+        if robot, options.format == "toon", !out.isEmpty {
+            out = try await engine.toon(Data(out.utf8), outputFormat: "toon") + "\n"
+        }
+        print(out, terminator: "")
+        fflush(stdout)
+        standardError.write(Data(reply.stderr.utf8))
+        return reply.exitCode
+    } catch {
+        complain("Error: \(error.localizedDescription)")
+        return 1
+    }
+}
+
 // MARK: - Main
 
 func run() async -> Int32 {
@@ -1636,11 +1746,16 @@ func run() async -> Int32 {
         }
         let payload: [String: Any] = [
             "commands": entries, "formats": ["json", "toon"], "exports": exportFlags,
+            "agents": agentsFlags,
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         else { return 1 }
         emit(String(decoding: data, as: UTF8.self))
         return 0
+    }
+
+    if options.editsAgentsFile {
+        return await runAgents(options)
     }
 
     if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath
