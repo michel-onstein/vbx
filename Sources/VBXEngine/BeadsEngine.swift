@@ -246,6 +246,12 @@ public actor BeadsEngine {
         try await call("insights", as: OperationalRisk.self)
     }
 
+    /// What completing `ids` together would unblock — bv's batch what-if. Two
+    /// or more ids, or the engine answers the single-bead result instead.
+    public func whatIfBatch(_ ids: [String]) async throws -> WhatIfBatch {
+        try await call("what_if", request: ["ids": ids.joined(separator: ",")], as: WhatIfBatch.self)
+    }
+
     public func unblocks(_ id: String) async throws -> [String] {
         try await call("unblocks", request: ["id": id], as: UnblocksResponse.self).unblocks
     }

@@ -456,7 +456,8 @@ public final class ProjectStore: ObservableObject {
             await loadRecipes()
         case .revisions:
             await loadRevisions()
-        case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .cloudflareInstructions:
+        case .causality, .fileLookup, .patch, .unblocks, .dependencyCheck, .whatIf,
+            .cloudflareInstructions:
             // Read for one bead, path or commit, so the view that asked
             // repeats its own question.
             break
@@ -2185,6 +2186,16 @@ public final class ProjectStore: ObservableObject {
             return nil
         }
         return verdict
+    }
+
+    /// The engine's what-if for completing `ids` together, or nil when it
+    /// could not answer — with the reason under ``EngineReport/whatIf``, which
+    /// a caller must show as unavailable and never as "unblocks nothing".
+    /// Needs two or more beads: one is the inspector's own unblocks. Nothing
+    /// is computed here (ADR-001).
+    public func whatIf(_ ids: [Issue.ID]) async -> WhatIfBatch? {
+        guard ids.count > 1 else { return nil }
+        return await fetch(.whatIf) { try await engine.whatIfBatch(ids) }
     }
 
     /// Writes the dependency edit a ``DependencyCheck`` approved, through `br`.
