@@ -179,6 +179,10 @@ public final class ProjectStore: ObservableObject {
     /// is the reason it is not ready, and never from a date compared against
     /// this Mac's clock.
     @Published public private(set) var deferred: Set<String> = []
+    /// Each bead's risk and ETA for the list's columns, or nil until the
+    /// engine has answered — which is not the same as no bead having one.
+    /// See ``loadListSignals()``.
+    @Published public private(set) var listSignals: ListSignals? { didSet { invalidateDerived() } }
     @Published public private(set) var plan: ExecutionPlan = .empty
     @Published public private(set) var edges: [GraphEdge] = []
     /// Everything that describes the open workspace and nothing else, as one
@@ -432,6 +436,8 @@ public final class ProjectStore: ObservableObject {
             await reload(force: true)
         case .alerts, .baseline:
             await refreshAlerts()
+        case .listSignals:
+            await loadListSignals()
         case .searchPresets:
             await loadSearchPresets()
         case .search:
@@ -687,7 +693,7 @@ public final class ProjectStore: ObservableObject {
         guard let recipeIDs else {
             return query.apply(
                 to: issues, actionable: actionable, metrics: metrics, commits: commitCounts,
-                searchKeys: scope.searchKeys)
+                signals: listSignals, searchKeys: scope.searchKeys)
         }
         let byID = issuesByID
         let selected = recipeIDs.compactMap { byID[$0] }
@@ -1127,6 +1133,7 @@ public final class ProjectStore: ObservableObject {
             self.workspaceAccess = nil
             self.issues = []
             self.metrics = .empty
+            self.listSignals = nil
             self.actionable = []
             self.deferred = []
             self.plan = .empty
@@ -1429,6 +1436,9 @@ public final class ProjectStore: ObservableObject {
         let freshMetrics = try await engine.metrics()
         guard isCurrent(generation) else { return }
         metrics = freshMetrics
+        // Computed over the bead set just replaced; read again once Phase 2
+        // lands, by ``computePhase2()``.
+        listSignals = nil
         let freshReadiness = try await engine.readiness()
         guard isCurrent(generation) else { return }
         applyReadiness(freshReadiness)
@@ -1487,7 +1497,28 @@ public final class ProjectStore: ObservableObject {
     /// Gating on `hasPhase2Values` rather than `phase2Ready` matters: a session
     /// opened with metrics skipped reports ready with nothing in it, and
     /// waiting again would return the same emptiness forever.
+    ///
+    /// Then reads the list's risk and ETA, unless they are already read for
+    /// the metrics now published.
     public func computePhase2() async {
+        await computePhase2Metrics()
+        if listSignals == nil { await loadListSignals() }
+    }
+
+    /// Reads the list's Risk and ETA columns from the engine, which waits for
+    /// Phase 2 before answering: the ETA reads the critical path.
+    ///
+    /// Through ``fetch(_:_:)``, so a failure leaves ``listSignals`` nil and
+    /// the reason in ``unavailable`` — the columns draw a dash, never a zero.
+    public func loadListSignals() async {
+        guard isLoaded else { return }
+        let generation = workspaceGeneration
+        let fresh = await fetch(.listSignals) { try await engine.listSignals() }
+        guard isCurrent(generation) else { return }
+        listSignals = fresh
+    }
+
+    private func computePhase2Metrics() async {
         guard isLoaded, !metrics.hasPhase2Values, !phase2InFlight else { return }
         phase2InFlight = true
         defer { phase2InFlight = false }
@@ -1500,6 +1531,9 @@ public final class ProjectStore: ObservableObject {
                 : try await engine.waitForPhase2()
             guard isCurrent(generation) else { return }
             metrics = full
+            // Any ETA read before this was estimated without the critical
+            // path; ``computePhase2()`` reads them again.
+            listSignals = nil
             let freshReadiness = try await engine.readiness()
             guard isCurrent(generation) else { return }
             applyReadiness(freshReadiness)

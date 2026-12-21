@@ -23,6 +23,8 @@ public enum EngineReport: String, CaseIterable, Sendable {
     case triageFeedback
     case alerts
     case baseline
+    /// The list's Risk and ETA columns, read once Phase 2 lands.
+    case listSignals
     // Read when a surface asks.
     case searchPresets
     case search
@@ -51,6 +53,7 @@ public enum EngineReport: String, CaseIterable, Sendable {
         case .triageFeedback: "Triage feedback"
         case .alerts: "Alerts"
         case .baseline: "Baseline"
+        case .listSignals: "Risk and ETA"
         case .searchPresets: "Search presets"
         case .search: "Hybrid ranking"
         case .sprints: "Sprints"

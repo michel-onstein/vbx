@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — The bead list gains Risk and ETA columns (vbx-v71u.5)
+
+bv v0.29/v0.30's list shows a risk and an ETA badge and sorts by `Risk ↓` and `ETA ↑`; vbx's list now has both as
+columns. A new engine method, `list_signals`, waits for Phase 2 (the ETA reads the critical path) and returns bv's
+`ComputeRiskSignalsWithReadiness` and one-agent `ETAContext` figures, leaving out what bv leaves out: closed, pinned,
+template and ephemeral beads, a zero risk, an ETA it cannot estimate. Those cells draw a dash. The text and colours are
+bv's badges. A first header click sorts in bv's direction; a bead with no figure stays last either way, and the sort is
+refused until the engine has answered. A failed read is reported as unavailable (`EngineReport.listSignals`).
+
+---
+
 ## 2026-12-21 — FEATURE_PARITY stops marking unbuilt capabilities as built (vbx-ab8k)
 
 The 2026-12-21 audit found rows marked built that are not. Each was checked against the sources: `vbx-cli`'s command

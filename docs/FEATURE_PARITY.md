@@ -263,7 +263,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Project health and counts | Header cards on the Insights dashboard | Engine + Native | 4 |
 | Velocity (weekly) | Sprint dashboard chart | Engine + Native | 4 |
 | Staleness | Node opacity, list column, alerts | Engine + Native | 4 |
-| ETA forecasting per bead | **Not built**: the Inspector "Forecast" section; the engine (`eta`, `forecast`) and `vbx-cli --robot-forecast` have it, the Inspector shows none (vbx-v71u.5, vbx-v71u.14 cover ETA in the list and Sprint view) | Engine + Native | 4 |
+| ETA forecasting per bead | **Not built**: the Inspector "Forecast" section; the engine (`eta`, `forecast`) and `vbx-cli --robot-forecast` have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5); vbx-v71u.14 covers the Sprint view | Engine + Native | 4 |
 | Capacity simulation | Sprint dashboard scenario panel | Engine + Native | 4 |
 | Label health scores and levels | Label dashboard cards | Engine + Native | 4 |
 | Cross-label flow matrix and bottleneck scores | Flow Matrix heat map with drill-down | Engine + Native | 4 |
@@ -275,7 +275,7 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Dependency suggestions | **Not built**: the Inspector "Suggested dependencies" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
 | Label suggestions | **Not built**: the Inspector "Suggested labels" section; `vbx-cli --robot-suggest` has it, the app does not | Engine + Native | 4 |
 | What-if analysis | **Not built**: the Graph "what if this closes" mode; `vbx-cli --robot-whatif` has it, the app does not (vbx-v71u.4 is the batch form) | Engine + Native | 4 |
-| Risk scoring | Insights and the Sprint view's at-risk list. **Not built**: the list column (vbx-v71u.5) | Engine + Native | 4 |
+| Risk scoring | Insights, the Sprint view's at-risk list, and the list's Risk and ETA columns, sortable as bv's `Risk ↓` / `ETA ↑` (engine `list_signals`, vbx-v71u.5) | Engine + Native | 4 |
 | Blocker chain | Inspector chain walk + graph path highlight | Engine + Native | 3 |
 | Feedback system (adaptive recommendation weights) | **Applied:** `.beads/feedback.json` reweights triage, `--robot-next` and `--robot-priority` from 3 verdicts, and triage reports the `feedback` block; an edit to the file alone reloads (vbx-5ba). Since bv 0.27 a workspace's `feedback.json` lives in its `.bv` directory, and `vbx-cli` and the app read the same file (vbx-987b.1.2, ADR-026). **Recording, CLI:** `vbx-cli --feedback-accept` / `-ignore` / `-reset` / `-show`, through bv's own `FeedbackData`, output as bv's; parity-checked (vbx-rt3). **Recording, app:** Accept / Not now on each triage recommendation, a count line saying whether the weights apply yet, and Reset with confirmation, written in-process by the engine and re-ranked by the reload the write triggers (vbx-442) | Engine + Native | 4 |
 

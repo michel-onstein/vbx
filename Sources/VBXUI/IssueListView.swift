@@ -126,6 +126,16 @@ struct IssueListView: View {
         BeadColumnSpec(
             id: SortColumn.commits.rawValue, title: "Commits", sort: .commits,
             width: 78, minWidth: 70, maxWidth: 110),
+        // bv v0.29/v0.30's list badges, as columns: the engine's composite
+        // risk and its one-agent ETA. A dash where the engine gave the bead
+        // none — closed, pinned, no risk, nothing to estimate from — or has
+        // not answered yet.
+        BeadColumnSpec(
+            id: SortColumn.risk.rawValue, title: "Risk", sort: .risk,
+            width: 56, minWidth: 50, maxWidth: 90),
+        BeadColumnSpec(
+            id: SortColumn.eta.rawValue, title: "ETA", sort: .eta,
+            width: 60, minWidth: 50, maxWidth: 90),
         BeadColumnSpec(
             id: SortColumn.labels.rawValue, title: "Labels", sort: .labels,
             width: 140, minWidth: 80, maxWidth: 4000, editing: .labels),
@@ -163,10 +173,12 @@ struct IssueListView: View {
 
     private var rows: [IssueRow] {
         let metrics = store.metrics
+        let signals = store.listSignals
         return store.visibleIssues.map {
             IssueRow(
                 issue: $0, metrics: metrics, commitCount: store.commitCount(for: $0.id),
-                isDeferred: store.deferred.contains($0.id))
+                isDeferred: store.deferred.contains($0.id),
+                risk: signals?.risk[$0.id], etaDays: signals?.etaDays[$0.id])
         }
     }
 
@@ -186,6 +198,8 @@ struct IssueListView: View {
                 // and put the list in an order the screen cannot explain — the
                 // same refusal PageRank gets before Phase 2.
                 if column.requiresHistory, !store.historyLoaded { return false }
+                // Likewise risk and ETA until the engine has answered.
+                if column.requiresListSignals, store.listSignals == nil { return false }
                 return true
             },
             content: { spec, row in cellContent(spec, row) },
@@ -205,7 +219,8 @@ struct IssueListView: View {
                     filteredLabels: store.query.labels,
                     hasGitRepository: store.hasGitRepository,
                     pageRankStatus: store.metrics.status?.pageRank,
-                    searchText: store.query.searchText)),
+                    searchText: store.query.searchText,
+                    signalsAbsence: signalsAbsence)),
             highlightQuery: store.query.searchText
         )
         // Shows where columns were hidden, and brings them back on a
@@ -241,6 +256,14 @@ struct IssueListView: View {
                 )
             }
         }
+    }
+
+    /// Why no bead has a risk or ETA yet, or nil once the engine answered.
+    private var signalsAbsence: String? {
+        if let reason = store.unavailableReason(.listSignals) {
+            return EngineReportText.unavailable(.listSignals, reason)
+        }
+        return store.listSignals == nil ? "Waiting for the metrics…" : nil
     }
 
     /// Brings back the run of columns behind one marker.
@@ -324,6 +347,18 @@ struct IssueListView: View {
                 reason: store.hasGitRepository
                     ? "Reading commits from git…"
                     : "This workspace is not in a git repository")
+
+        case SortColumn.risk.rawValue:
+            SignalCell(
+                text: row.risk.map(SignalCell.riskLabel), tone: row.risk.map(SignalCell.riskTone),
+                help: row.risk.map { "Operational risk \(SignalCell.riskLabel($0))" },
+                absence: signalsAbsence ?? "No operational risk for this bead")
+
+        case SortColumn.eta.rawValue:
+            SignalCell(
+                text: row.etaDays.map(SignalCell.etaLabel), tone: .primary,
+                help: row.etaDays.map { "About \(SignalCell.etaLabel($0)) for one agent" },
+                absence: signalsAbsence ?? "No estimate for this bead")
 
         case SortColumn.labels.rawValue:
             // Identity is the position, not the label: a bead carrying the
@@ -647,6 +682,8 @@ struct DrawnContext: Hashable {
     let pageRankStatus: MetricStatusEntry?
     /// The ID cell marks the search's matches; typing changes no bead.
     var searchText: String = ""
+    /// Why the Risk and ETA columns are all dashes, when they are.
+    var signalsAbsence: String?
 }
 
 struct IssueRow: Identifiable, Hashable {
@@ -661,6 +698,11 @@ struct IssueRow: Identifiable, Hashable {
     /// still in the future. Not derived from the date here: the engine's
     /// clock is the one Ready was computed at.
     let isDeferred: Bool
+    /// The engine's composite risk, or nil when it gave this bead none or has
+    /// not answered — never zero.
+    let risk: Double?
+    /// The engine's estimated days to completion, nil likewise.
+    let etaDays: Double?
 
     var id: Issue.ID { issue.id }
     var priority: Int { issue.priority }
@@ -681,12 +723,19 @@ struct IssueRow: Identifiable, Hashable {
     /// The same arrangement for commits: absent sorts as zero, and the binding
     /// refuses the ordering until the walk has landed.
     var commitsKey: Int { commitCount ?? 0 }
+    /// Comparator keys only, refused until the signals are read. The order the
+    /// list shows is ``IssueQuery``'s, which keeps an absent figure last.
+    var riskKey: Double { risk ?? -1 }
+    var etaKey: Double { etaDays ?? .infinity }
 
     init(
-        issue: Issue, metrics: GraphMetrics, commitCount: Int? = nil, isDeferred: Bool = false
+        issue: Issue, metrics: GraphMetrics, commitCount: Int? = nil, isDeferred: Bool = false,
+        risk: Double? = nil, etaDays: Double? = nil
     ) {
         self.issue = issue
         self.isDeferred = isDeferred
+        self.risk = risk
+        self.etaDays = etaDays
         self.blocks = metrics.blocks(issue.id)
         self.blockedBy = metrics.blockedBy(issue.id)
         self.pageRank = metrics.pageRank?[issue.id]
@@ -711,6 +760,8 @@ struct IssueRow: Identifiable, Hashable {
         case .created: return KeyPathComparator(\IssueRow.createdKey, order: order)
         case .updated: return KeyPathComparator(\IssueRow.updatedKey, order: order)
         case .deferUntil: return KeyPathComparator(\IssueRow.deferUntilKey, order: order)
+        case .risk: return KeyPathComparator(\IssueRow.riskKey, order: order)
+        case .eta: return KeyPathComparator(\IssueRow.etaKey, order: order)
         }
     }
 
@@ -732,6 +783,8 @@ struct IssueRow: Identifiable, Hashable {
         case \IssueRow.createdKey: .created
         case \IssueRow.updatedKey: .updated
         case \IssueRow.deferUntilKey: .deferUntil
+        case \IssueRow.riskKey: .risk
+        case \IssueRow.etaKey: .eta
         default: nil
         }
     }
@@ -803,6 +856,45 @@ struct CommitCountCell: View {
                 .foregroundStyle(.tertiary)
                 .help(reason)
         }
+    }
+}
+
+/// A risk or ETA from the engine's list signals, or a dash saying why there
+/// is none. The text and thresholds are bv's badges (`⚠NN%`, `~N.Nd`), less
+/// the glyph: the column header already says what the number is.
+struct SignalCell: View {
+    let text: String?
+    let tone: Color?
+    let help: String?
+    /// Why there is no figure, shown when there is none.
+    let absence: String
+
+    var body: some View {
+        if let text {
+            Text(text)
+                .monospacedDigit()
+                .foregroundStyle(tone ?? .primary)
+                .help(help ?? "")
+        } else {
+            Text("—")
+                .foregroundStyle(.tertiary)
+                .help(absence)
+        }
+    }
+
+    /// bv's risk badge: a whole percentage, clamped to 0…100.
+    static func riskLabel(_ risk: Double) -> String {
+        "\(min(100, max(0, Int(risk * 100 + 0.5))))%"
+    }
+
+    /// bv's colours: danger from 0.65, warning from 0.45, muted below.
+    static func riskTone(_ risk: Double) -> Color {
+        risk >= 0.65 ? .red : risk >= 0.45 ? .orange : .secondary
+    }
+
+    /// bv's ETA badge, in days to one decimal.
+    static func etaLabel(_ days: Double) -> String {
+        String(format: "~%.1fd", days)
     }
 }
 

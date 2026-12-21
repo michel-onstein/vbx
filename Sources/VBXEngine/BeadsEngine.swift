@@ -238,6 +238,12 @@ public actor BeadsEngine {
         try await call("unblocks", request: ["id": id], as: UnblocksResponse.self).unblocks
     }
 
+    /// Each bead's risk and ETA for the list's columns. Waits for Phase 2,
+    /// because the ETA reads the critical path.
+    public func listSignals() async throws -> ListSignals {
+        try await call("list_signals", as: ListSignals.self)
+    }
+
     /// What to work on next. A `label` ranks within bv's label scope, as
     /// `executionPlan(label:)` does.
     public func triage(label: String? = nil) async throws -> Triage {

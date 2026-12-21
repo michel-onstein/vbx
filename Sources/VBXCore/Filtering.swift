@@ -60,6 +60,10 @@ public enum SortColumn: String, CaseIterable, Sendable, Identifiable {
     case updated
     /// When a bead's `defer_until` lifts.
     case deferUntil
+    /// The engine's composite operational risk — bv v0.29's `Risk ↓`.
+    case risk
+    /// The engine's estimated days to completion — bv v0.29's `ETA ↑`.
+    case eta
 
     public var id: String { rawValue }
 
@@ -77,6 +81,10 @@ public enum SortColumn: String, CaseIterable, Sendable, Identifiable {
     /// cannot explain.
     public var requiresHistory: Bool { self == .commits }
 
+    /// True when ordering by this column needs the engine's list signals
+    /// (``ListSignals``) — the same refusal again, until they are read.
+    public var requiresListSignals: Bool { self == .risk || self == .eta }
+
     /// The direction a first click on this column's header applies.
     ///
     /// Counts and scores read most usefully largest-first; names and dates
@@ -85,8 +93,10 @@ public enum SortColumn: String, CaseIterable, Sendable, Identifiable {
         switch self {
         // Latest deferral first, so a first click puts the deferred beads at
         // the top rather than under every bead that has none.
-        case .blocks, .blockedBy, .pageRank, .commits, .created, .updated, .deferUntil: false
-        case .id, .title, .status, .priority, .labels: true
+        // Risk riskiest-first and ETA soonest-first: bv's `Risk ↓` and `ETA ↑`.
+        case .blocks, .blockedBy, .pageRank, .commits, .created, .updated, .deferUntil, .risk:
+            false
+        case .id, .title, .status, .priority, .labels, .eta: true
         }
     }
 }
@@ -128,6 +138,12 @@ public enum SortMode: String, CaseIterable, Sendable, Identifiable {
     /// Order by computed impact, largest first. Requires Phase 2.
     case impact
     case impactAscending
+    /// Riskiest first — bv's `Risk ↓`.
+    case riskDescending
+    case riskAscending
+    /// Soonest first — bv's `ETA ↑`.
+    case etaAscending
+    case etaDescending
 
     public var id: String { rawValue }
 
@@ -167,6 +183,10 @@ public enum SortMode: String, CaseIterable, Sendable, Identifiable {
         case .deferUntilDescending: "Deferred until ↓"
         case .impact: "Impact"
         case .impactAscending: "Impact ↑"
+        case .riskDescending: "Risk ↓"
+        case .riskAscending: "Risk ↑"
+        case .etaAscending: "ETA ↑"
+        case .etaDescending: "ETA ↓"
         }
     }
 
@@ -187,6 +207,8 @@ public enum SortMode: String, CaseIterable, Sendable, Identifiable {
         case .createdAscending, .createdDescending: .created
         case .updated, .updatedAscending: .updated
         case .deferUntilAscending, .deferUntilDescending: .deferUntil
+        case .riskDescending, .riskAscending: .risk
+        case .etaAscending, .etaDescending: .eta
         }
     }
 
@@ -202,11 +224,13 @@ public enum SortMode: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .default, .idAscending, .titleAscending, .statusAscending, .priority,
             .blocksAscending, .blockedByAscending, .commitsAscending, .labelsAscending,
-            .createdAscending, .updatedAscending, .impactAscending, .deferUntilAscending:
+            .createdAscending, .updatedAscending, .impactAscending, .deferUntilAscending,
+            .riskAscending, .etaAscending:
             true
         case .idDescending, .titleDescending, .statusDescending, .priorityDescending,
             .blocksDescending, .blockedByDescending, .commitsDescending, .labelsDescending,
-            .createdDescending, .updated, .impact, .deferUntilDescending:
+            .createdDescending, .updated, .impact, .deferUntilDescending, .riskDescending,
+            .etaDescending:
             false
         }
     }
@@ -226,6 +250,8 @@ public enum SortMode: String, CaseIterable, Sendable, Identifiable {
         case .created: ascending ? .createdAscending : .createdDescending
         case .updated: ascending ? .updatedAscending : .updated
         case .deferUntil: ascending ? .deferUntilAscending : .deferUntilDescending
+        case .risk: ascending ? .riskAscending : .riskDescending
+        case .eta: ascending ? .etaAscending : .etaDescending
         }
     }
 
@@ -236,6 +262,9 @@ public enum SortMode: String, CaseIterable, Sendable, Identifiable {
     /// True when this ordering needs the correlation report, so the UI can keep
     /// it inert until the walk lands rather than sorting by silent zeros.
     public var requiresHistory: Bool { column?.requiresHistory ?? false }
+
+    /// True when this ordering needs the engine's list signals.
+    public var requiresListSignals: Bool { column?.requiresListSignals ?? false }
 
     /// The ordering to use once `hidden` columns are off screen.
     ///
@@ -292,11 +321,12 @@ public struct IssueQuery: Sendable {
         actionable: Set<String> = [],
         metrics: GraphMetrics? = nil,
         commits: [String: Int]? = nil,
+        signals: ListSignals? = nil,
         searchKeys: SearchKeys = .empty
     ) -> [Issue] {
         var result = issues.filter { matches($0, actionable: actionable) }
         result = Self.rank(result, query: searchText, keys: searchKeys)
-        return sorted(result, metrics: metrics, commits: commits)
+        return sorted(result, metrics: metrics, commits: commits, signals: signals)
     }
 
     /// How many rows ``apply(to:actionable:metrics:commits:)`` would show.
@@ -333,7 +363,8 @@ public struct IssueQuery: Sendable {
     }
 
     private func sorted(
-        _ issues: [Issue], metrics: GraphMetrics?, commits: [String: Int]? = nil
+        _ issues: [Issue], metrics: GraphMetrics?, commits: [String: Int]? = nil,
+        signals: ListSignals? = nil
     ) -> [Issue] {
         // A search query imposes its own relevance order; re-sorting would
         // discard it.
@@ -344,6 +375,7 @@ public struct IssueQuery: Sendable {
         // returned untouched instead, which is what the UI's disabled header
         // is telling the user.
         if sort.requiresPhase2, metrics?.pageRank == nil { return issues }
+        if sort.requiresListSignals, signals == nil { return issues }
 
         guard let column = sort.column else {
             // .default: priority ascending, then newest first.
@@ -386,6 +418,34 @@ public struct IssueQuery: Sendable {
             // The date, not whether it has passed: ordering by a field needs
             // no clock, and the engine's verdict is drawn on the row.
             return order(issues, ascending) { $0.deferUntil ?? .distantPast }
+        case .risk:
+            return orderBySignal(issues, ascending, signals?.risk ?? [:])
+        case .eta:
+            return orderBySignal(issues, ascending, signals?.etaDays ?? [:])
+        }
+    }
+
+    /// Orders by an engine figure a bead may not have, as bv's `Risk ↓` and
+    /// `ETA ↑` do: beads with a figure first, in `ascending` order of it, then
+    /// the beads without one — open before closed, then by priority.
+    ///
+    /// A bead with no figure stays below the ones that have one in *both*
+    /// directions. It is absent, not zero, so reversing the order is no reason
+    /// to put it on top.
+    private func orderBySignal(
+        _ issues: [Issue], _ ascending: Bool, _ values: [String: Double]
+    ) -> [Issue] {
+        issues.sorted { a, b in
+            switch (values[a.id], values[b.id]) {
+            case let (x?, y?) where x != y: return ascending ? x < y : x > y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            case (nil, nil):
+                if a.status.isClosed != b.status.isClosed { return !a.status.isClosed }
+                if a.priority != b.priority { return a.priority < b.priority }
+            default: break
+            }
+            return a.id < b.id
         }
     }
 

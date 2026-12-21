@@ -63,6 +63,9 @@ struct UnavailableReportTests {
         case .baseline:
             await store.refreshAlerts()
             return !store.baseline.exists
+        case .listSignals:
+            await store.loadListSignals()
+            return store.listSignals == nil
         case .searchPresets:
             // The presets are offered only while a hybrid search is typed.
             store.query.searchText = "issue"
@@ -180,8 +183,9 @@ struct UnavailableReportTests {
 
     /// The reports with a pane, panel, bar or section to draw. Not here: the
     /// revisions (a menu, which a snapshot does not open), unblocks (one glyph
-    /// in the inspector, where the store test asserts nothing is cached) and
-    /// the Cloudflare instructions (a wizard step behind its own state).
+    /// in the inspector, where the store test asserts nothing is cached), the
+    /// list's Risk and ETA (a dash per cell, asserted by `RiskETAColumnTests`)
+    /// and the Cloudflare instructions (a wizard step behind its own state).
     static let drawn: [EngineReport] = [
         .orphans, .hotspots, .correlationFeedback, .labelHealth, .labelFlow,
         .labelAttention, .repos, .triage, .triageFeedback, .alerts, .baseline,
@@ -248,7 +252,7 @@ struct UnavailableReportTests {
         case .sprints, .capacity:
             let size = CGSize(width: 900, height: 800)
             return (AnyView(SprintView()), size, CGRect(origin: .zero, size: size))
-        case .revisions, .unblocks, .patch, .cloudflareInstructions:
+        case .revisions, .unblocks, .patch, .cloudflareInstructions, .listSignals:
             preconditionFailure("\(report) is not drawn by this test")
         }
     }
