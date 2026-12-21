@@ -53,7 +53,7 @@ struct InsightsView: View {
                     ))
             ),
             ("structure", AnyView(StructurePanel())),
-        ]
+        ] + (store.repos.isWorkspace ? [("cross-repo", AnyView(CrossRepoFlowPanel()))] : [])
     }
 
     var body: some View {

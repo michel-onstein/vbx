@@ -114,9 +114,14 @@ public struct Triage: Codable, Sendable, Hashable {
     /// The triage feedback this ranking was scored with — bv's `feedback`
     /// block. Absent, as bv omits it, until a verdict has been recorded.
     public var feedback: TriageFeedback?
+    /// Blocking handoffs between the repositories of a workspace — bv's
+    /// `project_health.cross_repo_flow`. Nil, as bv omits it, for a
+    /// single-repository project or one with no active cross-repo blocker.
+    public var crossRepoFlow: CrossRepoFlow?
 
     private enum CodingKeys: String, CodingKey {
         case recommendations, feedback
+        case projectHealth = "project_health"
         case quickWins = "quick_wins"
         case blockersToClear = "blockers_to_clear"
     }
@@ -127,12 +132,33 @@ public struct Triage: Codable, Sendable, Hashable {
         quickWins = try c.decodeIfPresent([QuickWin].self, forKey: .quickWins) ?? []
         blockersToClear = try c.decodeIfPresent([BlockerItem].self, forKey: .blockersToClear) ?? []
         feedback = try c.decodeIfPresent(TriageFeedback.self, forKey: .feedback)
+        crossRepoFlow = try c.decodeIfPresent(
+            ProjectHealthFlow.self, forKey: .projectHealth)?.crossRepoFlow
+    }
+
+    /// Only the slice of `project_health` this type reads.
+    private struct ProjectHealthFlow: Codable {
+        var crossRepoFlow: CrossRepoFlow?
+        private enum CodingKeys: String, CodingKey { case crossRepoFlow = "cross_repo_flow" }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(recommendations, forKey: .recommendations)
+        try c.encode(quickWins, forKey: .quickWins)
+        try c.encode(blockersToClear, forKey: .blockersToClear)
+        try c.encodeIfPresent(feedback, forKey: .feedback)
+        if let crossRepoFlow {
+            try c.encode(ProjectHealthFlow(crossRepoFlow: crossRepoFlow), forKey: .projectHealth)
+        }
     }
 
     public init(
         recommendations: [Recommendation] = [], quickWins: [QuickWin] = [],
-        blockersToClear: [BlockerItem] = [], feedback: TriageFeedback? = nil
+        blockersToClear: [BlockerItem] = [], feedback: TriageFeedback? = nil,
+        crossRepoFlow: CrossRepoFlow? = nil
     ) {
+        self.crossRepoFlow = crossRepoFlow
         self.recommendations = recommendations
         self.quickWins = quickWins
         self.blockersToClear = blockersToClear
@@ -143,6 +169,122 @@ public struct Triage: Codable, Sendable, Hashable {
 
     public var isEmpty: Bool {
         recommendations.isEmpty && quickWins.isEmpty && blockersToClear.isEmpty
+    }
+}
+
+/// A blocking handoff between two repositories: `fromRepo` holds the
+/// blockers, `toRepo` the work they hold up.
+public struct RepoHandoff: Codable, Sendable, Hashable, Identifiable {
+    public var fromRepo: String
+    public var toRepo: String
+    public var issueCount: Int
+    public var issueIDs: [String]
+    public var blockerIDs: [String]
+    public var id: String { "\(fromRepo)->\(toRepo)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case fromRepo = "from_repo", toRepo = "to_repo", issueCount = "issue_count"
+        case issueIDs = "issue_ids", blockerIDs = "blocker_ids"
+    }
+
+    public init(
+        fromRepo: String = "", toRepo: String = "", issueCount: Int = 0,
+        issueIDs: [String] = [], blockerIDs: [String] = []
+    ) {
+        self.fromRepo = fromRepo
+        self.toRepo = toRepo
+        self.issueCount = issueCount
+        self.issueIDs = issueIDs
+        self.blockerIDs = blockerIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fromRepo = try c.decodeIfPresent(String.self, forKey: .fromRepo) ?? ""
+        toRepo = try c.decodeIfPresent(String.self, forKey: .toRepo) ?? ""
+        issueCount = try c.decodeIfPresent(Int.self, forKey: .issueCount) ?? 0
+        issueIDs = try c.decodeIfPresent([String].self, forKey: .issueIDs) ?? []
+        blockerIDs = try c.decodeIfPresent([String].self, forKey: .blockerIDs) ?? []
+    }
+}
+
+/// An issue in one repository that directly blocks open work in others.
+public struct RepoHandoffBlocker: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var title: String
+    public var sourceRepo: String
+    public var blockedRepos: [String]
+    public var blockedCount: Int
+    public var blockedIDs: [String]
+    public var claimable: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "issue_id", title, claimable
+        case sourceRepo = "source_repo", blockedRepos = "blocked_repos"
+        case blockedCount = "blocked_count", blockedIDs = "blocked_ids"
+    }
+
+    public init(
+        id: String = "", title: String = "", sourceRepo: String = "",
+        blockedRepos: [String] = [], blockedCount: Int = 0, blockedIDs: [String] = [],
+        claimable: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.sourceRepo = sourceRepo
+        self.blockedRepos = blockedRepos
+        self.blockedCount = blockedCount
+        self.blockedIDs = blockedIDs
+        self.claimable = claimable
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        sourceRepo = try c.decodeIfPresent(String.self, forKey: .sourceRepo) ?? ""
+        blockedRepos = try c.decodeIfPresent([String].self, forKey: .blockedRepos) ?? []
+        blockedCount = try c.decodeIfPresent(Int.self, forKey: .blockedCount) ?? 0
+        blockedIDs = try c.decodeIfPresent([String].self, forKey: .blockedIDs) ?? []
+        claimable = try c.decodeIfPresent(Bool.self, forKey: .claimable) ?? false
+    }
+}
+
+/// bv's `cross_repo_flow`: every handoff, the repositories that hold the most
+/// of them up, and the issues behind them.
+public struct CrossRepoFlow: Codable, Sendable, Hashable {
+    public var repos: [String]
+    public var dependencies: [RepoHandoff]
+    public var totalCrossRepoDeps: Int
+    public var bottleneckRepos: [String]
+    public var topHandoffBlockers: [RepoHandoffBlocker]
+
+    private enum CodingKeys: String, CodingKey {
+        case repos, dependencies
+        case totalCrossRepoDeps = "total_cross_repo_deps"
+        case bottleneckRepos = "bottleneck_repos"
+        case topHandoffBlockers = "top_handoff_blockers"
+    }
+
+    public init(
+        repos: [String] = [], dependencies: [RepoHandoff] = [], totalCrossRepoDeps: Int = 0,
+        bottleneckRepos: [String] = [], topHandoffBlockers: [RepoHandoffBlocker] = []
+    ) {
+        self.repos = repos
+        self.dependencies = dependencies
+        self.totalCrossRepoDeps = totalCrossRepoDeps
+        self.bottleneckRepos = bottleneckRepos
+        self.topHandoffBlockers = topHandoffBlockers
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        repos = try c.decodeIfPresent([String].self, forKey: .repos) ?? []
+        dependencies = try c.decodeIfPresent([RepoHandoff].self, forKey: .dependencies) ?? []
+        totalCrossRepoDeps = try c.decodeIfPresent(Int.self, forKey: .totalCrossRepoDeps) ?? 0
+        bottleneckRepos = try c.decodeIfPresent([String].self, forKey: .bottleneckRepos) ?? []
+        topHandoffBlockers =
+            try c.decodeIfPresent([RepoHandoffBlocker].self, forKey: .topHandoffBlockers) ?? []
     }
 }
 

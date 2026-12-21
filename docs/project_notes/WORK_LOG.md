@@ -14,6 +14,18 @@ read with the history walk, so a failed read is "Clusters unavailable" and the h
 Not done: the clusters are the engine's `top_clusters` (five), not bv's export's eight, and a cluster row does not
 yet open its beads.
 
+---
+
+## 2026-12-21 — Insights shows cross-repository blocking handoffs (vbx-v71u.8)
+
+bv 0.30's triage carries `project_health.cross_repo_flow`; `Triage.crossRepoFlow` now decodes it (`CrossRepoFlow`,
+`RepoHandoff`, `RepoHandoffBlocker`), and a "Cross-repository handoffs" panel in Insights lists the handoffs, bottleneck
+repositories and top handoff blockers. It is drawn only when `store.repos.isWorkspace`, reads "unavailable" when the
+triage call failed (`unavailableReason(.triage)`), and says no repository blocks another when the flow is absent.
+`CrossRepoFlowTests` covers decoding, a two-repository workspace with a snapshot, and the single-repository case.
+
+---
+
 ## 2026-12-21 — The recipe editor keeps and edits bv 0.30's recipe keys (vbx-v71u.6)
 
 The app's recipe model now holds bv 0.30's `type`, `assignee` and `repo` filters and the `export` block, so saving a
