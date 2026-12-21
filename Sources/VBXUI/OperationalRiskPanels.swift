@@ -128,3 +128,144 @@ struct CycleCutsPanel: View {
         }
     }
 }
+
+/// One section's status line when the engine could not use it, shared by the
+/// advanced-insight panels: a skipped section is never drawn as empty.
+private func sectionNotice(_ status: OperationalRisk.SectionStatus, name: String) -> some View {
+    Label(status.reason ?? "\(name) is \(status.state).", systemImage: "exclamationmark.circle")
+        .font(.caption).foregroundStyle(.orange)
+}
+
+/// bv 0.30's top-k set: the beads to finish, in order, for the most unlock.
+struct TopKPanel: View {
+    var body: some View {
+        Panel(
+            title: "Best beads to finish",
+            subtitle: "Top-k set — most downstream unlock, in work order"
+        ) {
+            OperationalRiskGate { risk in
+                if let topK = risk.topK {
+                    if !topK.status.isUsable {
+                        sectionNotice(topK.status, name: "The top-k set")
+                    } else if topK.items.isEmpty {
+                        Text("Nothing left to unlock.").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(topK.items) { item in
+                                BeadLink(id: item.id) {
+                                    HStack(spacing: 8) {
+                                        Text(item.id).font(.caption.monospaced())
+                                        Text(item.title).font(.caption).lineLimit(1)
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Text("+\(item.marginalGain)")
+                                            .font(.caption.monospacedDigit())
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .contentShape(Rectangle())
+                            }
+                            Text("Together they unlock \(topK.totalGain)"
+                                + (topK.status.capped ? " (list capped)" : ""))
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
+                } else {
+                    Text("The engine did not report a top-k set.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// bv 0.30's k-paths: representative longest dependency chains.
+struct KPathsPanel: View {
+    var body: some View {
+        Panel(
+            title: "Critical paths",
+            subtitle: "K-paths — representative longest chains"
+        ) {
+            OperationalRiskGate { risk in
+                if let kPaths = risk.kPaths {
+                    if !kPaths.status.isUsable {
+                        sectionNotice(kPaths.status, name: "K-paths")
+                    } else if kPaths.paths.isEmpty {
+                        Text("No dependency chain.").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(kPaths.paths) { path in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("#\(path.rank) · \(path.length) beads")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                    HStack(spacing: 4) {
+                                        ForEach(Array(path.issueIDs.enumerated()), id: \.offset) { index, id in
+                                            if index > 0 {
+                                                Image(systemName: "arrow.right").font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            BeadLink(id: id) { Text(id).font(.caption.monospaced()) }
+                                                .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text("The engine did not report k-paths.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// bv 0.30's parallel cut: beads whose completion opens parallel tracks.
+struct ParallelCutPanel: View {
+    var body: some View {
+        Panel(
+            title: "Parallel cut",
+            subtitle: "Beads whose completion opens parallel work"
+        ) {
+            OperationalRiskGate { risk in
+                if let cut = risk.parallelCut {
+                    if !cut.status.isUsable {
+                        sectionNotice(cut.status, name: "The parallel cut")
+                    } else if cut.suggestions.isEmpty {
+                        Text("No bead would widen parallel work.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(cut.suggestions) { item in
+                                VStack(alignment: .leading, spacing: 1) {
+                                    BeadLink(id: item.id) {
+                                        HStack(spacing: 8) {
+                                            Text(item.id).font(.caption.monospaced())
+                                            Text(item.title).font(.caption).lineLimit(1)
+                                                .foregroundStyle(.secondary)
+                                            Spacer()
+                                            Text("+\(item.parallelGain) tracks")
+                                                .font(.caption.monospacedDigit())
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contentShape(Rectangle())
+                                    if !item.enabledTracks.isEmpty {
+                                        Text("Enables " + item.enabledTracks.joined(separator: ", "))
+                                            .font(.caption2).lineLimit(2).foregroundStyle(.tertiary)
+                                    }
+                                }
+                            }
+                            Text("At most \(cut.maxParallel) in parallel")
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
+                } else {
+                    Text("The engine did not report a parallel cut.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}

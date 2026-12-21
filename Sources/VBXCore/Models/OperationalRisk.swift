@@ -13,10 +13,22 @@ public struct OperationalRisk: Decodable, Sendable, Equatable {
     public var highRisk: [HighRiskBead]
     /// Absent when the engine did not run the advanced insights at all.
     public var cycleCuts: CycleCuts?
+    /// bv 0.30's best-k set: the beads to finish for the most downstream unlock.
+    public var topK: TopKSet?
+    /// bv 0.30's representative longest critical paths.
+    public var kPaths: KPaths?
+    /// bv 0.30's parallel cut: beads whose completion opens parallel tracks.
+    public var parallelCut: ParallelCut?
 
-    public init(highRisk: [HighRiskBead] = [], cycleCuts: CycleCuts? = nil) {
+    public init(
+        highRisk: [HighRiskBead] = [], cycleCuts: CycleCuts? = nil, topK: TopKSet? = nil,
+        kPaths: KPaths? = nil, parallelCut: ParallelCut? = nil
+    ) {
         self.highRisk = highRisk
         self.cycleCuts = cycleCuts
+        self.topK = topK
+        self.kPaths = kPaths
+        self.parallelCut = parallelCut
     }
 
     enum CodingKeys: String, CodingKey {
@@ -26,6 +38,9 @@ public struct OperationalRisk: Decodable, Sendable, Equatable {
 
     enum AdvancedKeys: String, CodingKey {
         case cycleBreak = "cycle_break"
+        case topK = "topk_set"
+        case kPaths = "k_paths"
+        case parallelCut = "parallel_cut"
     }
 
     public init(from decoder: Decoder) throws {
@@ -34,8 +49,14 @@ public struct OperationalRisk: Decodable, Sendable, Equatable {
         if c.contains(.advanced) {
             let a = try c.nestedContainer(keyedBy: AdvancedKeys.self, forKey: .advanced)
             cycleCuts = try a.decodeIfPresent(CycleCuts.self, forKey: .cycleBreak)
+            topK = try a.decodeIfPresent(TopKSet.self, forKey: .topK)
+            kPaths = try a.decodeIfPresent(KPaths.self, forKey: .kPaths)
+            parallelCut = try a.decodeIfPresent(ParallelCut.self, forKey: .parallelCut)
         } else {
             cycleCuts = nil
+            topK = nil
+            kPaths = nil
+            parallelCut = nil
         }
     }
 
@@ -183,6 +204,188 @@ public struct OperationalRisk: Decodable, Sendable, Equatable {
             impact = try c.decodeIfPresent(Int.self, forKey: .impact) ?? 0
             collateral = try c.decodeIfPresent(Int.self, forKey: .collateral) ?? 0
             rationale = try c.decodeIfPresent(String.self, forKey: .rationale) ?? ""
+        }
+    }
+
+    /// The `status` block every advanced-insight section carries.
+    public struct SectionStatus: Decodable, Sendable, Equatable {
+        /// `available`, `computed`, `skipped` or `error`: open, because bv adds states.
+        public var state: String
+        public var reason: String?
+        /// The engine hit its cap, so the list is the first part of a longer one.
+        public var capped: Bool
+
+        public var isUsable: Bool { state == "available" || state == "computed" }
+
+        public init(state: String = "available", reason: String? = nil, capped: Bool = false) {
+            self.state = state
+            self.reason = reason
+            self.capped = capped
+        }
+
+        enum CodingKeys: String, CodingKey { case state, reason, capped }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            state = try c.decodeIfPresent(String.self, forKey: .state) ?? "available"
+            reason = try c.decodeIfPresent(String.self, forKey: .reason)
+            capped = try c.decodeIfPresent(Bool.self, forKey: .capped) ?? false
+        }
+    }
+
+    /// bv's `topk_set`: the k beads whose completion unlocks the most, in
+    /// the order to work them.
+    public struct TopKSet: Decodable, Sendable, Equatable {
+        public var status: SectionStatus
+        public var items: [Item]
+        public var totalGain: Int
+
+        public init(status: SectionStatus = .init(), items: [Item] = [], totalGain: Int = 0) {
+            self.status = status
+            self.items = items
+            self.totalGain = totalGain
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case status, items
+            case totalGain = "total_gain"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            status = try c.decodeIfPresent(SectionStatus.self, forKey: .status) ?? .init()
+            items = try c.decodeIfPresent([Item].self, forKey: .items) ?? []
+            totalGain = try c.decodeIfPresent(Int.self, forKey: .totalGain) ?? 0
+        }
+
+        public struct Item: Decodable, Sendable, Equatable, Identifiable {
+            public var id: String
+            public var title: String
+            /// What this pick unlocks beyond the earlier ones.
+            public var marginalGain: Int
+            public var unblocks: [String]
+
+            public init(id: String, title: String = "", marginalGain: Int = 0, unblocks: [String] = []) {
+                self.id = id
+                self.title = title
+                self.marginalGain = marginalGain
+                self.unblocks = unblocks
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case id, title, unblocks
+                case marginalGain = "marginal_gain"
+            }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try c.decode(String.self, forKey: .id)
+                title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+                marginalGain = try c.decodeIfPresent(Int.self, forKey: .marginalGain) ?? 0
+                unblocks = try c.decodeIfPresent([String].self, forKey: .unblocks) ?? []
+            }
+        }
+    }
+
+    /// bv's `k_paths`: representative longest dependency chains.
+    public struct KPaths: Decodable, Sendable, Equatable {
+        public var status: SectionStatus
+        public var paths: [Path]
+
+        public init(status: SectionStatus = .init(), paths: [Path] = []) {
+            self.status = status
+            self.paths = paths
+        }
+
+        enum CodingKeys: String, CodingKey { case status, paths }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            status = try c.decodeIfPresent(SectionStatus.self, forKey: .status) ?? .init()
+            paths = try c.decodeIfPresent([Path].self, forKey: .paths) ?? []
+        }
+
+        public struct Path: Decodable, Sendable, Equatable, Identifiable {
+            public var rank: Int
+            public var length: Int
+            public var issueIDs: [String]
+
+            public var id: Int { rank }
+
+            public init(rank: Int, length: Int, issueIDs: [String]) {
+                self.rank = rank
+                self.length = length
+                self.issueIDs = issueIDs
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case rank, length
+                case issueIDs = "issue_ids"
+            }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                rank = try c.decodeIfPresent(Int.self, forKey: .rank) ?? 0
+                issueIDs = try c.decodeIfPresent([String].self, forKey: .issueIDs) ?? []
+                length = try c.decodeIfPresent(Int.self, forKey: .length) ?? issueIDs.count
+            }
+        }
+    }
+
+    /// bv's `parallel_cut`: beads whose completion enables parallel tracks.
+    public struct ParallelCut: Decodable, Sendable, Equatable {
+        public var status: SectionStatus
+        public var suggestions: [Suggestion]
+        public var maxParallel: Int
+
+        public init(
+            status: SectionStatus = .init(), suggestions: [Suggestion] = [], maxParallel: Int = 0
+        ) {
+            self.status = status
+            self.suggestions = suggestions
+            self.maxParallel = maxParallel
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case status, suggestions
+            case maxParallel = "max_parallel"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            status = try c.decodeIfPresent(SectionStatus.self, forKey: .status) ?? .init()
+            suggestions = try c.decodeIfPresent([Suggestion].self, forKey: .suggestions) ?? []
+            maxParallel = try c.decodeIfPresent(Int.self, forKey: .maxParallel) ?? 0
+        }
+
+        public struct Suggestion: Decodable, Sendable, Equatable, Identifiable {
+            public var id: String
+            public var title: String
+            public var parallelGain: Int
+            public var enabledTracks: [String]
+
+            public init(
+                id: String, title: String = "", parallelGain: Int = 0, enabledTracks: [String] = []
+            ) {
+                self.id = id
+                self.title = title
+                self.parallelGain = parallelGain
+                self.enabledTracks = enabledTracks
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case id, title
+                case parallelGain = "parallel_gain"
+                case enabledTracks = "enabled_tracks"
+            }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try c.decode(String.self, forKey: .id)
+                title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+                parallelGain = try c.decodeIfPresent(Int.self, forKey: .parallelGain) ?? 0
+                enabledTracks = try c.decodeIfPresent([String].self, forKey: .enabledTracks) ?? []
+            }
         }
     }
 }

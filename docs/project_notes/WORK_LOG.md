@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Insights shows bv 0.30's top-k set, k-paths and parallel cut (vbx-v71u.10)
+
+The engine's `insights` payload already carried `advanced_insights` whole (it is bv's own generator), and
+`export_report` already carries `global_capacity` and `label_cascades` in every format (vbx-987b.4.7), so there was
+no parity gap to fix. The app showed only `cycle_break`. `OperationalRisk` now also decodes `topk_set`, `k_paths`
+and `parallel_cut`, and three Insights panels draw them (`TopKPanel`, `KPathsPanel`, `ParallelCutPanel`); a
+section the engine skipped shows its reason rather than an empty list. `global_capacity` and `label_cascades`
+stay export-only: they are report sections, not interactive lists. Tests: `OperationalRiskTests` (decoding, the
+store against the demo, panel snapshots).
+
 ## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
 
 bv 0.30's sprint view reports a status, capacity bounds and a per-bead ETA. The Sprint dashboard now shows the
