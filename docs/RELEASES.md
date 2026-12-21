@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.43.3 — 2026-12-21
+
+### Fixes
+
+- Batch 010d84e6-4: graph what-if and dependency edits, triage by track/label, robot reference, history test fix, Sparkle decision ([#218](https://github.com/michel-onstein/vbx/pull/218))
+
 ## 0.43.2 — 2026-12-21
 
 ### Fixes
