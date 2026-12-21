@@ -368,7 +368,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `bv` command | `vbx-cli` | GUI surface | Phase |
 |---|---|---|---|
 | `--robot-triage` (+ `--graph-root`) | ✓ (takes `--graph-root`, vbx-pfy) | Insights triage section | 6 |
-| `--robot-triage-by-track`, `--robot-triage-by-label` | **Not built**: `vbx-cli` answers unknown command; only `ModifierRules` names them | — | 6 |
+| `--robot-triage-by-track`, `--robot-triage-by-label` | ✓ (vbx-hy5o) the `triage` method with `group_by_track` / `group_by_label`; take every triage modifier, `--brief` included; byte-compared with bv on every fixture | `vbx-cli` | 6 |
 | `--robot-next` (+ `--graph-root`) | ✓ (claim command from the live tracker, CLI only — ADR-020) | "Next bead" toolbar action + Shortcuts intent | 6 |
 | `--robot-plan` | ✓ (since bv 0.29 each item carries `claimable`, `not_ready` and its actions, and `--robot-not-ready-labels` and `--robot-max-results` apply — vbx-987b.3) | Actionable Plan view | 6 |
 | `--robot-insights`, `--robot-metrics` | ✓ (bv 0.29's operational risk: `full_stats.risk_score` and `high_risk` — vbx-987b.3) | Insights dashboard | 6 |

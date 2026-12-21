@@ -12,6 +12,13 @@ Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `
 `RobotCommandCatalog`. The catalog is the one hand-kept part, because `robotCommands` lives in the executable target;
 `RobotProtocolReferenceTests` reads that table's source and fails when the two differ.
 
+## 2026-12-21 — `vbx-cli --robot-triage-by-track` and `--robot-triage-by-label` (vbx-hy5o)
+
+`FEATURE_PARITY.md` listed both as built; `vbx-cli` answered unknown command. The engine's `triage` method now takes
+`group_by_track` and `group_by_label`, which set bv's `GroupByTrack` and `GroupByLabel` on the same triage, and
+`vbx-cli` has the two commands over it (modifiers and `--brief` already named them in `ModifierRules`). Parity
+compares both with bv on every fixture. Test: `TestTriageGroupsByTrackAndByLabelOnRequest`.
+
 ## 2026-12-21 — Self-update decided: Sparkle, `.dmg` only, waiting on a key (vbx-h1p4)
 
 ADR-032 records that Sparkle 2 ships in the Developer ID `.dmg` and never in the App Store build, that its EdDSA

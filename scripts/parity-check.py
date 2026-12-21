@@ -399,6 +399,8 @@ BLOCKER_CHAIN_RUN = {"vbx_args": ["--id", BLOCKER_CHAIN], "bv_args": [BLOCKER_CH
 SCOPED_RUNS = (
     ("robot-graph", {}),
     ("robot-triage", TRIAGE_PATHS),
+    ("robot-triage-by-track", TRIAGE_PATHS),
+    ("robot-triage-by-label", TRIAGE_PATHS),
     ("robot-plan", PLAN_PATHS),
     ("robot-priority", {"bv_path": "recommendations", "vbx_path": "recommendations"}),
     ("robot-next", {}),
@@ -733,6 +735,8 @@ COMPARISONS = [
     {"vbx": "robot-blocker-chain", "bv": "robot-blocker-chain", "only": {"demo"},
      **BLOCKER_CHAIN_RUN},
     {"vbx": "robot-triage", "bv": "robot-triage", **TRIAGE_PATHS},
+    {"vbx": "robot-triage-by-track", "bv": "robot-triage-by-track", **TRIAGE_PATHS},
+    {"vbx": "robot-triage-by-label", "bv": "robot-triage-by-label", **TRIAGE_PATHS},
     {"vbx": "robot-plan", "bv": "robot-plan", **PLAN_PATHS},
     {"vbx": "robot-suggest", "bv": "robot-suggest"},
     {"vbx": "robot-recipes", "bv": "robot-recipes", "compare": False,

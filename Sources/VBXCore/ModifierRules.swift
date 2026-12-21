@@ -14,7 +14,7 @@ public struct ModifierRule: Sendable, Equatable {
     /// The flags any one of which makes the modifier valid, under bv's names
     /// and in bv's order — the order its error lists them in. Some are bv
     /// spellings vbx-cli writes differently (`bead-history` is
-    /// `--robot-history --id`) or does not have (`robot-triage-by-track`);
+    /// `--robot-history --id`) or does not have;
     /// the caller decides which are active.
     public let requires: [String]
     /// The help section the modifier is listed under, or nil for a rule over

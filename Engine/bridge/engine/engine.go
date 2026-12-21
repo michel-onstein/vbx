@@ -1048,6 +1048,8 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	opts := plan.options(s, r)
 	opts.TopN = r.MaxResults
 	opts.ActionableOnly = !r.IncludeInactive
+	opts.GroupByTrack = r.GroupByTrack
+	opts.GroupByLabel = r.GroupByLabel
 
 	// bv reports no status at all when nothing is open to triage, or when the
 	// project is not a repository the history could be read from.
