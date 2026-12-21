@@ -266,8 +266,8 @@ All nine metrics are computed by the engine. `vbx` never reimplements one.
 | Project health and counts | Header cards on the Insights dashboard | Engine + Native | 4 |
 | Velocity (weekly) | Sprint dashboard chart | Engine + Native | 4 |
 | Staleness | Node opacity, list column, alerts | Engine + Native | 4 |
-| ETA forecasting per bead | **Not built**: the Inspector "Forecast" section; the engine (`eta`, `forecast`) and `vbx-cli --robot-forecast` have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5); vbx-v71u.14 covers the Sprint view | Engine + Native | 4 |
-| Capacity simulation | Sprint dashboard scenario panel | Engine + Native | 4 |
+| ETA forecasting per bead | **Not built**: the Inspector "Forecast" section; the engine (`eta`, `forecast`) and `vbx-cli --robot-forecast` have it, the Inspector shows none. The list's ETA column is built (vbx-v71u.5), and so is the Sprint view's per-bead ETA and risk (vbx-v71u.14) | Engine + Native | 4 |
+| Capacity simulation | Sprint dashboard scenario panel, with bv 0.30's Graham bounds; the sprint's status chip and a per-bead ETA/risk list beside it (vbx-v71u.14) | Engine + Native | 4 |
 | Label health scores and levels | Label dashboard cards | Engine + Native | 4 |
 | Cross-label flow matrix and bottleneck scores | Flow Matrix heat map with drill-down | Engine + Native | 4 |
 | Label attention ranking | Attention view | Engine + Native | 4 |

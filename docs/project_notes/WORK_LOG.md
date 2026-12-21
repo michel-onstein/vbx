@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Sprint view shows status, Graham bounds and per-bead ETA and risk (vbx-v71u.14)
+
+bv 0.30's sprint view reports a status, capacity bounds and a per-bead ETA. The Sprint dashboard now shows the
+sprint's status (`Sprint.status`, from `sprint_list`) beside its name, the capacity section's Graham min/max days,
+and a "Beads: ETA and risk" list. The list reads the engine's `forecast` with `forecast_sprint`
+(`BeadsEngine.sprintForecast`, `ProjectStore.sprintForecast`, `EngineReport.sprintForecast`, so a failed read says
+so) and marks each bead with its at-risk signals and, once Phase 2 has landed, its risk score. Nothing is computed
+in Swift. Tests: `SprintTests` (status and Graham bounds, per-bead forecast, snapshot of the section and the
+dashboard on `Fixtures/sprints`) and `UnavailableReportTests` for the new case.
+
+---
+
 ## 2026-12-21 — Not-ready labels setting and badge (vbx-v71u.7)
 
 Settings has a per-workspace "Not-ready labels" field (stored under the opened path, applied on open). It is passed
