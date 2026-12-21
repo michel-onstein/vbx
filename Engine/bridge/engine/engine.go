@@ -64,6 +64,11 @@ type OpenConfig struct {
 	// instead, with bv's text (vbx-v1t). Since bv 0.27 the flags run after
 	// workspace discovery, so a workspace is the workspace here as anywhere.
 	FeedbackCommand bool `json:"feedback_command,omitempty"`
+	// Describe opens a session that loads nothing, for bv's self-description
+	// commands — --robot-capabilities, --robot-schema, --robot-docs and
+	// --robot-help — which bv answers before it reads a workspace. Only the
+	// "describe" and "toon" methods are available. See selfdescribe.go.
+	Describe bool `json:"describe,omitempty"`
 	// IDPatterns are bv's --id-pattern values: extra bead-id regexes the
 	// history's explicit-id strategy and orphan detector recognise, for ids
 	// bv's built-in patterns miss — a br-minted vbx-8ou has no numeric
@@ -176,6 +181,9 @@ func Open(cfg OpenConfig) (*Session, error) {
 		return nil, err
 	}
 	s := &Session{config: cfg}
+	if cfg.Describe {
+		return s, nil
+	}
 	if cfg.FeedbackCommand {
 		s.openForFeedback()
 		return s, nil
@@ -486,7 +494,18 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 			return nil, fmt.Errorf("method %q is not available to a session opened for feedback", method)
 		}
 	}
+	if s.config.Describe {
+		// Opened for bv's self-description, which loaded nothing: anything
+		// else would answer over an empty graph.
+		switch method {
+		case "describe", "toon":
+		default:
+			return nil, fmt.Errorf("method %q is not available to a session opened to describe the protocol", method)
+		}
+	}
 	switch method {
+	case "describe":
+		return s.describe(req)
 	case "info":
 		return s.info()
 	case "issues":

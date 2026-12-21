@@ -222,9 +222,9 @@ def test_gate(parity) -> None:
           gate({}, "demo", False, "no bv") == "no bv")
     check("scope is reported before the bv reason",
           gate({"only": ["a"]}, "demo", False, "no bv") == "compared over a only")
-    check("all five tables are covered by KINDS",
+    check("all six tables are covered by KINDS",
           [kind.table for kind in parity.KINDS]
-          == ["COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
+          == ["COMPARISONS", "DESCRIBE_COMPARISONS", "FEEDBACK_COMPARISONS", "BASELINE_SAVE_COMPARISONS",
               "EXPORT_COMPARISONS", "HOOK_COMPARISONS"])
     check("every KINDS table exists", all(isinstance(kind.entries(), list)
                                           for kind in parity.KINDS))
@@ -1329,7 +1329,7 @@ def test_bv_failure_is_a_difference(parity) -> None:
     answer = '{"next":{"id":"a"}}'
     entry = {"vbx": "robot-next", "bv": "robot-next", "vbx_path": "next", "bv_path": "next"}
     saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS)
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
         vbx = fake(directory, "vbx", f"case \"$1\" in --list-commands) echo '{listing}';; "
@@ -1340,6 +1340,7 @@ def test_bv_failure_is_a_difference(parity) -> None:
         try:
             parity.COMPARISONS = [entry]
             parity.FEEDBACK_COMPARISONS = []
+            parity.DESCRIBE_COMPARISONS = []
             parity.BASELINE_SAVE_COMPARISONS = []
             parity.EXPORT_COMPARISONS = []
             parity.HOOK_COMPARISONS = []
@@ -1351,7 +1352,8 @@ def test_bv_failure_is_a_difference(parity) -> None:
                                                                "w", False), out.getvalue())
         finally:
             (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS,
+             parity.DESCRIBE_COMPARISONS) = saved
     check("a bv that agrees is no difference", results["ok"][0] == (0, 0), str(results["ok"]))
     check("a bv that exits non-zero while vbx answered is a difference",
           results["fail"][0] == (1, 0) and "bv exited 2" in results["fail"][1],
@@ -1384,7 +1386,7 @@ def test_report_is_independent_of_concurrency(parity) -> None:
            "*) echo '{\"x\":1}';; esac\n" % listing)
     entries = [{"vbx": n, "bv": n} for n in names]
     saved = (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS)
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS, parity.DESCRIBE_COMPARISONS)
     outputs = {}
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
@@ -1393,6 +1395,7 @@ def test_report_is_independent_of_concurrency(parity) -> None:
         try:
             parity.COMPARISONS = entries
             parity.FEEDBACK_COMPARISONS = []
+            parity.DESCRIBE_COMPARISONS = []
             parity.BASELINE_SAVE_COMPARISONS = []
             parity.EXPORT_COMPARISONS = []
             parity.HOOK_COMPARISONS = []
@@ -1404,7 +1407,8 @@ def test_report_is_independent_of_concurrency(parity) -> None:
                 outputs[jobs] = out.getvalue()
         finally:
             (parity.COMPARISONS, parity.FEEDBACK_COMPARISONS, parity.BASELINE_SAVE_COMPARISONS,
-             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS) = saved
+             parity.EXPORT_COMPARISONS, parity.HOOK_COMPARISONS,
+             parity.DESCRIBE_COMPARISONS) = saved
     check("the report lists the comparisons in declaration order",
           re.findall(r"match\s+--(\S+)", outputs[4]) == names, outputs[4])
     check("the report is the same at one job and at four", outputs[1] == outputs[4],

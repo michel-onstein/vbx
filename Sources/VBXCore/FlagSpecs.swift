@@ -174,6 +174,9 @@ public enum FlagSpecs {
         FlagSpec("forecast-sprint", .string, request: "forecast_sprint"),
         FlagSpec("forecast-agents", .int, request: "agents", defaultValue: .int(1)),
 
+        // Self-description: bv's --robot-schema takes one command's name.
+        FlagSpec("schema-command", .string, request: "command"),
+
         // Graph.
         FlagSpec("graph-format", .string, request: "format"),
         FlagSpec("graph-root", .string, request: "root"),

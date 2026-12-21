@@ -87,12 +87,23 @@ struct RobotCommand {
     /// printing it, as bv's --check-drift does: 0 no drift, 1 critical, 2
     /// warning. Only drift.
     var exitsWithPayloadCode = false
+    /// True when bv answers the flag before it reads any workspace, because
+    /// what it prints is static: its self-description (--robot-capabilities,
+    /// --robot-schema, --robot-docs, --robot-help). The engine session is
+    /// opened to describe and loads nothing, so these answer in a folder that
+    /// holds no beads at all.
+    var describesProtocol = false
+    /// The exit status when the payload carries a top-level `error`, as bv's
+    /// --robot-docs does for an unknown topic: the payload is printed on
+    /// stdout and the process exits 2.
+    var errorPayloadStatus: Int32?
 
     init(
         _ flag: String, method: String, summary: String, waitsForPhase2: Bool = false,
         scope: ScopeRule = .ignored, printsMessage: Bool = false, bvErrorText: Bool = false,
         printsLoadWarnings: Bool = false, answersBeforeDiscovery: Bool = false,
-        exitsWithPayloadCode: Bool = false,
+        exitsWithPayloadCode: Bool = false, describesProtocol: Bool = false,
+        errorPayloadStatus: Int32? = nil,
         request: @escaping (Options) throws -> [String: Any]? = { _ in nil }
     ) {
         self.flag = flag
@@ -106,6 +117,8 @@ struct RobotCommand {
         self.printsLoadWarnings = printsLoadWarnings
         self.answersBeforeDiscovery = answersBeforeDiscovery
         self.exitsWithPayloadCode = exitsWithPayloadCode
+        self.describesProtocol = describesProtocol
+        self.errorPayloadStatus = errorPayloadStatus
     }
 
     /// True when a `--recipe` must resolve before the command runs: bv
@@ -529,6 +542,30 @@ let robotCommands: [RobotCommand] = [
             ["name": try options.require("recipe", for: "robot-recipe-apply", allowEmpty: true)]
         }),
     RobotCommand("robot-repos", method: "repos", summary: "Repositories in the workspace"),
+    // bv's self-description, answered before any workspace is read (vbx-vk5k).
+    // What it prints is bv's own, captured at the engine's version
+    // (scripts/vendor-selfdescribe.py); the topic is --id, as the value of
+    // every other command naming a thing.
+    RobotCommand(
+        "robot-capabilities", method: "describe",
+        summary: "bv's command and contract manifest", describesProtocol: true,
+        request: { _ in ["what": "capabilities"] }),
+    RobotCommand(
+        "robot-schema", method: "describe",
+        summary: "JSON Schemas of the robot outputs (--schema-command NAME for one)",
+        bvErrorText: true, describesProtocol: true,
+        request: { options in options.fields(["schema-command"]).merging(["what": "schema"]) { a, _ in a } }),
+    RobotCommand(
+        "robot-docs", method: "describe",
+        summary: "Agent documentation by topic (--id guide|commands|examples|env|exit-codes|all)",
+        describesProtocol: true, errorPayloadStatus: 2,
+        request: { options in
+            ["what": "docs", "topic": try options.require("id", for: "robot-docs")]
+        }),
+    RobotCommand(
+        "robot-help", method: "describe", summary: "bv's agent help text",
+        printsMessage: true, describesProtocol: true,
+        request: { _ in ["what": "help"] }),
     RobotCommand("robot-info", method: "info", summary: "Resolved source and hash"),
     RobotCommand("robot-issues", method: "issues", summary: "Every bead"),
 
@@ -1152,6 +1189,40 @@ func printMessage(
     }
 }
 
+/// Calls the command's engine method and prints its payload, as the engine
+/// wrote it, returning the process's exit status.
+func printPayload(
+    of command: RobotCommand, request: [String: Any]?, options: Options, engine: BeadsEngine
+) async -> Int32 {
+    do {
+        let data = try await engine.rawJSON(command.method, request: request)
+        var status = command.exitsWithPayloadCode ? payloadExitCode(data) : 0
+        if let failure = command.errorPayloadStatus, payloadHasError(data) { status = failure }
+
+        // The payload goes out as the engine wrote it — to stdout, or to the
+        // TOON encoder — never through a Swift dictionary, whose key order is
+        // seeded per process (vbx-kp8c). Only --pretty reformats it.
+        if options.format == "toon" {
+            emit(try await engine.toon(data, outputFormat: "toon"))
+            return status
+        }
+
+        emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
+        return status
+    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
+        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
+        // scope with the `Error: ` prefix its handlers' own errors lack.
+        complain("Error: \(message)")
+        return 1
+    } catch EngineError.callFailed(_, let message) where command.bvErrorText {
+        complain(message)
+        return 1
+    } catch {
+        complain("Error handling --\(command.flag): \(error.localizedDescription)")
+        return 1
+    }
+}
+
 /// The `exit_code` a payload carries — drift's verdict — or 0 when it has
 /// none.
 func payloadExitCode(_ data: Data) -> Int32 {
@@ -1160,6 +1231,13 @@ func payloadExitCode(_ data: Data) -> Int32 {
         private enum CodingKeys: String, CodingKey { case exitCode = "exit_code" }
     }
     return (try? JSONDecoder().decode(Verdict.self, from: data))?.exitCode ?? 0
+}
+
+/// Whether a payload carries a top-level `error`, which bv's --robot-docs
+/// sets for an unknown topic.
+func payloadHasError(_ data: Data) -> Bool {
+    struct Failure: Decodable { let error: String? }
+    return (try? JSONDecoder().decode(Failure.self, from: data))?.error != nil
 }
 
 /// bv's `env.Robot.Bool()`: `BV_ROBOT` set to 1, true, yes or on, in any case
@@ -1319,6 +1397,20 @@ func run() async -> Int32 {
     }
 
     let engine = BeadsEngine()
+    if command.describesProtocol {
+        do {
+            try await engine.openDescribing()
+        } catch {
+            complain("Error: \(error.localizedDescription)")
+            return 1
+        }
+        defer { Task { await engine.close() } }
+        if command.printsMessage {
+            return await printMessage(of: command, request: request, engine: engine)
+        }
+        return await printPayload(of: command, request: request, options: options, engine: engine)
+    }
+
     let info: WorkspaceInfo
     do {
         // The CLI is never sandboxed, so it alone may ask `br` what it
@@ -1364,32 +1456,7 @@ func run() async -> Int32 {
         return await printMessage(of: command, request: request, engine: engine)
     }
 
-    do {
-        let data = try await engine.rawJSON(command.method, request: request)
-        let status = command.exitsWithPayloadCode ? payloadExitCode(data) : 0
-
-        // The payload goes out as the engine wrote it — to stdout, or to the
-        // TOON encoder — never through a Swift dictionary, whose key order is
-        // seeded per process (vbx-kp8c). Only --pretty reformats it.
-        if options.format == "toon" {
-            emit(try await engine.toon(data, outputFormat: "toon"))
-            return status
-        }
-
-        emit(options.pretty ? prettyPrinted(data) : String(decoding: data, as: UTF8.self))
-        return status
-    } catch EngineError.callFailed(_, let message) where isRootNotFound(message) {
-        // bv v0.30.0's scopeLoadedIssues reports a --graph-root outside the
-        // scope with the `Error: ` prefix its handlers' own errors lack.
-        complain("Error: \(message)")
-        return 1
-    } catch EngineError.callFailed(_, let message) where command.bvErrorText {
-        complain(message)
-        return 1
-    } catch {
-        complain("Error handling --\(command.flag): \(error.localizedDescription)")
-        return 1
-    }
+    return await printPayload(of: command, request: request, options: options, engine: engine)
 }
 
 exit(await run())

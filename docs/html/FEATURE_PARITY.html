@@ -256,7 +256,7 @@ the robot protocol with TOON output.</p>
 <p><strong>Not built, corrected 2026-12-21 (vbx-ab8k).</strong> This section once claimed every
 capability in the matrix; rows marked <strong>Not built</strong> were never built, and the
 claim was wrong for them: in <code>vbx-cli</code> the by-track and by-label triage,
-<code>--robot-capabilities</code>, <code>--robot-schema</code>, <code>--robot-docs</code>, <code>--robot-help</code>, the
+the
 correlation explain, confirm and reject commands, <code>--priority-brief</code>,
 <code>--agent-brief</code>, <code>--export-graph</code>, <code>--export-pages</code> and <code>--emit-script</code>; in the app the
 briefs, graph export, script
@@ -1436,8 +1436,8 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-capabilities</code>, <code>--robot-schema</code>, <code>--robot-docs</code>, <code>--robot-help</code></td>
-<td><strong>Not built</strong>: <code>vbx-cli</code> answers unknown command (<code>--help</code> is vbx-cli's own usage text)</td>
-<td>Help &gt; Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil); the engine's own <code>--robot-docs</code> is still not built</td>
+<td><strong>Built</strong> (vbx-vk5k): <code>vbx-cli</code> prints bv's own output, captured at the engine's version and answered with no workspace; <code>--robot-docs</code> takes its topic as <code>--id</code>; byte-identical to bv in the parity check (<code>--format toon</code> of the schema is not: the engine's TOON encoder lays out <code>anyOf</code> lists differently)</td>
+<td>Help &gt; Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil)</td>
 <td>6</td>
 </tr>
 <tr>

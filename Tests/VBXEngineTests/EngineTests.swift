@@ -847,3 +847,32 @@ func recordWithoutTimestampsHasNoDates() async throws {
     #expect(bead.updatedAtStamp == nil)
     await engine.close()
 }
+
+@Test("bv's self-description answers from a session that loaded no workspace (vbx-vk5k)")
+func selfDescriptionNeedsNoWorkspace() async throws {
+    let engine = BeadsEngine()
+    try await engine.openDescribing()
+    defer { Task { await engine.close() } }
+
+    let capabilities = try await engine.rawJSON("describe", request: ["what": "capabilities"])
+    let manifest = try #require(
+        try JSONSerialization.jsonObject(with: capabilities) as? [String: Any])
+    #expect(manifest["tool"] as? String == "bv")
+    #expect((manifest["commands"] as? [Any])?.isEmpty == false)
+
+    // An unknown docs topic is a payload with `error`, which vbx-cli prints
+    // and exits 2 for, as bv does.
+    let docs = try await engine.rawJSON("describe", request: ["what": "docs", "topic": "gide"])
+    #expect(payloadError(docs) == "Unknown topic: gide")
+
+    // Anything that reads a workspace is refused rather than answered empty.
+    await #expect(throws: (any Error).self) { _ = try await engine.rawJSON("issues") }
+
+    // The payload re-encodes as TOON through the same session.
+    let toon = try await engine.toon(capabilities, outputFormat: "toon")
+    #expect(toon.contains("tool: bv"))
+}
+
+private func payloadError(_ data: Data) -> String? {
+    (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+}

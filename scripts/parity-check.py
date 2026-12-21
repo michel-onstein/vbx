@@ -594,6 +594,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-triage", ["--search-min-score", "0.3"]),
         ("robot-triage", ["--search-mode", "text"]),
         ("robot-triage", ["--search-preset", "default"]),
+        ("robot-triage", ["--schema-command", "robot-triage"]),
         ("robot-plan", ["--suggest-type", "cycle"]),
         ("robot-plan", ["--suggest-confidence", "0.5"]),
         ("robot-plan", ["--suggest-bead", "vbx-3"]),
@@ -1469,6 +1470,34 @@ FEEDBACK_COMPARISONS = [
 # file are compared. Only created_at is the wall clock on both sides (bv's
 # baseline.New never reads SOURCE_DATE_EPOCH); it is dropped from the file and
 # its line from the summary.
+# bv's self-description: --robot-capabilities, --robot-schema, --robot-docs
+# and --robot-help print static text, answered before any workspace is read.
+# vbx serves bv's own output, captured at the engine's version by
+# scripts/vendor-selfdescribe.py, so each is compared byte for byte — exit
+# status, stdout and stderr — with the clock pinned. bv's topic is the flag's
+# value; vbx's is --id. --format toon is not compared: the engine's TOON
+# encoder lays out a schema's anyOf lists differently from bv's tru (vbx-vk5k).
+DESCRIBE_ONLY = {"only": {"demo"}}
+DESCRIBE_COMPARISONS = [
+    {"name": "robot-capabilities", "vbx": "robot-capabilities",
+     "vbx_args": ["--robot-capabilities"], "bv_args": ["--robot-capabilities"], **DESCRIBE_ONLY},
+    {"name": "robot-schema", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema"], "bv_args": ["--robot-schema"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --schema-command robot-triage", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--schema-command", "robot-triage"],
+     "bv_args": ["--robot-schema", "--schema-command", "robot-triage"], **DESCRIBE_ONLY},
+    {"name": "robot-schema --schema-command robot-trige", "vbx": "robot-schema",
+     "vbx_args": ["--robot-schema", "--schema-command", "robot-trige"],
+     "bv_args": ["--robot-schema", "--schema-command", "robot-trige"], **DESCRIBE_ONLY},
+    *({"name": f"robot-docs {topic}", "vbx": "robot-docs",
+       "vbx_args": ["--robot-docs", "--id", topic], "bv_args": ["--robot-docs", topic],
+       **DESCRIBE_ONLY}
+      for topic in ("guide", "commands", "examples", "env", "exit-codes", "all", "gide", "nonsense")),
+    {"name": "robot-help", "vbx": "robot-help",
+     "vbx_args": ["--robot-help"], "bv_args": ["--robot-help"], **DESCRIBE_ONLY},
+]
+
+
 BASELINE_SAVE_COMPARISONS = [
     {"name": "save-baseline", "only": {"history"},
      "args": ["--save-baseline", "parity baseline"]},
@@ -2662,6 +2691,20 @@ def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
     return undeclared, accepted
 
 
+def compare_describe(entry: dict, vbx: str, bv: str, workspace: Path,
+                     label: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Runs one DESCRIBE_COMPARISONS entry: status, stdout and stderr, byte for byte."""
+    vbx_run = run(vbx, entry["vbx_args"], workspace)
+    bv_run = run(bv, entry["bv_args"], workspace)
+    differences = []
+    for index, what in enumerate(("exit status", "stdout", "stderr")):
+        if vbx_run[index] != bv_run[index]:
+            excerpt = (lambda value: str(value)[:80])
+            differences.append(f"{what} differs: {excerpt(vbx_run[index])!r} vs "
+                               f"{excerpt(bv_run[index])!r}")
+    return differences, []
+
+
 def compare_feedback(entry: dict, vbx: str, bv: str, workspace: Path,
                      label: str) -> tuple[list[str], list[tuple[str, str]]]:
     with tempfile.TemporaryDirectory(prefix="vbx-parity-feedback-") as scratch:
@@ -2743,6 +2786,8 @@ def _export_flag(entry: dict) -> str:
 KINDS = [
     Kind("COMPARISONS", lambda e: e.get("name", e["vbx"]),
          lambda e, available: e["vbx"] in available, compare_command, command_precheck),
+    Kind("DESCRIBE_COMPARISONS", lambda e: e["name"],
+         lambda e, available: e["vbx"] in available, compare_describe),
     Kind("FEEDBACK_COMPARISONS", lambda e: e["name"],
          lambda e, available: {feedback_step(step)[1][0].removeprefix("--")
                                for step in e["steps"]} <= available,

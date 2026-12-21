@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` (vbx-vk5k)
+
+bv prints these from tables in its `package main`, which cannot be imported, so the engine serves bv's own output:
+`scripts/vendor-selfdescribe.py` captures it from the `bv` at go.mod's version into
+`Engine/bridge/engine/selfdescribe/` (`--check` proves the copy; `generated_at` is a sentinel the engine replaces with
+the clock per call). A session opened with `OpenConfig.Describe` loads nothing and answers only `describe` and `toon`,
+so the commands work outside any workspace, as bv's do. `--robot-docs` takes the topic as `--id`; an unknown topic is a
+payload with `error` and exit 2, an unknown `--schema-command` bv's stderr text and exit 1. Parity compares all four
+byte for byte (status, stdout, stderr). Known gap: `--robot-schema --format toon` differs from bv's in how the TOON
+encoder nests `anyOf` lists. Tests: `selfdescribe_test.go`, `selfDescriptionNeedsNoWorkspace`.
+
 ## 2026-12-21 — Robot protocol reference in the Help menu (vbx-wqil)
 
 Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `vbx-cli --help` documents. The text is
