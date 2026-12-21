@@ -421,6 +421,20 @@ func (r *testRepo) merge(args ...string) {
 	}
 }
 
+// tag runs `git tag` with a pinned identity and date: an annotated tag needs a
+// tagger, and a CI runner has no global user.name to fall back on.
+func (r *testRepo) tag(args ...string) {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"tag"}, args...)...)
+	cmd.Dir = r.dir
+	at := fmt.Sprintf("2026-07-%02dT12:00:00Z", r.day)
+	cmd.Env = append(gitEnv(),
+		"GIT_COMMITTER_NAME=Ada", "GIT_COMMITTER_EMAIL=ada@example.com", "GIT_COMMITTER_DATE="+at)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("tag %v: %v\n%s", args, err, out)
+	}
+}
+
 // The orphan detector asks `git show --name-status` for a commit its walk
 // listed no files for — an empty commit, such as this repository's own root
 // — and objgit refused it, so --robot-orphans failed outright (vbx-lh0).
@@ -1082,9 +1096,9 @@ func TestResolveCommitInRepoShapesMatchGit(t *testing.T) {
 	r.commit("ada", "Main work\n", "")
 	r.merge("--no-ff", "-m", "Merge side", "side")
 	r.commit("ada", "Empty later\n", "")
-	r.git("tag", "-a", "-m", "annotated", "v1", "HEAD~1")
-	r.git("tag", "light", "HEAD~2")
-	r.git("tag", "-a", "-m", "tag of a tree", "treetag", "HEAD^{tree}")
+	r.tag("-a", "-m", "annotated", "v1", "HEAD~1")
+	r.tag("light", "HEAD~2")
+	r.tag("-a", "-m", "tag of a tree", "treetag", "HEAD^{tree}")
 
 	revs := strings.Fields(r.git("rev-list", "--all"))
 	refs := append([]string{"HEAD", "HEAD~1", "main", "side", "v1", "light", "HEAD^^",
