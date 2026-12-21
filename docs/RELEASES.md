@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.43.0 — 2026-12-21
+
+### Features
+
+- Batch: parity corrections and five bv 0.26–0.30 surfaces (vbx-ab8k, vbx-v71u.3/.5/.6/.8/.13) ([#214](https://github.com/michel-onstein/vbx/pull/214))
+
 ## 0.42.1 — 2026-12-20
 
 ### Fixes
