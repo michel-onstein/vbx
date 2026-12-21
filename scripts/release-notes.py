@@ -15,8 +15,8 @@ commit subjects deliberately do not carry one. They are prose:
 
 A ``feat:``/``fix:`` parser would classify every one of them as neither. So the
 signal comes from the PR's ``semver:*`` label, which is read once — by
-``version-bump.sh``, at the moment the tag is created, when ``gh`` is available
-— and written into the annotated tag's message:
+``version-bump.sh``, at the moment the tag is created, when the forge answers —
+and written into the annotated tag's message:
 
     vbx 0.2.0
 
@@ -26,7 +26,7 @@ signal comes from the PR's ``semver:*`` label, which is read once — by
 Tags are the bare version — ``0.2.0``, not ``v0.2.0``.
 
 Everything downstream then reads git alone. That is what lets ``--check`` join
-the verify block: it needs no network, no GitHub, and no ordering assumption
+the verify block: it needs no network, no forge, and no ordering assumption
 beyond the tags themselves.
 
 This file is the *user-facing* view and must not become a fourth copy of what
@@ -55,6 +55,14 @@ ORDER = ["Features", "Fixes"]
 CHANGE = re.compile(r"^Change:\s*(major|minor|patch):\s*(.+?)\s*$")
 PR = re.compile(r"\(#(\d+)\)\s*$")
 
+# Pull requests up to this release were GitHub's, and their numbers link there.
+# The repository then moved to Q-Jam's Forgejo (ADR-033), whose numbering starts
+# again at 1: `#5` there is not `#5` here, and a reader of the public mirror could
+# not open it, so later numbers stay plain text. Constants rather than `origin`,
+# so every clone, whichever forge it came from, renders the same file.
+GITHUB_PULLS = "https://github.com/michel-onstein/vbx/pull"
+LAST_GITHUB_RELEASE = "0.44.1"
+
 HEADER = """# Releases
 
 What changed for someone using Visual Beads, newest release first.
@@ -77,28 +85,11 @@ def git(*args: str) -> str:
     return result.stdout
 
 
-def repo_url() -> str:
-    """The https form of the origin remote, for linking PR numbers."""
-    try:
-        remote = git("remote", "get-url", "origin").strip()
-    except subprocess.CalledProcessError:
-        return ""
-    return normalise_remote(remote)
-
-
-def normalise_remote(remote: str) -> str:
-    """An origin URL as the https form with no user name and no `.git`.
-
-    A credential-pinned clone has `https://<user>@github.com/…`, and the user
-    name would otherwise land in every PR link, so the same history rendered
-    differently on that machine (vbx-b90a). The ssh forms map to https.
-    """
-    remote = remote.strip()
-    ssh = re.match(r"^(?:ssh://)?[^@/]+@([^:/]+)[:/](.+)$", remote)
-    if ssh and not remote.startswith(("http://", "https://")):
-        remote = f"https://{ssh.group(1)}/{ssh.group(2)}"
-    remote = re.sub(r"^(https?://)[^/@]*@", r"\1", remote)
-    return re.sub(r"\.git$", "", remote).rstrip("/")
+def on_github(version: str) -> bool:
+    """Whether a release's pull requests were GitHub's."""
+    def key(text: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in text.split("."))
+    return key(version) <= key(LAST_GITHUB_RELEASE)
 
 
 def releases() -> list[tuple[str, str, list[tuple[str, str]]]]:
@@ -129,7 +120,6 @@ def releases() -> list[tuple[str, str, list[tuple[str, str]]]]:
 
 
 def render(found: list[tuple[str, str, list[tuple[str, str]]]]) -> str:
-    base = repo_url()
     if not found:
         return HEADER + EMPTY
 
@@ -149,9 +139,9 @@ def render(found: list[tuple[str, str, list[tuple[str, str]]]]) -> str:
             lines.append(f"\n### {heading}\n")
             for text in entries:
                 match = PR.search(text)
-                if match and base:
+                if match and on_github(version):
                     number = match.group(1)
-                    text = PR.sub(f"([#{number}]({base}/pull/{number}))", text)
+                    text = PR.sub(f"([#{number}]({GITHUB_PULLS}/{number}))", text)
                 lines.append(f"\n- {text}")
             lines.append("\n")
     return "".join(lines)

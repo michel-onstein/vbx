@@ -713,7 +713,7 @@ works in a sandbox where shelling out to `git` would not
 
 ## ADR-016 — `main` is protected, and the release bot pushes through a deploy key
 
-**Date:** 2026-08-22 · **Status:** Accepted
+**Date:** 2026-08-22 · **Status:** Accepted, its mechanism replaced by ADR-033
 
 **Context.** `main` had no protection of any kind: it could be force-pushed,
 rewritten or deleted outright, and nothing required a change to arrive through
@@ -2088,3 +2088,40 @@ Three things decide it.
   bundle, as `lipo`'s output already is (ADR-012), and the packaging tests
   assert the framework is present in the `.dmg` build and absent from the
   `.pkg`.
+
+---
+
+## ADR-033 — The repository lives on Q-Jam's Forgejo, and GitHub is its public mirror
+
+**Date:** 2026-12-21 · **Status:** Accepted
+
+**Context.** Q-Jam develops on its own Forgejo and its own runners. vbx was still
+on GitHub, with its CI on GitHub's runners. It is also a public project whose
+downloads must stay reachable from outside, which Forgejo is not.
+
+**Decision.** `qjam/vbx` on Forgejo, private, is primary. `michel-onstein/vbx` on
+GitHub stays public as a push mirror over SSH, updated on every push, with Actions
+off. Both workflows moved to `.forgejo/workflows/`.
+
+This replaces the mechanism of
+[ADR-016](#adr-016--main-is-protected-and-the-release-bot-pushes-through-a-deploy-key)
+and keeps its aim. `main` still takes no direct push. Forgejo has no per-key bypass
+the runners could use, since they reach it over HTTPS only, but its branch rule can
+exempt file patterns: `docs/RELEASES.md` and `docs/html/**`. The Release job pushes
+those with its own short-lived token.
+
+**Consequences.**
+
+- **The release bypass got narrower.** The deploy key could push anything to `main`.
+  The exemption lets a direct push change the release notes and their HTML and
+  nothing else, and there is no key to keep. It applies to anyone with write access.
+- **Pull request numbers start again at 1.** Release notes link numbers to GitHub up
+  to the last release cut there, and leave later ones as plain text:
+  `release-notes.py` holds that boundary as a constant. Rendering no longer depends
+  on `origin`.
+- **Private on Forgejo is not private.** The mirror carries every branch to a public
+  repository.
+- **Downloads stay on GitHub.** `release.sh` names the mirror rather than deriving it
+  from `origin`, and `--verify-tag` makes it wait for the mirrored tag instead of
+  creating another one.
+- **macOS CI runs on macOS 15**, in a VM per job, where GitHub's runner was macOS 26.

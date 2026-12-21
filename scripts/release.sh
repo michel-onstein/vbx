@@ -85,19 +85,14 @@ trap remove_unfinished_tag EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Derived from the remote so a fork does not publish a cask pointing at this
-# repository's releases.
-cask_repo() {
-  local remote
-  remote="$(git remote get-url origin 2>/dev/null || true)"
-  printf '%s' "$remote" | sed -E 's#^.*github\.com[:/]##; s#\.git$##'
-}
+# Where users download from: the public GitHub mirror. `origin` is Q-Jam's private
+# Forgejo (ADR-033), which nobody outside can reach, so it cannot be derived from
+# that. A fork overrides it with VBX_PUBLIC_REPO.
+PUBLIC_REPO="${VBX_PUBLIC_REPO:-michel-onstein/vbx}"
 
 # render_cask <version> <sha256> <destination>
 render_cask() {
-  local version="$1" sha="$2" dest="$3" repo homepage
-  repo="$(cask_repo)"
-  [[ -n "$repo" ]] || fail "could not read owner/repo from the origin remote"
+  local version="$1" sha="$2" dest="$3" repo="$PUBLIC_REPO" homepage
   homepage="https://github.com/$repo"
   # No @URL@: the template builds the URL from `#{version}`, because a cask
   # whose URL does not interpolate the version is read by `brew audit` as
@@ -297,13 +292,16 @@ say ""
 if [[ $PUBLISH -eq 1 ]]; then
   say "==> Pushing $VERSION"
   run git push origin "$VERSION"
+  # The push mirror carries the tag to GitHub. --verify-tag refuses to create
+  # the release before it is there: without it `gh` would tag GitHub's main,
+  # which may be another commit, and the mirror would then fight that tag.
   say "==> Creating the GitHub release"
-  run gh release create "$VERSION" "$DMG" \
+  run gh release create "$VERSION" "$DMG" --repo "$PUBLIC_REPO" --verify-tag \
     --title "vbx $VERSION" --generate-notes
 else
   say "Not published. To publish:"
   say "  git push origin $VERSION"
-  say "  gh release create $VERSION ${DMG#"$ROOT"/} --title \"vbx $VERSION\" --generate-notes"
+  say "  gh release create $VERSION ${DMG#"$ROOT"/} --repo $PUBLIC_REPO --verify-tag --title \"vbx $VERSION\" --generate-notes"
 fi
 
 say ""

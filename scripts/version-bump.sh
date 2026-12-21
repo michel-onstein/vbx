@@ -128,24 +128,43 @@ if [[ ${#COMMITS[@]} -eq 0 ]]; then
   exit 0
 fi
 
+# forge_labels prints a PR's label names, one per line, from the forge `origin`
+# names (Forgejo, since ADR-033). It fails, printing nothing, when it cannot ask.
+#
+# The token comes from FORGEJO_TOKEN (CI passes the job's own), else from the
+# credential git itself pushes with. It travels to curl on a file descriptor,
+# never in its arguments, which any process on the machine can read.
+forge_labels() {
+  local remote host path token
+  remote="$(git remote get-url origin 2>/dev/null)" || return 1
+  remote="$(sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#\.git/?$##' <<<"$remote")"
+  host="${remote%%[:/]*}"
+  path="${remote#*[:/]}"
+  token="${FORGEJO_TOKEN:-}"
+  if [[ -z "$token" ]]; then
+    token="$(printf 'protocol=https\nhost=%s\n\n' "$host" \
+      | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')" || return 1
+  fi
+  [[ -n "$token" ]] || return 1
+  curl -fsS --max-time 20 -H @<(printf 'Authorization: token %s\n' "$token") \
+    "https://$host/api/v1/repos/$path/pulls/$1" 2>/dev/null \
+    | python3 -c 'import json, sys
+for label in json.load(sys.stdin)["labels"] or []:
+    print(label["name"])' 2>/dev/null
+}
+
 # pr_level answers with the PR's semver label, or patch.
 #
-# `gh` may be absent (a local run) or the PR unreachable (a fork). Either way
-# the answer is patch *and a line saying which rule fired* — the bead this
-# implements asks for the default to be explicit, because a silent one is how a
-# feature ships as a patch.
+# The forge may be unreachable (a local run, a fork). Then the answer is patch
+# *and a line saying which rule fired* — the bead this implements asks for the
+# default to be explicit, because a silent one is how a feature ships as a patch.
 pr_level() {
   local number="$1" labels=""
-  if ! command -v gh >/dev/null 2>&1; then
-    echo "patch gh-absent"
-    return
-  fi
   # The exit status is what tells a failed lookup (expired token, rate limit,
   # outage, wrong repository) from a PR that really carries no labels; folding
   # both into empty output cut a semver:minor PR as a patch (vbx-kauk).
-  if ! labels="$(gh pr view "$number" --json labels \
-    --jq '.labels[].name' 2>/dev/null)"; then
-    echo "patch gh-failed"
+  if ! labels="$(forge_labels "$number")"; then
+    echo "patch lookup-failed"
     return
   fi
   if [[ -z "$labels" ]]; then
@@ -193,11 +212,18 @@ for entry in "${COMMITS[@]}"; do
   subject="${entry#* }"
   number=""
   if [[ -n "$(git rev-list --no-walk --merges "$sha")" ]]; then
-    # A merge commit counts only as GitHub's `Merge pull request #N`; its PR
-    # title is the first line of the body, which is what the notes should say.
-    number="$(sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' <<<"$subject")"
-    [[ -n "$number" ]] || continue
-    title="$(git show -s --format=%b "$sha" | sed -n '/./{p;q;}')"
+    # A merge commit counts only as a forge's own. Forgejo's subject is
+    # `Merge pull request 'Title' (#N) from branch into main`; GitHub's, before
+    # ADR-033, was `Merge pull request #N from ...` with the title opening the
+    # body. The title is what the notes should say.
+    number="$(sed -nE "s/^Merge pull request '.*' \(#([0-9]+)\) from .*/\1/p" <<<"$subject")"
+    if [[ -n "$number" ]]; then
+      title="$(sed -nE "s/^Merge pull request '(.*)' \(#[0-9]+\) from .*/\1/p" <<<"$subject")"
+    else
+      number="$(sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' <<<"$subject")"
+      [[ -n "$number" ]] || continue
+      title="$(git show -s --format=%b "$sha" | sed -n '/./{p;q;}')"
+    fi
     subject="${title:-$subject}"
     [[ "$subject" == *"(#$number)" ]] || subject="$subject (#$number)"
   fi
@@ -218,8 +244,8 @@ for entry in "${COMMITS[@]}"; do
   # pr_level runs in a subshell, so it can only report; the decision to stop is
   # made here. In CI a failed lookup must not tag a guess; locally (a fork, no
   # network) the patch default stands, with the reason named above.
-  if [[ "$why" == gh-failed && -n "${GITHUB_ACTIONS:-}" ]]; then
-    fail "could not read the labels of PR #$number from gh; refusing to tag a guess"
+  if [[ "$why" == lookup-failed && -n "${GITHUB_ACTIONS:-}" ]]; then
+    fail "could not read the labels of PR #$number from the forge; refusing to tag a guess"
   fi
   CHANGES+=("Change: $level: $subject")
   if [[ "$(rank "$level")" -gt "$(rank "$LEVEL")" ]]; then LEVEL="$level"; fi

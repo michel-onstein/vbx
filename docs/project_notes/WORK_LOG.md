@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — vbx moved to Forgejo, with GitHub as its public mirror
+
+`qjam/vbx` on Q-Jam's Forgejo is primary and `michel-onstein/vbx` is a push mirror with Actions off (ADR-033).
+`verify.yml` and `release.yml` moved to `.forgejo/workflows/`, on Q-Jam's runners. `version-bump.sh` reads the
+`semver:*` label from Forgejo's API instead of `gh`, and understands Forgejo's merge-commit subject.
+`release-notes.py` links pull requests to GitHub only up to the last release cut there, and no longer reads
+`origin`; `release.sh` publishes to the mirror by name. Tests: `test_version_bump`, `test_release_notes`,
+`test_release_workflow` and `test_release_publishes_to_the_public_mirror` in `test-packaging.py`.
+
+---
+
 ## 2026-12-21 — `--export-pages` writes bv's `README.md` and honours `--pages-subtitle` (vbx-v5vg, first slice)
 
 `export_site` takes a `subtitle` (bv's `CopyEmbeddedAssetsWithSubtitle`) and writes `README.md`, `siteREADME` being a port

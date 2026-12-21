@@ -3,7 +3,7 @@
 #
 # The one entry point for "does this checkout verify": every check CLAUDE.md's
 # "Verify before committing" lists, run by name with its elapsed time and status,
-# then a summary. Locally and in CI (.github/workflows/verify.yml) it is the same
+# then a summary. Locally and in CI (.forgejo/workflows/verify.yml) it is the same
 # command, so the two cannot drift (vbx-cbhs).
 #
 #   scripts/verify.sh                    # everything

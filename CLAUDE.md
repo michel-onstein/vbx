@@ -18,7 +18,7 @@ box, the README title.
 | [FEATURE_PARITY.md](docs/FEATURE_PARITY.md) | — | Every bv capability mapped to a vbx surface and delivery phase | Living |
 | [RELEASES.md](docs/RELEASES.md) | ADR-013 | User-facing changes per release — generated from the git tags, never edited | Generated |
 | [project_notes/BUGS.md](docs/project_notes/BUGS.md) | — | Bug log with the regression test locking each fix in | Living |
-| [project_notes/DECISIONS.md](docs/project_notes/DECISIONS.md) | ADR-001…032 | Architectural decisions and their trade-offs | Living |
+| [project_notes/DECISIONS.md](docs/project_notes/DECISIONS.md) | ADR-001…033 | Architectural decisions and their trade-offs | Living |
 | [project_notes/KEY_FACTS.md](docs/project_notes/KEY_FACTS.md) | — | Toolchain, commands, layout, gotchas | Living |
 | [project_notes/WORK_LOG.md](docs/project_notes/WORK_LOG.md) | — | Dated work log | Living |
 
@@ -32,6 +32,24 @@ edit it by hand. `--check` proves it still matches its Markdown, and
 `version-bump.sh` regenerates it as part of recording a release — the release
 rewrites `RELEASES.md`, so without that the one page listing releases is the
 page guaranteed to go stale.
+
+## Where it lives, and how a change lands
+
+- **Forgejo `qjam/vbx`** (`https://git.internal.q-jam.nl/qjam/vbx.git`, private) is
+  primary since 2026-12-21 (ADR-033). **GitHub `michel-onstein/vbx` is its push
+  mirror, with Actions off: never push or open a pull request there.** The mirror
+  overwrites it.
+- **The mirror is public, and carries every branch.** Anything pushed to Forgejo, on
+  any branch, is on the public internet seconds later. Private on Forgejo does not
+  mean private.
+- **A clone from before the move** needs `git remote set-url origin
+  https://git.internal.q-jam.nl/qjam/vbx.git` and `git config beads.forge forgejo`,
+  since `ship` reads the latter before it looks at `origin`.
+- **Work in a worktree** off `origin/main`, under `.claude/worktrees/`, and land
+  through the `ship` skill: a pull request, both `Verify` jobs green, then a squash
+  or a merge commit. `main` takes no direct push.
+- **Release downloads stay on GitHub**, where users can reach them: `release.sh
+  --publish` creates the release on the mirror.
 
 ## Rules specific to this repo
 
@@ -403,7 +421,7 @@ them.
 
 It prints each step's elapsed time and status, a summary, and the full log of any
 that failed; it exits non-zero when one did. Pull requests run it in CI
-(`.github/workflows/verify.yml`: `--linux` on Ubuntu, the whole of it on macOS), so
+(`.forgejo/workflows/verify.yml`: `--linux` on Linux, the whole of it on macOS), so
 the command here and the one there are the same. The Markdown-rendering checks use
 the `markdown` version in `scripts/lib/markdown.version` (through `uv`; set
 `VBX_PYTHON` to override), so the generated HTML cannot drift with the package.

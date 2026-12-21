@@ -1,0 +1,129 @@
+# Runs scripts/verify.sh on every pull request (vbx-cbhs), on Q-Jam's own runners since the
+# repository moved to Forgejo (ADR-033). The GitHub copy is a push mirror with Actions off.
+#
+# The whole of the logic is in that script, so CI and a developer's machine run the
+# same command and cannot disagree about what "verified" means. Two jobs because the
+# checks split by what they need:
+#
+#   - linux: every step with no macOS toolchain (`verify.sh --linux`): the Python
+#     checks, markdownlint, `go test`, `gofmt` and the vendor check.
+#   - macos: `swift test`, the engine build, packaging and the parity check, which
+#     need Swift, codesign and lipo, and the parity check needs `bv` at the engine's
+#     pinned version. Both are run as the one script, so a step added to it is
+#     picked up here without editing this file.
+#
+# Every action is pinned by commit: a tag can be moved.
+#
+# Both jobs check out into `vbx`. beads-check.py takes the repository's name from the
+# directory holding its .git, and Forgejo's runner otherwise calls that `hostexecutor`.
+name: Verify
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ellert-pool
+    # In a container of its own, not on the runner's pod: ellert's AppArmor refuses a
+    # process there the signal that ends a hook's process group, and bv's hook runner
+    # then reports every hook as failed.
+    container:
+      image: docker.io/library/node:26.13.1-trixie@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: vbx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # release-notes.py --check reads the tags and the whole history.
+          fetch-depth: 0
+          path: vbx
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: vbx/Engine/bridge/go.mod
+          cache: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: false
+          # Its default token is the job's, which is Forgejo's and not GitHub's.
+          github-token: ""
+      # The parity harness's own tests read bv's source through `go list`, and
+      # run alongside `go test`, so the module must be in the cache first.
+      - name: Download the Go modules
+        run: go mod download
+        working-directory: vbx/Engine/bridge
+      - name: Verify
+        run: ./scripts/verify.sh --linux
+
+  macos:
+    # A fresh macOS VM per job, deleted afterwards: this job runs release binaries of
+    # other projects (bv, br), which have no business on a Mac holding a signing identity.
+    runs-on: [self-hosted, macOS, macos-15]
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: vbx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: vbx
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: vbx/Engine/bridge/go.mod
+          cache: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: false
+          github-token: ""
+      # The parity harness's own tests read bv's source through `go list`, and
+      # run alongside `go test`, so the module must be in the cache first.
+      - name: Download the Go modules
+        run: go mod download
+        working-directory: vbx/Engine/bridge
+      - name: Install bv at the engine's version
+        run: |
+          # The version in Engine/bridge/go.mod, not Homebrew's: a bv of another
+          # version makes every upstream change read as a vbx bug.
+          version=$(awk '/beads_viewer/ {print $2; exit}' Engine/bridge/go.mod)
+          asset="bv_${version#v}_darwin_arm64.tar.gz"
+          base="https://github.com/Dicklesworthstone/beads_viewer/releases/download/$version"
+          mkdir -p "$RUNNER_TEMP/bv" && cd "$RUNNER_TEMP/bv"
+          curl -fsSL --retry 3 -O "$base/$asset" -O "$base/checksums.txt"
+          grep " [*]\{0,1\}$asset\$" checksums.txt | shasum -a 256 -c -
+          tar -xzf "$asset"
+          echo "$RUNNER_TEMP/bv" >> "$GITHUB_PATH"
+      - name: Install br
+        run: |
+          # The write-path tests edit fixtures through br, and find it on PATH.
+          # Pinned: a br release changes write behaviour the tests measure.
+          # The hash is of that version's archive; change the two together.
+          version=v0.7.6
+          sha256=d01a4ef66aa5cd40152fc6481b78def7b6dfefd56da1b26dd1c84b38603de6f6
+          asset="br-${version#v}-darwin_arm64.tar.gz"
+          base="https://github.com/Dicklesworthstone/beads_rust/releases/download/$version"
+          mkdir -p "$RUNNER_TEMP/br" && cd "$RUNNER_TEMP/br"
+          curl -fsSL --retry 3 -O "$base/$asset"
+          echo "$sha256  $asset" | shasum -a 256 -c -
+          tar -xzf "$asset"
+          echo "$RUNNER_TEMP/br" >> "$GITHUB_PATH"
+      - name: Install brew style's gems
+        # The first `brew style` installs them, and its install output is what
+        # test-packaging's cask lint then reads instead of the verdict.
+        run: brew install-bundler-gems --add-groups=style
+      - name: Verify
+        run: ./scripts/verify.sh
+        env:
+          # A small VM starves the main actor under the parallel suite, and tests
+          # that bound a child's lifetime or wait on a file event time out.
+          VBX_SWIFT_TEST_FLAGS: --no-parallel

@@ -278,13 +278,14 @@ view snapshots for inspection.
   that is all that landed. Tracker bookkeeping arrives here as squash-merged
   PRs like everything else, so otherwise each one would cut a patch. Verified by
   `test_beads_only_does_not_release` in `test-packaging.py`. See ADR-013.
-- **The `semver:major` / `semver:minor` / `semver:patch` labels do not exist
-  yet** on the GitHub repository. Until someone creates them every release is a
-  patch, and the script says so on every run.
-- **`.github/workflows/release.yml` is the repository's only workflow.** It tags
-  and records; it builds, signs and publishes nothing, because no runner holds
-  the signing identity. It is idempotent because pushing its own release-notes
-  commit re-triggers it.
+- **The `semver:major` / `semver:minor` / `semver:patch` labels are Forgejo's**,
+  on `qjam/vbx`, since the move (ADR-033). `version-bump.sh` reads them from the
+  API of the forge `origin` names, with `FORGEJO_TOKEN` or git's own credential.
+- **Two workflows, in `.forgejo/workflows/`.** `verify.yml` runs `verify.sh` on
+  every pull request: `--linux` on `ellert-pool`, all of it in a fresh macOS VM.
+  `release.yml` tags and records on every merge; it builds, signs and publishes
+  nothing, because no runner holds the signing identity. It is idempotent, so a
+  re-run on a tagged commit does nothing.
 - **A signing config written before the bvx → vbx rename is dead, silently.**
   Every `BVX_*` key is unrecognised, so `package-app.sh --check` reported "no
   distribution channel is configured" — which reads as "not set up yet" while a

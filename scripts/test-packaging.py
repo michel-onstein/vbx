@@ -1018,6 +1018,24 @@ def test_cask_and_release_script() -> None:
           'macos: :sonoma' in template and '">= :sonoma"' not in template)
 
 
+def test_release_publishes_to_the_public_mirror() -> None:
+    """The download URL is the public GitHub mirror, whatever `origin` is.
+
+    `origin` is Q-Jam's private Forgejo since ADR-033. Derived from it, a cask
+    would point every user at a host they cannot reach.
+    """
+    print("\nPublic repository")
+    text = RELEASE.read_text()
+    check("release.sh does not derive the download URL from origin",
+          "remote get-url" not in text)
+    check("...it names the public mirror",
+          'PUBLIC_REPO="${VBX_PUBLIC_REPO:-michel-onstein/vbx}"' in text)
+    creates = [ln for ln in text.splitlines() if "gh release create" in ln]
+    check("every gh release create names that repository and an existing tag",
+          len(creates) == 2 and all("PUBLIC_REPO" in ln and "--verify-tag" in ln for ln in creates),
+          "; ".join(creates))
+
+
 def test_release_instructions_are_runnable() -> None:
     """The tap instructions `release.sh` prints have to work when pasted.
 
@@ -1215,7 +1233,7 @@ GIT_ENV = {
 def bump_repo(directory: Path) -> None:
     """A throwaway repo carrying both versioning scripts, so the bump can run.
 
-    No remote, so `gh pr view` cannot answer and the default path is exercised —
+    No remote, so the label lookup cannot answer and the default path is exercised —
     which is the one that matters, since the default is what fires when nobody
     labelled the PR.
     """
@@ -1264,10 +1282,10 @@ def commit_bead(directory: Path, subject: str) -> None:
 
 
 def run_bump(directory: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    # A scratch repository has no PR for `gh` to read, so its lookup fails; under
+    # A scratch repository has no forge to ask, so its label lookup fails; under
     # GITHUB_ACTIONS that now refuses the bump (vbx-kauk). These runs exercise
     # the local default, so the variable is dropped — the CI refusal has its own
-    # test, with a stub `gh`.
+    # test, with a stub `curl`.
     env = {**os.environ, **GIT_ENV}
     env.pop("GITHUB_ACTIONS", None)
     return subprocess.run(
@@ -1309,22 +1327,30 @@ def test_version_bump() -> None:
               subprocess.run(["git", "tag"], cwd=first, capture_output=True,
                              text=True).stdout.strip() == "")
 
-        # A `gh` that fails is not a PR without labels (vbx-kauk): the default
-        # names the failure, and under GITHUB_ACTIONS nothing is tagged.
+        # A lookup that fails is not a PR without labels (vbx-kauk): the default
+        # names the failure, and under GITHUB_ACTIONS nothing is tagged. The stub
+        # `curl` records what it was asked, and stands in for the forge.
         stub = Path(raw) / "stub"
         stub.mkdir()
-        fake = stub / "gh"
-        fake.write_text("#!/bin/sh\necho 'HTTP 401' >&2\nexit 1\n")
-        fake.chmod(0o755)
+        asked = Path(raw) / "asked"
+        forge = stub / "curl"
+        refuse = "#!/bin/sh\necho 'HTTP 401' >&2\nexit 22\n"
+        forge.write_text(refuse)
+        forge.chmod(0o755)
+        add_origin = lambda repo: subprocess.run(
+            ["git", "remote", "add", "origin", "https://someone@forge.invalid/acme/widget.git"],
+            cwd=repo, check=True, capture_output=True)
         failing = Path(raw) / "failing"
         bump_repo(failing)
+        add_origin(failing)
         commit(failing, "Land a labelled change (#7)")
-        stub_env = {**os.environ, **GIT_ENV, "PATH": f"{stub}:{os.environ['PATH']}"}
+        stub_env = {**os.environ, **GIT_ENV, "PATH": f"{stub}:{os.environ['PATH']}",
+                    "FORGEJO_TOKEN": "not-a-real-token"}
         stub_env.pop("GITHUB_ACTIONS", None)
         local = subprocess.run([str(failing / "scripts" / "version-bump.sh"), "--dry-run"],
                                cwd=failing, capture_output=True, text=True, env=stub_env)
-        check("a failing gh is reported as gh-failed, not no-labels",
-              "gh-failed" in local.stdout and "no-labels" not in local.stdout,
+        check("a failing lookup is reported as lookup-failed, not no-labels",
+              "lookup-failed" in local.stdout and "no-labels" not in local.stdout,
               local.stdout.strip())
         ci = subprocess.run([str(failing / "scripts" / "version-bump.sh")],
                             cwd=failing, capture_output=True, text=True,
@@ -1351,8 +1377,9 @@ def test_version_bump() -> None:
         git("checkout", "-q", "-")
         git("merge", "--no-ff", "-q", "side", "-m",
             "Merge pull request #9 from someone/side", "-m", "Add the thing")
-        gh = stub / "gh"
-        gh.write_text("#!/bin/sh\necho semver:minor\n")
+        add_origin(merged)
+        forge.write_text(f"#!/bin/sh\necho \"$@\" >> '{asked}'\n"
+                         "echo '{\"labels\": [{\"name\": \"semver:minor\"}]}'\n")
         result = subprocess.run([str(merged / "scripts" / "version-bump.sh"), "--dry-run"],
                                 cwd=merged, capture_output=True, text=True, env=stub_env)
         check("a merge-commit PR's label sets the level",
@@ -1362,7 +1389,33 @@ def test_version_bump() -> None:
               and "Change: minor: Add the thing (#9)" in result.stdout, result.stdout.strip())
         check("...and its side commits are not read as unlabelled",
               "no-pr-reference" not in result.stdout, result.stdout.strip())
-        gh.write_text("#!/bin/sh\necho 'HTTP 401' >&2\nexit 1\n")
+        request = asked.read_text()
+        check("the label is asked of the forge origin names, without its user name",
+              "https://forge.invalid/api/v1/repos/acme/widget/pulls/9" in request, request.strip())
+        check("...and the token is not in curl's arguments",
+              "not-a-real-token" not in request, request.strip())
+
+        # Forgejo writes its merge subject differently from GitHub, with the
+        # title in it (ADR-033). Read as GitHub's, it names no PR and the whole
+        # merge would be skipped: a feature landing without a release.
+        moved = Path(raw) / "moved"
+        bump_repo(moved)
+        commit(moved, "Base")
+        run_bump(moved)
+        add_origin(moved)
+        in_moved = lambda *a: subprocess.run(["git", *a], cwd=moved, check=True,
+                                             capture_output=True, env=env)
+        in_moved("checkout", "-qb", "side")
+        commit(moved, "feat: add another thing")
+        in_moved("checkout", "-q", "-")
+        in_moved("merge", "--no-ff", "-q", "side", "-m",
+                 "Merge pull request 'Add the \"other\" thing' (#3) from side into main",
+                 "-m", "Reviewed-on: https://forge.invalid/acme/widget/pulls/3")
+        result = subprocess.run([str(moved / "scripts" / "version-bump.sh"), "--dry-run"],
+                                cwd=moved, capture_output=True, text=True, env=stub_env)
+        check("a Forgejo merge commit's label and title are read too",
+              'Change: minor: Add the "other" thing (#3)' in result.stdout, result.stdout.strip())
+        forge.write_text(refuse)
 
         again = Path(raw) / "again"
         bump_repo(again)
@@ -2014,23 +2067,28 @@ def test_release_notes() -> None:
         check("a hand-edited file is caught", result.returncode != 0)
         check("...and says how to fix it", "release-notes.py" in result.stderr)
 
-    # Regression (vbx-b90a): a credential-pinned origin carries a user name,
-    # which leaked into every PR link and failed --check on that machine.
+    # PR numbers link to GitHub up to the last release cut there, and stay plain
+    # after it: Forgejo's numbering restarted, so the same link would name another
+    # PR (ADR-033). Nothing reads `origin`, so no clone's remote can change the
+    # file or leak a user name into it (vbx-b90a).
     import importlib.util
     spec = importlib.util.spec_from_file_location("release_notes", NOTES)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    want = "https://github.com/acme/widget"
-    for shape in ("https://github.com/acme/widget",
-                  "https://github.com/acme/widget.git",
-                  "https://someone@github.com/acme/widget",
-                  "https://someone@github.com/acme/widget.git",
-                  "https://user:token@github.com/acme/widget.git",
-                  "git@github.com:acme/widget.git",
-                  "ssh://git@github.com/acme/widget.git"):
-        check(f"origin {shape} links as {want}",
-              module.normalise_remote(shape) == want,
-              module.normalise_remote(shape))
+    last = module.LAST_GITHUB_RELEASE
+    major, minor, patch = (int(part) for part in last.split("."))
+    after = f"{major}.{minor}.{patch + 1}"
+    text = module.render([(after, "2026-12-22", [("Fixes", "Mend it (#5)")]),
+                          (last, "2026-12-21", [("Fixes", "Mend that (#5)")]),
+                          ("0.9.0", "2026-10-01", [("Fixes", "Mend this (#4)")])])
+    link = "https://github.com/michel-onstein/vbx/pull"
+    check("a PR of the last GitHub release links to GitHub",
+          f"- Mend that ([#5]({link}/5))" in text, text)
+    check("...as does one of an older version that sorts higher as text",
+          f"- Mend this ([#4]({link}/4))" in text, text)
+    check("a PR merged on Forgejo stays plain text", "- Mend it (#5)\n" in text, text)
+    check("the notes do not depend on the origin remote",
+          "get-url" not in NOTES.read_text())
 
     # Regression (vbx-kgpj): CI tags nearly every merge, and a fetch brings the
     # tag of a PR this branch does not contain. Listing every tag made --check
@@ -2064,14 +2122,19 @@ def test_release_notes() -> None:
 def test_release_workflow() -> None:
     """The workflow delegates rather than reimplementing the bump."""
     print("\nRelease workflow")
-    workflow = ROOT / ".github" / "workflows" / "release.yml"
+    workflow = ROOT / ".forgejo" / "workflows" / "release.yml"
     check("the workflow exists", workflow.exists())
     if not workflow.exists():
         return
     text = workflow.read_text()
     check("it runs the script rather than its own logic",
           "version-bump.sh" in text and "git tag -a" not in text)
-    check("it fetches the tags the bump reads", "fetch-depth: 0" in text)
+    check("it fetches the tags the bump reads",
+          "fetch -q --tags" in text and "--depth" not in text)
+    # GitHub is a push mirror (ADR-033): a workflow left there would tag its main
+    # the day somebody turns Actions back on, and the mirror would fight it.
+    check("no workflow is left for the GitHub mirror to run",
+          not list((ROOT / ".github" / "workflows").glob("*.y*ml")))
     check("two bumps cannot race", "concurrency:" in text)
     check("it can read the semver label", "pull-requests: read" in text)
     # Nothing is signed on a runner that holds no identity.
@@ -2526,6 +2589,7 @@ def main() -> int:
     test_built_bundle_carries_the_tag()
     test_notarization_accepts_an_api_key()
     test_signing_setup_script()
+    test_release_publishes_to_the_public_mirror()
     test_release_instructions_are_runnable()
     test_a_failed_release_takes_its_tag_back()
     test_signing_setup_portal_route()

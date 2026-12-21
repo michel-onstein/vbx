@@ -1,0 +1,84 @@
+# Advances the version on every merge to main.
+#
+# This is the "on merge to main" half of the versioning arrangement; the whole
+# of the logic is in scripts/version-bump.sh, so the same thing can be run by
+# hand and produce the same result. A workflow that reimplements its script is a
+# second answer waiting to disagree with the first.
+#
+# Two things make it safe to leave running:
+#
+#   - It is idempotent. A re-run finds HEAD already tagged and exits without
+#     doing anything, whether or not the push below starts another run.
+#   - It only ever adds a tag and one commit recording it. Nothing is built,
+#     signed or published here — scripts/release.sh does that, deliberately from
+#     a machine that holds the signing identity, which no CI runner here does.
+#
+# `main` refuses direct pushes. The one exception is Forgejo's "unprotected file
+# patterns" on its branch rule, docs/RELEASES.md and docs/html/**: a push that
+# changes nothing else is let through, so the job's own token can record a
+# release and can change no code (ADR-033). There is no key to keep or rotate.
+#
+# No action is used: the job container has no node, and a plain git fetch with
+# the job's token needs none.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The bump pushes a tag and the release-notes commit; reading the PR's
+# semver:* label needs pull-requests.
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  # Never two bumps at once: they would compute the same next version from the
+  # same last tag and the second push would be rejected.
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: nathan-pool
+    timeout-minutes: 15
+    container:
+      image: python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+      options: --memory=2g --memory-swap=2g
+    defaults:
+      run:
+        shell: bash
+    env:
+      FORGEJO_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out main, with its history and tags
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git ca-certificates curl >/dev/null
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global user.name "vbx release"
+          git config --global user.email "noreply@q-jam.nl"
+          git init -q -b main "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          # version-bump.sh reads the PRs' labels from the forge `origin` names.
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c "http.extraHeader=Authorization: token $FORGEJO_TOKEN" \
+            fetch -q --tags origin "+refs/heads/main:refs/remotes/origin/main"
+          git reset -q --hard origin/main
+
+      # `version-bump.sh` regenerates `docs/html/` after rewriting the notes,
+      # so the runner needs what `build-docs.py` imports. Without it the bump
+      # stops rather than committing notes whose HTML disagrees with them.
+      - name: Install the docs toolchain
+        run: python3 -m pip install --quiet --root-user-action=ignore "markdown==$(tr -d "[:space:]" < scripts/lib/markdown.version)"
+
+      - name: Bump the version and record it
+        run: ./scripts/version-bump.sh
+
+      - name: Push the tag and the notes
+        run: |
+          # --follow-tags pushes the annotated tag along with the commit, and
+          # nothing at all when the bump was a no-op.
+          git -c "http.extraHeader=Authorization: token $FORGEJO_TOKEN" \
+            push --follow-tags origin main
