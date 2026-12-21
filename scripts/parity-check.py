@@ -1517,7 +1517,8 @@ FEEDBACK_COMPARISONS = [
 # scripts/vendor-selfdescribe.py, so each is compared byte for byte — exit
 # status, stdout and stderr — with the clock pinned. bv's topic is the flag's
 # value; vbx's is --id. --robot-schema --format toon is compared too: the
-# schema's anyOf lists of objects are what once nested differently (vbx-qhsr).
+# schema's anyOf lists of objects are what once nested differently (vbx-qhsr);
+# bv needs `tru` on the PATH for it, and without one the difference is declared.
 DESCRIBE_ONLY = {"only": {"demo"}}
 DESCRIBE_COMPARISONS = [
     {"name": "robot-capabilities", "vbx": "robot-capabilities",
@@ -2848,11 +2849,21 @@ def compare_command(entry: dict, vbx: str, bv: str, workspace: Path,
     return undeclared, accepted
 
 
+# What bv prints on stderr when --format toon has no `tru` to encode with.
+BV_TRU_FALLBACK = "warning: tru not available; falling back to JSON"
+
+
 def compare_describe(entry: dict, vbx: str, bv: str, workspace: Path,
                      label: str) -> tuple[list[str], list[tuple[str, str]]]:
     """Runs one DESCRIBE_COMPARISONS entry: status, stdout and stderr, byte for byte."""
     vbx_run = run(vbx, entry["vbx_args"], workspace)
     bv_run = run(bv, entry["bv_args"], workspace)
+    if BV_TRU_FALLBACK in bv_run[2]:
+        # bv encodes TOON by running toon_rust's `tru`, and prints JSON when it
+        # cannot find one; vbx encodes TOON itself. CI has no `tru`, so there
+        # the two cannot be compared, and saying so is not agreement.
+        return [], [("stdout and stderr", "bv found no `tru` and fell back to JSON; "
+                     "TOON is compared only where `tru` is installed")]
     differences = []
     for index, what in enumerate(("exit status", "stdout", "stderr")):
         if vbx_run[index] != bv_run[index]:

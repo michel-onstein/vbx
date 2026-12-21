@@ -1455,6 +1455,25 @@ def test_byte_stability(parity) -> None:
           any("toon" in command for command in parity.BYTE_STABLE_COMMANDS))
 
 
+def test_describe_without_tru_is_declared(parity) -> None:
+    print("\n--robot-schema --format toon where bv has no tru (vbx-qhsr)")
+    entry = next(e for e in parity.DESCRIBE_COMPARISONS if e["name"] == "robot-schema --format toon")
+    outputs = {"vbx": (0, "schema_version: 1.0.0\n", ""),
+               "bv": (0, '{"schema_version":"1.0.0"}\n', parity.BV_TRU_FALLBACK + "\n")}
+    saved = parity.run
+    try:
+        parity.run = lambda binary, args, workspace: outputs[binary]
+        undeclared, declared = parity.compare_describe(entry, "vbx", "bv", ROOT, "demo")
+        outputs["bv"] = (0, '{"schema_version":"1.0.0"}\n', "")
+        compared, _ = parity.compare_describe(entry, "vbx", "bv", ROOT, "demo")
+    finally:
+        parity.run = saved
+    check("bv's JSON fallback is declared, not a difference",
+          undeclared == [] and len(declared) == 1 and "tru" in declared[0][1], f"{undeclared} {declared}")
+    check("without the fallback warning the bytes are still compared",
+          any("stdout differs" in d for d in compared), f"{compared}")
+
+
 def main() -> int:
     parity = load_parity()
     test_modifier_rules(parity)
@@ -1487,6 +1506,7 @@ def main() -> int:
     test_bv_failure_is_a_difference(parity)
     test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)
+    test_describe_without_tru_is_declared(parity)
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed:")
