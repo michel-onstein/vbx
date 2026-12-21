@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — Robot protocol reference in the Help menu (vbx-wqil)
+
+Help > "Robot Protocol Reference" opens a window (`RobotProtocolView`) of what `vbx-cli --help` documents. The text is
+`RobotProtocolReference.sections`: option lines from `FlagSpecs`, modifier lines from `ModifierRules`, commands from
+`RobotCommandCatalog`. The catalog is the one hand-kept part, because `robotCommands` lives in the executable target;
+`RobotProtocolReferenceTests` reads that table's source and fails when the two differ.
+
 ## 2026-12-21 — Dependency edits from the graph and the cycle cuts (vbx-p2vc)
 
 The graph's context menu (on the hovered bead, else the selected one) offers "Add Dependency…" and a "Remove
