@@ -2287,6 +2287,16 @@ public final class ProjectStore: ObservableObject {
         return await fetch(.whatIf) { try await engine.whatIfBatch(ids) }
     }
 
+    /// The engine's what-if for completing one or more beads, for the graph's
+    /// what-if mode — the same engine call as ``whatIf(_:)``, which needs two
+    /// or more. One id gets bv's single result, whose `delta` has the shape
+    /// the batch result's does, so ``WhatIfBatch`` decodes both. Nil when the
+    /// engine could not answer, with the reason under ``EngineReport/whatIf``.
+    public func simulateCompleting(_ ids: [Issue.ID]) async -> WhatIfBatch? {
+        guard !ids.isEmpty else { return nil }
+        return await fetch(.whatIf) { try await engine.whatIfBatch(ids) }
+    }
+
     /// Writes the dependency edit a ``DependencyCheck`` approved, through `br`.
     ///
     /// Refuses a verdict the engine did not allow, so the write can only follow
