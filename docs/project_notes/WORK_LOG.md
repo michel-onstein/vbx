@@ -5,6 +5,22 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — objgit answers `ResolveCommitInRepo`'s two git lines (vbx-j0bv)
+
+`rev-parse --verify --quiet --end-of-options <ref>^{commit}` (annotated tags peeled; ranges, trees, blobs and unknown
+refs are git's silent exit 1; a leading `^` prints back as `^<hash>`) and `show --no-renames -m --first-parent --numstat
+--format=<fmt> --end-of-options <sha>` (header, then a blank line and the first-parent numstat, nothing more for an
+empty commit) are answered from the object store, and only in those exact flag sets; any other `-m` / `--first-parent`
+/ `--no-renames` combination is refused. A confirmed commit the bead does not link now reaches `applyFeedback`, so a
+later history read synthesises it into the bead's history as bv's does. The bead's note that the confirm verb's
+confidence 0 differs from bv was wrong: bv records `originalConf = 0.0` for an unlinked commit, and `resolveRepositoryCommit`
+already matches; it stays on `objgit.ResolveCommit`. `ExitError` with no stderr now prints just `exit status N`, as
+`os/exec` does. Tests: `TestResolveCommitInRepoShapesMatchGit` (every ref kind against real git),
+`TestResolveCommitShapesRefuseWhatTheyDoNotEmulate`, `TestConfirmedUnlinkedCommitMatchesBV` (a fixture with a merge,
+confirmed by full, short, branch and merge ref, compared with bv; both shapes in `supportedShapes`).
+
+---
+
 ## 2026-12-21 — `vbx-cli --emit-script`, `--export-graph`, `--export-pages` and the app's graph export and script emission (vbx-qajc)
 
 `emit_script` (`emit_script.go`) renders bv's script from bv's triage and the recommendations' own actions; the
@@ -58,8 +74,8 @@ the stored verdict as its recommendation. A confirmation may name a commit the b
 the object store (`objgit.ResolveCommit`, since objgit refuses the `rev-parse --verify` line bv's
 `ResolveCommitInRepo` issues) and recorded at confidence 0. Parity over the `history` fixture compares all four;
 an explanation's signals are not compared, because bv's own differ by the host's git there (the `\s` regex noted at
-`HISTORY_RUNS`). Known gap: a later history read does not synthesise a confirmed unlinked commit into the bead's
-history, because `applyFeedback` calls `ResolveCommitInRepo`, which objgit refuses. Tests:
+`HISTORY_RUNS`). (The gap that a later history read did not synthesise a confirmed unlinked commit was closed by
+vbx-j0bv.) Tests:
 `TestRobotCorrelationConfirmAndReject`, `TestRobotCorrelationExplain`, `test-parity-check.py`.
 
 ## 2026-12-21 — `vbx-cli --robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` (vbx-vk5k)

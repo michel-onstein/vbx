@@ -12,12 +12,46 @@ import (
 
 // revParse answers `git rev-parse <rev>`: the full hash and a newline.
 func (r *repo) revParse(args []string, stdout io.Writer) error {
+	if len(args) == 4 && args[0] == "--verify" && args[1] == "--quiet" && args[2] == "--end-of-options" {
+		return r.revParseVerifyCommit(args[3], stdout)
+	}
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		return unsupported("rev-parse %s", strings.Join(args, " "))
 	}
 	h, err := ResolveObject(r.git, args[0])
 	if err != nil {
 		return fatal("ambiguous argument '%s': unknown revision or path not in the working tree.", args[0])
+	}
+	_, err = fmt.Fprintf(stdout, "%s\n", h)
+	return err
+}
+
+// revParseVerifyCommit answers `git rev-parse --verify --quiet
+// --end-of-options <ref>^{commit}` (correlation's ResolveCommitInRepo): the
+// one commit the ref names, an annotated tag peeled to it, and a newline.
+// A ref that is a range, a tree, a blob or unknown is git's silent exit 1,
+// which is what --quiet makes of every failure to resolve. Only the
+// `^{commit}` spelling is answered: without it git prints the tag object
+// itself, a different question.
+func (r *repo) revParseVerifyCommit(spec string, stdout io.Writer) error {
+	const peel = "^{commit}"
+	if !strings.HasSuffix(spec, peel) {
+		return unsupported("rev-parse --verify %s without ^{commit}", spec)
+	}
+	ref := strings.TrimSuffix(spec, peel)
+	// A leading ^ is git's negation, which --verify prints back as ^<hash>.
+	negated := strings.HasPrefix(ref, "^")
+	ref = strings.TrimPrefix(ref, "^")
+	if ref == "" || strings.Contains(ref, "..") || strings.ContainsAny(ref, "{}:") {
+		return &ExitError{Code: 1}
+	}
+	h, err := ResolveCommit(r.git, ref)
+	if err != nil {
+		return &ExitError{Code: 1}
+	}
+	if negated {
+		_, err = fmt.Fprintf(stdout, "^%s\n", h)
+		return err
 	}
 	_, err = fmt.Fprintf(stdout, "%s\n", h)
 	return err
