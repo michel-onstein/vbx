@@ -5,7 +5,6 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
-<<<<<<< HEAD
 ## 2026-12-21 — Dependency edits from the graph and the cycle cuts (vbx-p2vc)
 
 The graph's context menu (on the hovered bead, else the selected one) offers "Add Dependency…" and a "Remove
@@ -13,12 +12,11 @@ Dependency" submenu listing the bead's blocking edges, those inside a cycle firs
 Cycle cuts panel gets a "Cut…" button per suggested edge. All three open the Inspector's `DependencyEditSheet`, so the
 engine's `check_dep` verdict comes before `br` writes anything, and an unavailable check still never reads as safe.
 `GraphDependencyMenu.removable` is the one place the list is built, tested in `DependencyEditingTests`.
-=======
+
 ## 2026-12-21 — HistoryView tests stable under --filter (vbx-8vr9)
 
 `ProjectStore.loadHistory()` now awaits the walk the open started in the background instead of returning at its
 `historyLoading` guard with nothing loaded. Cause and regression test in BUGS.md.
->>>>>>> origin/batch/010d84e6-4
 
 ## 2026-12-21 — Graph what-if mode (vbx-ax74)
 
