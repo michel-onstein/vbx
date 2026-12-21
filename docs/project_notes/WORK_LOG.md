@@ -5,6 +5,13 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-21 — `vbx-cli --robot-triage-by-track` and `--robot-triage-by-label` (vbx-hy5o)
+
+`FEATURE_PARITY.md` listed both as built; `vbx-cli` answered unknown command. The engine's `triage` method now takes
+`group_by_track` and `group_by_label`, which set bv's `GroupByTrack` and `GroupByLabel` on the same triage, and
+`vbx-cli` has the two commands over it (modifiers and `--brief` already named them in `ModifierRules`). Parity
+compares both with bv on every fixture. Test: `TestTriageGroupsByTrackAndByLabelOnRequest`.
+
 ## 2026-12-21 — Graph gains a priority-hints overlay (vbx-ncte)
 
 `FEATURE_PARITY.md` listed the overlay as built; it was not. A "Priority hints" switch in the graph's controls now

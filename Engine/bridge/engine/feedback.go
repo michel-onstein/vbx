@@ -152,6 +152,11 @@ type triageRequest struct {
 	// Brief is bv's --brief (#183): the compact triage payload, only the
 	// decision fields of each recommendation.
 	Brief bool `json:"brief"`
+	// GroupByTrack and GroupByLabel are bv's --robot-triage-by-track and
+	// --robot-triage-by-label: the same triage, with its recommendations also
+	// grouped by execution track or by label.
+	GroupByTrack bool `json:"group_by_track"`
+	GroupByLabel bool `json:"group_by_label"`
 	// HistoryTimeoutMs is bv's --robot-history-timeout-ms: the budget of the
 	// git-history walk, zero for unbounded. Absent is bv's unset (-1): the
 	// default of ten seconds.

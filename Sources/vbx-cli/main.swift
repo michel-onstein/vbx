@@ -192,11 +192,29 @@ func resolvedNotReadyLabels(flag: String?, environment: [String: String]) -> Str
 /// The engine's error for a `--graph-root` the scope does not hold.
 func isRootNotFound(_ message: String) -> Bool { message.hasPrefix("Root issue not found: ") }
 
+/// `--robot-triage-by-track` and `--robot-triage-by-label`: bv runs the one triage handler with
+/// `GroupByTrack` or `GroupByLabel` set, so the request is triage's plus the grouping key.
+func groupedTriageRequest(_ key: String) -> (Options) -> [String: Any]? {
+    { options in
+        var request = triageRequest(options) ?? [:]
+        request[key] = true
+        return request
+    }
+}
+
 let robotCommands: [RobotCommand] = [
     // Triage and planning
     RobotCommand(
         "robot-triage", method: "triage", summary: "Ranked recommendations",
         waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
+    RobotCommand(
+        "robot-triage-by-track", method: "triage", summary: "Recommendations grouped by execution track",
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true,
+        request: groupedTriageRequest("group_by_track")),
+    RobotCommand(
+        "robot-triage-by-label", method: "triage", summary: "Recommendations grouped by label",
+        waitsForPhase2: true, scope: .scoped, bvErrorText: true,
+        request: groupedTriageRequest("group_by_label")),
     RobotCommand(
         "robot-next", method: "next", summary: "The single claim-safe next bead",
         waitsForPhase2: true, scope: .scoped, bvErrorText: true, request: triageRequest),
