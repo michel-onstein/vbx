@@ -122,7 +122,7 @@ func (s *Session) buildSiteCompanions(
 	c.labels.data, _ = s.exportLabelsPayload(ctx, issues, graphIssues, stats, dataHash, now)
 	c.forecast.data, _ = s.exportForecastPayload(ctx, issues, graphIssues, stats, dataHash, false, now)
 	if includeHistory {
-		if history, err := s.timeTravelHistory(issues, allIssues, ctx.candidates); err == nil {
+		if history, err := s.timeTravelHistory(issues, allIssues, ctx.candidates, ctx.scope.repo); err == nil {
 			c.history.data, _ = json.Marshal(history)
 		}
 	}
@@ -445,7 +445,7 @@ type exportSprintsDocument struct {
 func (s *Session) exportSprintsPayload(
 	ctx exportScope, issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, now time.Time,
 ) ([]byte, error) {
-	sprints, err := s.loadSprints()
+	sprints, err := s.loadSprints(ctx.scope.repo)
 	if err != nil || len(sprints) == 0 {
 		return nil, err
 	}

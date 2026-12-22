@@ -91,7 +91,7 @@ func (s *Session) forecast(req []byte) ([]byte, error) {
 	var sprintBeads map[string]bool
 	if strings.TrimSpace(r.ForecastSprint) != "" {
 		// bv treats an unreadable sprint file as one without the sprint.
-		sprints, _ := s.loadSprints()
+		sprints, _ := s.loadSprints(r.repo())
 		for _, sprint := range sprints {
 			if sprint.ID == r.ForecastSprint {
 				sprintBeads = make(map[string]bool, len(sprint.BeadIDs))

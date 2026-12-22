@@ -178,9 +178,10 @@ type TimeTravelHistory struct {
 // (bv's ctx.Issues) and fullIssues the whole analysis set (ctx.FullIssues).
 // candidates are the scope's (ctx.CandidateIDs, nil when nothing scopes the
 // export), which over a workspace keep the orphan detector out of a member
-// holding none of them. An error is bv's "failed to generate history" — the
-// file is not written.
-func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue, candidates map[string]bool) (*TimeTravelHistory, error) {
+// holding none of them. repo is the export's --repo, which over a workspace
+// walks, orders and loads sprints from only the members it matches. An error
+// is bv's "failed to generate history" — the file is not written.
+func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue, candidates map[string]bool, repo string) (*TimeTravelHistory, error) {
 	commitLimit := timeTravelCommitLimit
 	opts := correlation.CorrelatorOptions{Limit: commitLimit}
 	s.mu.RLock()
@@ -199,12 +200,15 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue, candidates
 	if kind == "workspace" {
 		sources, prefixFiles := workspaceHistorySources(members)
 		var err error
-		sc := workspaceHistoryScope{issues: issues, full: fullIssues, candidates: candidates}
+		sc := workspaceHistoryScope{issues: issues, full: fullIssues, candidates: candidates, repo: repo}
 		if report, err = s.workspaceHistoryReport(sources, prefixFiles, sc, opts, false); err != nil {
 			return nil, err
 		}
 		seen := map[string]bool{}
 		for _, ws := range sources {
+			if !ws.member.matchesRepoFilter(repo) {
+				continue
+			}
 			if root := filepath.Clean(ws.repoRoot); root != "" && !seen[root] {
 				seen[root] = true
 				repoRoots = append(repoRoots, root)
@@ -213,7 +217,7 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue, candidates
 		if len(repoRoots) == 0 {
 			return nil, fmt.Errorf("no git repositories available in workspace")
 		}
-		sprints = func() ([]model.Sprint, error) { return s.workspaceSprints(members, fullIssues, s.projectDir()) }
+		sprints = func() ([]model.Sprint, error) { return s.workspaceSprints(members, fullIssues, s.projectDir(), repo) }
 		orphans = func(_ bool, _ map[string]bool, now time.Time) *correlation.OrphanReport {
 			rep, err := s.workspaceOrphanReport(sources, prefixFiles, sc, commitLimit, now)
 			if err != nil {
@@ -361,13 +365,13 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue, candidates
 		timelineSprints = append(timelineSprints, timeTravelSprint(sp))
 	}
 
-	// An unscoped export enforces its scope whenever it carries a bead, or
-	// carries fewer than the whole set (--pages-include-closed=false).
+	// An export enforces its scope whenever it carries a bead, carries fewer
+	// than the whole set (--pages-include-closed=false), or names a --repo.
 	exportedIDSet := make(map[string]bool, len(issues))
 	for _, iss := range issues {
 		exportedIDSet[iss.ID] = true
 	}
-	enforceScope := len(exportedIDSet) > 0 || len(fullIssues) > len(issues)
+	enforceScope := len(exportedIDSet) > 0 || len(fullIssues) > len(issues) || strings.TrimSpace(repo) != ""
 
 	scopedHistories := make(map[string]correlation.BeadHistory, len(report.Histories))
 	for beadID, history := range report.Histories {

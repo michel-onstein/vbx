@@ -78,7 +78,7 @@ func (s *Session) attachReportIntel(
 	}
 
 	options.CrossRepoFlow = analysis.ComputeCrossRepoFlow(selected, visible)
-	options.ActiveSprint = s.reportActiveSprint(scope, selected, now)
+	options.ActiveSprint = s.reportActiveSprint(scope, selected, sc.repo(), now)
 	options.LabelCascades = scopedLabelCascades(graphIssues, options.Readiness, candidates, visible, now, 5)
 
 	run, err := s.computeDrift(sc, false)
@@ -89,12 +89,13 @@ func (s *Session) attachReportIntel(
 }
 
 // reportActiveSprint is bv's buildReportActiveSprintSummary: the first sprint
-// active at now, over its beads that the report shows.
-func (s *Session) reportActiveSprint(scope graphScope, exportIssues []model.Issue, now time.Time) *export.ReportSprintSummary {
+// active at now, over its beads that the report shows. repo is the export's
+// --repo, which over a workspace narrows the sprints loaded.
+func (s *Session) reportActiveSprint(scope graphScope, exportIssues []model.Issue, repo string, now time.Time) *export.ReportSprintSummary {
 	if len(exportIssues) == 0 {
 		return nil
 	}
-	sprints, err := s.loadSprints()
+	sprints, err := s.loadSprints(repo)
 	if err != nil || len(sprints) == 0 {
 		return nil
 	}

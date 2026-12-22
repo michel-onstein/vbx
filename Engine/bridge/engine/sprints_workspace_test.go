@@ -79,3 +79,60 @@ func TestWorkspaceSprintsComeFromEveryMember(t *testing.T) {
 		t.Errorf("sprint show web:s1 = %+v, want web-t-1 and nothing missing", shown)
 	}
 }
+
+// vbx-i066: under --repo a workspace's sprints are only the matched members',
+// as bv's loadSprintsWithOriginsForContext skips the others and the umbrella
+// root's own `.beads` — so a sprint id the members share is no longer marked
+// with its member, and the root's sprint is gone.
+func TestWorkspaceSprintsHonourRepo(t *testing.T) {
+	s := openSprintWorkspace(t)
+	rootBeads := filepath.Join(workspaceRoot(s), ".beads")
+	if err := os.MkdirAll(rootBeads, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootBeads, "sprints.jsonl"),
+		[]byte(`{"id":"r1","name":"Root sprint"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	type sprint struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	list := func(repo string) []sprint {
+		t.Helper()
+		var req map[string]any
+		if repo != "" {
+			req = map[string]any{"repo": repo}
+		}
+		return call[struct {
+			Sprints []sprint `json:"sprints"`
+		}](t, s, "sprint_list", req).Sprints
+	}
+	for _, tc := range []struct {
+		repo string
+		want []sprint
+	}{
+		{"", []sprint{{"api:s1", "[api] Api sprint"}, {"web:s1", "[web] Web sprint"}, {"s2", "Web only"}, {"r1", "Root sprint"}}},
+		{"web", []sprint{{"s1", "Web sprint"}, {"s2", "Web only"}}},
+		{"api", []sprint{{"s1", "Api sprint"}}},
+	} {
+		if got := list(tc.repo); !slices.Equal(got, tc.want) {
+			t.Errorf("--repo %q: sprints %+v, want %+v", tc.repo, got, tc.want)
+		}
+	}
+
+	// Every sprint reader loads through the same rule: show and burndown
+	// find the shared id unqualified under --repo.
+	shown := call[struct {
+		Issues []struct {
+			ID string `json:"id"`
+		} `json:"issues"`
+	}](t, s, "sprint_show", map[string]any{"id": "s1", "repo": "web"})
+	if len(shown.Issues) != 1 || shown.Issues[0].ID != "web-t-1" {
+		t.Errorf("sprint show s1 under --repo web = %+v, want web-t-1", shown)
+	}
+	if _, err := s.Call("burndown", []byte(`{"id":"s1","repo":"api"}`)); err != nil {
+		t.Errorf("burndown s1 under --repo api: %v", err)
+	}
+}

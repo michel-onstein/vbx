@@ -991,8 +991,10 @@ func (s *Session) workspaceOrphanReport(
 // workspaceSprints is bv's loadSprintsForContext for a workspace: each loaded
 // member's sprints, their bead ids qualified to the workspace's, then the
 // workspace root's own `.beads` when it is not a member's; a sprint id two
-// sources share is written `<member>:<id>`.
-func (s *Session) workspaceSprints(members []sourceLoad, all []model.Issue, workDir string) ([]model.Sprint, error) {
+// sources share is written `<member>:<id>`. Under a --repo (repo) only the
+// members it matches are read, and never the root's own sprints — so a name
+// two members share keeps no `[member]` mark once one of them is filtered out.
+func (s *Session) workspaceSprints(members []sourceLoad, all []model.Issue, workDir, repo string) ([]model.Sprint, error) {
 	known := make(map[string]bool, len(all))
 	byRepo := map[string][]model.Issue{}
 	for _, issue := range all {
@@ -1006,14 +1008,18 @@ func (s *Session) workspaceSprints(members []sourceLoad, all []model.Issue, work
 	}
 	var entries []entry
 	seen := map[string]bool{}
-	add := func(beadsDir string, member *sourceLoad) error {
-		if strings.TrimSpace(beadsDir) == "" {
-			return nil
-		}
+	cleanDir := func(beadsDir string) string {
 		clean := filepath.Clean(beadsDir)
 		if abs, err := filepath.Abs(clean); err == nil {
 			clean = filepath.Clean(abs)
 		}
+		return clean
+	}
+	add := func(beadsDir string, member *sourceLoad) error {
+		if strings.TrimSpace(beadsDir) == "" {
+			return nil
+		}
+		clean := cleanDir(beadsDir)
 		if seen[clean] {
 			return nil
 		}
@@ -1052,11 +1058,19 @@ func (s *Session) workspaceSprints(members []sourceLoad, all []model.Issue, work
 		if !members[i].loaded() {
 			continue
 		}
+		if !members[i].matchesRepoFilter(repo) {
+			// bv marks a skipped member's store seen, so nothing later
+			// reads it back in.
+			if dir := members[i].beadsDir(); strings.TrimSpace(dir) != "" {
+				seen[cleanDir(dir)] = true
+			}
+			continue
+		}
 		if err := add(members[i].beadsDir(), &members[i]); err != nil {
 			return nil, err
 		}
 	}
-	if workDir != "" {
+	if workDir != "" && strings.TrimSpace(repo) == "" {
 		if rootBeads, err := loader.GetBeadsDir(workDir); err == nil {
 			if err := add(rootBeads, nil); err != nil {
 				return nil, err

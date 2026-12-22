@@ -5,6 +5,24 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — Sprints and `--robot-commit` honour `--repo` over a workspace (vbx-i066)
+
+Over a multi-repository workspace `loadSprints` now takes the request's `--repo`, and `workspaceSprints` reads only
+the members bv's `sourceMatchesRepoFilter` matches — marking a skipped member's store seen, as bv does — and never the
+umbrella root's `.beads` under a filter. So a sprint id two members share keeps no `[member]` mark once one is
+filtered out, in sprint list/show, burndown, the forecast's `--forecast-sprint`, the report's active sprint, the
+sprints companion and `history.json`, whose time-travel walk also skips the unmatched members' repositories and
+enforces the export scope under `--repo`, as bv's `generateHistoryForExportContext` does. `--robot-commit` over a
+workspace resolves the revision only in the matching members (bv's `robot_registry.go`), so `HEAD --repo web` is
+web's head rather than ambiguous. Tests: `TestWorkspaceSprintsHonourRepo`, `TestWorkspaceRobotCommitHonoursRepo`,
+both failing before the port. `parity-check.py` compares the sprint commands, `--robot-commit`, `--export`,
+`--export-md`, `--priority-brief`, `--export-pages` and `--agent-brief` under `--repo` over `history (workspace)`:
+all match. Not compared: `--robot-diff` and `--diff-since` over a workspace, which vbx refuses outright (ADR-028)
+while bv v0.30.0 answers them per member through `loadWorkspaceHistoricalDiffSource` — ADR-028's premise that bv
+has no answer there is out of date, and revisiting it is a bead of its own.
+
+---
+
 ## 2026-12-22 — `--repo` on every command, and `--bead-history` compared over a workspace (vbx-3q2e)
 
 `vbx-cli --repo PREFIX` is bv v0.30.0's global repo scope, where vbx-cli had no such flag. It is a `FlagSpecs` row
