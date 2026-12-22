@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.44.7 — 2026-12-22
+
+### Fixes
+
+- Batch f29e6260-5: robotNow() in UTC, workspace sprints, workspace history (vbx-izvu, vbx-4o5u, vbx-njl2) (#7)
+
 ## 0.44.6 — 2026-12-22
 
 ### Fixes
