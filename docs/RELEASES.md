@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.44.5 — 2026-12-22
+
+### Fixes
+
+- Batch f29e6260-3: export history, bv's insights shape, scoped agent brief (vbx-t1x1, vbx-t3b2, vbx-i8ak) (#5)
+
 ## 0.44.4 — 2026-12-22
 
 ### Fixes
