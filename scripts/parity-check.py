@@ -394,8 +394,7 @@ BLOCKER_CHAIN_RUN = {"vbx_args": ["--id", BLOCKER_CHAIN], "bv_args": [BLOCKER_CH
                      "bv_path": "result", "bv_lift": ENVELOPE_KEYS}
 # The commands run under each --label and --recipe scope with the same
 # arguments on both sides, and the subtree each compares — the same as its
-# unscoped run, except insights, whose top level bv shapes differently and
-# which compares the metrics themselves (vbx-4cz).
+# unscoped run.
 SCOPED_RUNS = (
     ("robot-graph", {}),
     ("robot-triage", TRIAGE_PATHS),
@@ -405,7 +404,7 @@ SCOPED_RUNS = (
     ("robot-priority", {"bv_path": "recommendations", "vbx_path": "recommendations"}),
     ("robot-next", {}),
     ("robot-suggest", {}),
-    ("robot-insights", {"bv_path": "full_stats", "vbx_path": "full_stats"}),
+    ("robot-insights", {}),
     ("robot-alerts", ALERTS_PATHS),
     ("robot-capacity", {}),
     ("robot-label-health", LABEL_HEALTH_PATHS),
@@ -777,8 +776,19 @@ COMPARISONS = [
      "bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO},
     {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"sprints"},
      "vbx_args": ["--id", "spr-sprint-2"], "bv_args": ["spr-sprint-2"]},
-    {"vbx": "robot-insights", "bv": "robot-insights", "compare": False,
-     "note": "bv inlines Insights' PascalCase fields at the top level"},
+    # bv v0.30.0's payload whole (vbx-t3b2): Insights' PascalCase fields
+    # inlined, analysis_config, the what-ifs, and readiness on high_risk.
+    {"vbx": "robot-insights", "bv": "robot-insights"},
+    # --robot-max-results cuts the lists, the what-ifs and the watchlist,
+    # never the full_stats maps.
+    {"vbx": "robot-insights", "bv": "robot-insights", "name": "robot-insights --robot-max-results 2",
+     "vbx_args": ["--robot-max-results", "2"], "bv_args": ["--robot-max-results", "2"]},
+    # The not-ready label-class marks the watchlist and the what-ifs:
+    # rdy-1 and rdy-20, labelled control, are on both.
+    {"vbx": "robot-insights", "bv": "robot-insights",
+     "name": "robot-insights --robot-not-ready-labels control",
+     "vbx_args": ["--robot-not-ready-labels", "control"],
+     "bv_args": ["--robot-not-ready-labels", "control"], "only": {"readiness"}},
     {"vbx": "robot-priority", "bv": "robot-priority", "bv_path": "recommendations",
      "vbx_path": "recommendations"},
     {"vbx": "robot-next", "bv": "robot-next"},
@@ -793,8 +803,7 @@ COMPARISONS = [
     # apart from its unscoped run in the report and in DECLARED_DIFFERENCES.
     # Over the demo only: `engine` is a demo label, and the unknown label is
     # the empty selection, which still has to carry its envelope. Each command
-    # compares the same subtree as its unscoped run; insights, whose top level
-    # bv shapes differently, compares the metrics themselves (vbx-4cz).
+    # compares the same subtree as its unscoped run.
     {"vbx": command, "bv": command, "name": f"{command} --label {label}",
      "vbx_args": ["--label", label], "bv_args": ["--label", label], "only": {"demo"},
      **paths}
@@ -1249,7 +1258,7 @@ COMPARISONS = [
      "bv_args": [*bv_args, "--robot-include-inactive"], **paths}
     for command, vbx_args, bv_args, paths in (
         ("robot-priority", [], [], {"bv_path": "recommendations", "vbx_path": "recommendations"}),
-        ("robot-insights", [], [], {"bv_path": "full_stats", "vbx_path": "full_stats"}),
+        ("robot-insights", [], [], {}),
         ("robot-capacity", [], [], {}),
         ("robot-forecast", ["--id", "all"], ["all"], {}),
     )
@@ -1759,9 +1768,8 @@ EXPORT_COMPARISONS = [
     # once the envelope keys vbx does not carry and the metric timings are
     # removed, and present on both sides or on neither; the progress lines
     # too. history.json and brief.md's hotspots come from the time-travel
-    # history (vbx-t1x1), on by default; insights.json is vbx's own
-    # --robot-insights payload and compares its full_stats only, as
-    # robot-insights does.
+    # history (vbx-t1x1), on by default; insights.json is bv's
+    # --robot-insights payload, whole (vbx-t3b2).
     {"name": f"agent-brief {' '.join(args)}".strip() + f" ({'+'.join(sorted(only))})",
      "args": args, "flag": "--agent-brief", "brief": True, "only": only}
     for only, args in (
@@ -3173,9 +3181,8 @@ def compare_pages(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
     return found
 
 
-# The files of bv's --agent-brief bundle vbx compares byte for byte;
-# insights.json is compared on full_stats alone.
-BRIEF_FILES = ("triage.json", "brief.md", "helpers.md", "plan.json", "drift.json",
+# The files of bv's --agent-brief bundle vbx compares byte for byte.
+BRIEF_FILES = ("triage.json", "insights.json", "brief.md", "helpers.md", "plan.json", "drift.json",
                "suggestions.json", "labels.json", "forecast.json", "sprints.json", "history.json",
                "diff.json", "meta.json")
 BRIEF_TIMING = re.compile(r'("(?:duration_ms|compute_time_ms)": )[0-9.e+-]+')
@@ -3245,12 +3252,6 @@ def compare_brief(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
                               min(len(left), len(right)))
                 found.append(f"{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
                              f" vs {right[max(0, column - 60):column + 80]!r}")
-        if (vdir / "insights.json").exists() != (bdir / "insights.json").exists():
-            found.append("insights.json: written on one side only")
-        elif (vdir / "insights.json").exists():
-            left = json.loads((vdir / "insights.json").read_text()).get("full_stats")
-            right = json.loads((bdir / "insights.json").read_text()).get("full_stats")
-            found.extend(f"insights.json full_stats{d}" for d in describe_differences(left, right))
     return found
 
 

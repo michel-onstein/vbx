@@ -1335,6 +1335,22 @@ def test_unhonoured_refusals(parity) -> None:
     check("each refused comparison names a flag the CLI's table holds",
           all(f'"{flag}"' in cli for flag in ("as-of", "diff-since")))
 
+def test_robot_insights(parity) -> None:
+    print("\n--robot-insights is compared whole (vbx-t3b2)")
+    runs = [entry for entry in parity.COMPARISONS if entry["vbx"] == "robot-insights"
+            and "vbx_refuses" not in entry]
+    check("no robot-insights run is left uncompared",
+          all(entry.get("compare", True) for entry in runs), str(runs))
+    check("no robot-insights run compares a subtree alone",
+          not any(entry.get("bv_path") or entry.get("vbx_path") for entry in runs), str(runs))
+    names = {entry.get("name", entry["vbx"]) for entry in runs}
+    check("--robot-max-results beside --robot-insights is compared",
+          "robot-insights --robot-max-results 2" in names, str(names))
+    check("--robot-not-ready-labels beside --robot-insights is compared",
+          any(name.startswith("robot-insights --robot-not-ready-labels") for name in names),
+          str(names))
+
+
 def test_agent_brief(parity) -> None:
     print("\n--agent-brief's bundle is compared (vbx-glz9)")
     briefs = [entry for entry in parity.EXPORT_COMPARISONS
@@ -1348,8 +1364,10 @@ def test_agent_brief(parity) -> None:
     check("every scope flag beside --agent-brief is refused, not silently unscoped",
           {entry["args"][0] for entry in briefs if "vbx_refuses" in entry}
           == {"--label", "--recipe", "--graph-root"}, str(briefs))
-    check("every bundle file vbx writes is compared",
-          set(parity.BRIEF_FILES) == {"triage.json", "brief.md", "helpers.md", "plan.json",
+    # vbx-t3b2: insights.json is bv's --robot-insights payload, byte for byte.
+    check("every bundle file vbx writes is compared, insights.json included",
+          set(parity.BRIEF_FILES) == {"triage.json", "insights.json", "brief.md", "helpers.md",
+                                      "plan.json",
                                       "drift.json", "suggestions.json", "labels.json",
                                       "forecast.json", "sprints.json", "history.json",
                                       "diff.json", "meta.json"},
@@ -1605,6 +1623,7 @@ def main() -> int:
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)
     test_pages_companions(parity)
+    test_robot_insights(parity)
     test_agent_brief(parity)
     test_bv_failure_is_a_difference(parity)
     test_report_is_independent_of_concurrency(parity)

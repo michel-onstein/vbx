@@ -265,7 +265,9 @@ let robotCommands: [RobotCommand] = [
         "robot-insights", method: "insights", summary: "Deep graph metrics",
         waitsForPhase2: true, scope: .scoped,
         request: { options in
-            let request = options.fields(["robot-include-inactive"])
+            let request = options.fields([
+                "robot-include-inactive", "robot-max-results", "robot-not-ready-labels",
+            ])
             return request.isEmpty ? nil : request
         }),
     RobotCommand(

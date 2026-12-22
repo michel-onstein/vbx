@@ -129,15 +129,20 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	}
 	payload.Written = append(payload.Written, "triage.json")
 
-	// insights.json: vbx's --robot-insights payload, indented. Its maps keep
-	// bv's limit of 200 whatever --robot-max-results says. bv's own payload
-	// has another shape (Insights' fields inlined, analysis_config, what-ifs),
-	// which vbx's robot-insights does not port yet.
-	insightsReq, _ := json.Marshal(struct {
-		scopeRequest
-		IncludeInactive bool `json:"include_inactive"`
-	}{r.scopeRequest, r.IncludeInactive})
-	insights, err := s.insights(insightsReq)
+	// insights.json: the --robot-insights payload, indented, as bv's brief
+	// builds it — with --robot-max-results and --force-full-analysis, and
+	// the source's readiness: bv's brief adds no not-ready label-class here.
+	// Its maps keep bv's limit of 200 whatever --robot-max-results says.
+	insightsData, insightsView, err := s.insightsPayload(insightsRequest{
+		IncludeInactive:   r.IncludeInactive,
+		MaxResults:        r.MaxResults,
+		ForceFullAnalysis: r.ForceFullAnalysis,
+		scopeRequest:      r.scopeRequest,
+	})
+	if err != nil {
+		return fail("Error generating insights: %v", err)
+	}
+	insights, err := s.insightsEnvelope(insightsData, insightsView)
 	if err != nil {
 		return fail("Error generating insights: %v", err)
 	}

@@ -5,6 +5,24 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--robot-insights` and the agent brief's `insights.json` take bv's payload shape (vbx-t3b2)
+
+`Engine/bridge/engine/insights.go` ports bv v0.30.0's `buildRobotInsightsPayload`: `analysis.Insights`' PascalCase
+fields inlined at the top level (the project velocity and, under a scope, the candidates' `Stats`),
+`analysis_config`, the metric status with its timings zeroed under SOURCE_DATE_EPOCH, `label_scope` and
+`label_context` under `--label`, `top_what_ifs`, `cross_repo_flow`, and `claimable`, `not_ready` and `actions` on
+`high_risk`, the what-ifs and the handoff blockers; a cycle cut's command is withheld while claims are unproven, as
+bv's `gateCycleBreakActions` does. `full_stats` is a struct in bv's field order, and the payload is encoded with
+goccy/go-json as bv's is, because the encoders write a tiny float differently (`1e-09` against `1e-9`).
+`vbx-cli --robot-insights` now takes `--robot-max-results` (the lists, what-ifs and watchlist, never the maps) and
+`--robot-not-ready-labels`, and the agent brief passes its `--robot-max-results` and `--force-full-analysis`.
+`parity-check.py` compares `--robot-insights` whole on every fixture and scope — no `compare: False`, no
+`full_stats` subtree — plus `--robot-max-results 2` and `--robot-not-ready-labels control`, and compares
+`insights.json` byte for byte with the rest of the bundle.
+Tests: `insights_test.go`, `test_robot_insights` and `test_agent_brief` in `test-parity-check.py`.
+
+---
+
 ## 2026-12-22 — `--export-pages` and `--agent-brief` write bv's time-travel history (vbx-t1x1)
 
 `Engine/bridge/engine/site_history.go` ports bv v0.30.0's `generateHistoryForExportContext` for a single repository:
