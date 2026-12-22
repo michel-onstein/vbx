@@ -304,6 +304,9 @@ func beadInfos(issues []model.Issue) []correlation.BeadInfo {
 // unless raw is set (bv's generateRawCorrelationReport, for the verdicts
 // themselves).
 func (s *Session) historyReport(issues []model.Issue, opts correlation.CorrelatorOptions, refresh, raw bool) (*correlation.HistoryReport, historyPlace, error) {
+	if s.isWorkspace() {
+		return s.workspaceRobotHistory(issues, opts, raw)
+	}
 	r, place, err := s.cachedHistoryReport(issues, opts, refresh, raw)
 	if err != nil {
 		return nil, place, err
@@ -480,9 +483,22 @@ func (v robotView) correlationIssues() []model.Issue {
 	return scoped
 }
 
+// recomputeHistoryStats is bv's: the statistics of a merged set of
+// histories — a workspace's, one report per member — over every bead.
+func recomputeHistoryStats(histories map[string]correlation.BeadHistory, strategies []correlation.StrategyRun, fb *correlation.FeedbackApplied) correlation.HistoryStats {
+	return recomputeHistoryStatsWith(histories, strategies, fb, false)
+}
+
 // recomputeHistoryStatsFiltered is bv's: the statistics of a narrowed set of
 // histories, counting only the beads that have commits.
 func recomputeHistoryStatsFiltered(histories map[string]correlation.BeadHistory, strategies []correlation.StrategyRun, fb *correlation.FeedbackApplied) correlation.HistoryStats {
+	return recomputeHistoryStatsWith(histories, strategies, fb, true)
+}
+
+// recomputeHistoryStatsWith is bv's recomputeHistoryStatsFiltered, whose
+// onlyWithCommits leaves a bead without commits out of everything but
+// total_beads.
+func recomputeHistoryStatsWith(histories map[string]correlation.BeadHistory, strategies []correlation.StrategyRun, fb *correlation.FeedbackApplied, onlyWithCommits bool) correlation.HistoryStats {
 	stats := correlation.HistoryStats{
 		TotalBeads:         len(histories),
 		MethodDistribution: make(map[string]int),
@@ -493,10 +509,11 @@ func recomputeHistoryStatsFiltered(histories map[string]correlation.BeadHistory,
 	uniqueCommits := make(map[string]bool)
 	var cycleTimes []time.Duration
 	for _, history := range histories {
-		if len(history.Commits) == 0 {
+		if len(history.Commits) > 0 {
+			stats.BeadsWithCommits++
+		} else if onlyWithCommits {
 			continue
 		}
-		stats.BeadsWithCommits++
 		for _, commit := range history.Commits {
 			uniqueCommits[commit.SHA] = true
 			if commit.Author != "" {
@@ -552,7 +569,7 @@ func (s *Session) historyPayload(req []byte) ([]byte, error) {
 	if targetOutOfScope {
 		opts.BeadID = ""
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(opts), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(opts), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -626,7 +643,7 @@ func (s *Session) causality(req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("Bead not found: %s", r.ID)
 	}
 	opts := correlation.CorrelatorOptions{Limit: r.historyLimit(), CausalityBeadID: r.ID, Since: since}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(opts), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(opts), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -655,7 +672,7 @@ func (s *Session) relatedWork(req []byte) ([]byte, error) {
 	if r.ID == "" {
 		return nil, fmt.Errorf("related requires an \"id\"")
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -693,7 +710,7 @@ func (s *Session) impactNetwork(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -734,6 +751,13 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 		return nil, err
 	}
 	limit := r.historyLimit()
+	if s.isWorkspace() {
+		orphanReport, err := s.workspaceRobotOrphans(v, limit)
+		if err != nil {
+			return nil, err
+		}
+		return s.orphanPayload(orphanReport, r, v)
+	}
 	// bv v0.27.0 detects over the whole analysis set and narrows the
 	// candidates' probable beads to the scope afterwards, rather than
 	// detecting over the scoped subgraph (labelAnalysisIssuesForContext).
@@ -798,6 +822,13 @@ func (s *Session) orphans(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("detecting orphans: %w", err)
 	}
+	return s.orphanPayload(orphanReport, r, v)
+}
+
+// orphanPayload is the tail of bv's handleRobotOrphans: the report filtered
+// by score and scope, its probable beads annotated, under the envelope.
+func (s *Session) orphanPayload(orphanReport *correlation.OrphanReport, r historyRequest, v robotView) ([]byte, error) {
+	candidates := v.scopeCandidates()
 	filterOrphanReportByMinScore(orphanReport, intOr(r.OrphansMinScore, 30), intOr(r.MaxResults, 0), candidates)
 	for i := range orphanReport.Candidates {
 		s.annotateOrphanProbableBeads(
@@ -912,16 +943,34 @@ func (s *Session) fileBeads(req []byte) ([]byte, error) {
 	if r.Path == "" {
 		return nil, fmt.Errorf("file_beads requires a \"path\"")
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
 	lookup := correlation.NewFileLookup(report)
 	var result *correlation.FileBeadLookupResult
+	// Over a workspace whose members span repositories a file is recorded
+	// under its member's name, so a path that finds nothing is tried once
+	// more one directory down (bv v0.30.0).
+	inWorkspace := s.isWorkspace()
 	if strings.ContainsAny(r.Path, "*?[") {
 		result = lookup.LookupByFileGlob(r.Path)
+		if result.TotalBeads == 0 && inWorkspace {
+			clean := strings.TrimPrefix(strings.ReplaceAll(r.Path, "\\", "/"), "./")
+			if !strings.HasPrefix(clean, "*/") {
+				if fallback := lookup.LookupByFileGlob("*/" + clean); fallback.TotalBeads > 0 {
+					result = fallback
+				}
+			}
+		}
 	} else {
 		result = lookup.LookupByFile(r.Path)
+		if result.TotalBeads == 0 && inWorkspace {
+			clean := strings.TrimPrefix(strings.ReplaceAll(r.Path, "\\", "/"), "./")
+			if fallback := lookup.LookupByFileGlob("*/" + clean); fallback.TotalBeads > 0 {
+				result = fallback
+			}
+		}
 	}
 	closedLimit := intOr(r.FileBeadsLimit, 20)
 	if closedLimit < 0 {
@@ -953,7 +1002,7 @@ func (s *Session) fileHotspots(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
@@ -973,12 +1022,18 @@ func (s *Session) fileRelations(req []byte) ([]byte, error) {
 	if r.Path == "" {
 		return nil, fmt.Errorf("file_relations requires a \"path\"")
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
 	}
-	result := correlation.NewFileLookup(report).GetRelatedFiles(
-		r.Path, floatOr(r.RelationsThreshold, 0.5), intOr(r.RelationsLimit, 10))
+	lookup := correlation.NewFileLookup(report)
+	threshold, limit := floatOr(r.RelationsThreshold, 0.5), intOr(r.RelationsLimit, 10)
+	result := lookup.GetRelatedFiles(r.Path, threshold, limit)
+	if result.TotalCommits == 0 && s.isWorkspace() {
+		if matches := workspaceReportFilePaths(report, r.Path); len(matches) == 1 {
+			result = lookup.GetRelatedFiles(matches[0], threshold, limit)
+		}
+	}
 	return s.envelope(struct {
 		FilePath     string                      `json:"file_path"`
 		TotalCommits int                         `json:"total_commits"`
@@ -994,16 +1049,28 @@ func (s *Session) fileImpact(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var files []string
+	var requested []string
 	for _, f := range r.Files {
-		files = append(files, strings.TrimSpace(f))
+		requested = append(requested, strings.TrimSpace(f))
 	}
-	if len(files) == 0 {
+	if len(requested) == 0 {
 		return nil, fmt.Errorf("file_impact requires a non-empty \"files\"")
 	}
-	report, _, err := s.historyReport(v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
+	report, _, err := s.viewHistoryReport(v, v.correlationIssues(), v.options(correlation.CorrelatorOptions{Limit: r.historyLimit()}), r.Refresh, false)
 	if err != nil {
 		return nil, err
+	}
+	// Over a workspace a path names every member's file it is the tail of.
+	files := requested
+	if s.isWorkspace() {
+		files = nil
+		for _, f := range requested {
+			if matches := workspaceReportFilePaths(report, f); len(matches) > 0 {
+				files = append(files, matches...)
+				continue
+			}
+			files = append(files, f)
+		}
 	}
 	impact := correlation.NewFileLookup(report).ImpactAnalysisAt(files, robotNow())
 	annotate := s.readinessAnnotator(v, r.NotReadyLabels)
@@ -1099,6 +1166,9 @@ func (s *Session) correlationFeedback() ([]byte, error) {
 // feedback applied — bv's generateRawCorrelationReport — so a second verdict
 // on the same link does not record the first one's pinned 1.0.
 func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) ([]byte, error) {
+	if err := s.refuseWorkspaceCorrelationFeedback(); err != nil {
+		return nil, err
+	}
 	r, err := decodeRequired[feedbackRequest](req, fmt.Errorf("feedback requires \"sha\" and \"bead_id\""))
 	if err != nil {
 		return nil, err

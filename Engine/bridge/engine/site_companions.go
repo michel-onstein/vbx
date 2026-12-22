@@ -120,7 +120,7 @@ func (s *Session) buildSiteCompanions(
 	c.labels.data, _ = s.exportLabelsPayload(site, issues, graphIssues, stats, dataHash, now)
 	c.forecast.data, _ = s.exportForecastPayload(site, issues, graphIssues, stats, dataHash, false, now)
 	if includeHistory {
-		if history, err := s.timeTravelHistory(issues, graphIssues); err == nil {
+		if history, err := s.timeTravelHistory(issues, graphIssues, nil); err == nil {
 			c.history.data, _ = json.Marshal(history)
 		}
 	}

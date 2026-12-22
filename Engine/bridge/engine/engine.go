@@ -440,8 +440,10 @@ func robotNow() time.Time {
 	seconds, ok := sourceDateEpoch()
 	if !ok {
 		// An unparseable value is ignored rather than treated as the epoch,
-		// which would make everything look infinitely stale.
-		return time.Now()
+		// which would make everything look infinitely stale. The real clock is
+		// read in UTC, as bv's is, so a generated_at written outside a pinned
+		// run carries bv's zone rather than the machine's (vbx-izvu).
+		return time.Now().UTC()
 	}
 	return time.Unix(seconds, 0).UTC()
 }

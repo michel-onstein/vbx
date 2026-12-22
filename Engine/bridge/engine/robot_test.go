@@ -403,6 +403,20 @@ func TestRobotNowHonoursSourceDateEpoch(t *testing.T) {
 	}
 }
 
+// bv's robotNow returns time.Now().UTC() when SOURCE_DATE_EPOCH is unset, so
+// every generated_at it writes ends in Z. vbx's returned the local zone, which
+// no parity run could see because every one of them pins the clock (vbx-izvu).
+func TestRobotNowIsUTCWithoutSourceDateEpoch(t *testing.T) {
+	// A time in the local zone reports time.Local, never time.UTC, even on a
+	// machine whose zone is UTC — so this fails on the old code everywhere.
+	for _, value := range []string{"", "not-a-number"} {
+		t.Setenv("SOURCE_DATE_EPOCH", value)
+		if got := robotNow().Location(); got != time.UTC {
+			t.Errorf("SOURCE_DATE_EPOCH=%q: robotNow() is in %v, want UTC", value, got)
+		}
+	}
+}
+
 func TestTriageIsDeterministicUnderAPinnedClock(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "1788000000")
 	s := openFixture(t)

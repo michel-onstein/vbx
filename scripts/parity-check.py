@@ -61,7 +61,9 @@ baseline bv saves into it, for the diff and drift comparisons (vbx-9gl), and
 `history (vbx baseline)`, the same with the baseline vbx-cli saves (vbx-6s8),
 `history (workspace)`, two members each with its own git history under one
 `.bv/workspace.yaml`, for the export bundles' merged history (vbx-ym8e),
-and the dropped records and dropped workspace again, reached through a symlink
+for the history-correlation commands over a workspace (vbx-njl2),
+and for the members' sprints, which the sprint commands and `sprints.json`
+read from every member (vbx-4o5u), and the dropped records and dropped workspace again, reached through a symlink
 with PWD spelled through it, so a path either binary prints from the working
 directory is compared as spelled (vbx-9g1). Every binary runs with PWD set to
 its working directory, as a shell would set it.
@@ -176,7 +178,8 @@ FIXTURES = [
      "beads_db_only": True},
     # Two members under one `.bv/workspace.yaml`, each its own git repository,
     # built at run time by build_workspace_history (vbx-ym8e): the export
-    # bundles' history.json, which bv merges from each member's report.
+    # bundles' history.json, which bv merges from each member's report, and
+    # the history-correlation commands, which read the same report (vbx-njl2).
     {"name": "history (workspace)", "workspace_history": True, "only_named": True},
     # The dropped fixtures again, each copied out of this repository and
     # reached through a symlink (vbx-9g1): both binaries run with the link as
@@ -519,6 +522,31 @@ HISTORY_SCOPED_RUNS = (
     ("robot-impact", ["--files", "src/parser.go,src/cache.go"], ["src/parser.go,src/cache.go"]),
 )
 HISTORY_BEAD_COMMANDS = {"robot-causality", "robot-related"}
+# The history runs again over the `history (workspace)` fixture, whose ids are
+# qualified with the member's prefix: hist-1 there is api-hist-1. Plus runs
+# that only a workspace has: a bead of the second member, a bead no member
+# holds, and a path given with its member's directory.
+WORKSPACE_HISTORY_RUNS = (
+    ("robot-causality", ["--id", "web-hist-3"], ["web-hist-3"]),
+    ("robot-related", ["--id", "web-hist-1"], ["web-hist-1"]),
+    ("robot-impact-network", ["--id", "web-hist-1"], ["web-hist-1"]),
+    ("robot-file-beads", ["--file", "api/src/parser.go"], ["api/src/parser.go"]),
+    ("robot-file-beads", ["--file", "src/*.go"], ["src/*.go"]),
+    ("robot-file-relations", ["--file", "web/src/parser.go", "--relations-threshold", "0.1"],
+     ["web/src/parser.go", "--relations-threshold", "0.1"]),
+    ("robot-impact", ["--files", "web/src/parser.go"], ["web/src/parser.go"]),
+)
+
+
+def workspace_ids(args: list[str]) -> list[str]:
+    """`args` with every history-fixture bead id qualified to the api member."""
+    return [re.sub(r"^hist-", "api-hist-", arg) for arg in args]
+
+
+# The scopes of HISTORY_SCOPES over the workspace, for the export bundles.
+WORKSPACE_HISTORY_SCOPES = tuple(workspace_ids(scope) for scope in HISTORY_SCOPES if scope)
+
+
 # --as-of on the nine history commands (vbx-nvs7): bv reads the beads as they
 # stood at the revision and walks from its commit. A relative revision, a
 # branch-relative one, HEAD itself and a
@@ -783,6 +811,20 @@ COMPARISONS = [
      "bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO},
     {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"sprints"},
      "vbx_args": ["--id", "spr-sprint-2"], "bv_args": ["spr-sprint-2"]},
+    # A multi-repository workspace's sprints are every member's (vbx-4o5u):
+    # a sprint id two members share is written `<member>:<id>`, and each
+    # sprint's beads are qualified to the workspace's ids.
+    {"vbx": "robot-sprint-list", "bv": "robot-sprint-list", "only": {"history (workspace)"},
+     "name": "robot-sprint-list (workspace)", "bv_path": "sprints", "vbx_path": "sprints",
+     "bv_omitzero": SPRINT_OMITZERO},
+    *({"vbx": "robot-sprint-show", "bv": "robot-sprint-show", "only": {"history (workspace)"},
+       "name": f"robot-sprint-show {sprint} (workspace)", "vbx_args": ["--id", sprint],
+       "bv_args": [sprint], "bv_path": "sprint", "vbx_path": "sprint",
+       "bv_omitzero": SPRINT_OMITZERO}
+      for sprint in ("api:ws-sprint-1", "web:ws-sprint-1", "ws-sprint-2")),
+    {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"history (workspace)"},
+     "name": "robot-burndown web:ws-sprint-1 (workspace)",
+     "vbx_args": ["--id", "web:ws-sprint-1"], "bv_args": ["web:ws-sprint-1"]},
     # bv v0.30.0's payload whole (vbx-t3b2): Insights' PascalCase fields
     # inlined, analysis_config, the what-ifs, and readiness on high_risk.
     {"vbx": "robot-insights", "bv": "robot-insights"},
@@ -1334,6 +1376,22 @@ COMPARISONS = [
      "vbx_args": vbx_args, "bv_args": bv_args, "only": {"history", "history (beads.db only)"}}
     for command, vbx_args, bv_args in HISTORY_RUNS
 ] + [
+    # The same commands over a multi-repository workspace (vbx-njl2): one
+    # report per member, walked in the member's own repository and qualified
+    # to the workspace's ids, then merged. Every run of the history fixture,
+    # and every scoped one, with its bead ids qualified to the api member's;
+    # a path finds the member's file one directory down.
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(workspace_ids([*bv_args, *scope]))} (workspace)".replace("  ", " "),
+     "vbx_args": workspace_ids([*vbx_args, *scope]), "bv_args": workspace_ids([*bv_args, *scope]),
+     "only": {"history (workspace)"},
+     **({"rejects": True} if command in HISTORY_BEAD_COMMANDS | {"robot-impact-network"}
+        and "--id" in vbx_args and vbx_args[1] != "all" and "no-such-label" in scope else {})}
+    for command, vbx_args, bv_args, scope in (
+        *[(c, v, b, []) for c, v, b in HISTORY_RUNS],
+        *[(c, v, b, scope) for c, v, b in HISTORY_SCOPED_RUNS for scope in HISTORY_SCOPES if scope],
+        *[(c, v, b, []) for c, v, b in WORKSPACE_HISTORY_RUNS],
+    )
+] + [
     # bv v0.30.0's --robot-commit (vbx-x857): the beads a commit is linked to,
     # each with reject_command and ignore_command, an orphan's candidates
     # with only a confirm_command, and a commit outside the walked window
@@ -1826,8 +1884,9 @@ EXPORT_COMPARISONS = [
         ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
         ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
         # A multi-repository workspace (vbx-ym8e): history.json merged from
-        # each member's own repository.
+        # each member's own repository; and scoped (vbx-njl2).
         ({"history (workspace)"}, []),
+        *(({"history (workspace)"}, scope) for scope in WORKSPACE_HISTORY_SCOPES),
     )
 ]
 
@@ -2752,6 +2811,18 @@ WORKSPACE_HISTORY_YAML = (
     "  - name: api\n    path: api\n    prefix: \"api-\"\n"
     "  - name: web\n    path: web\n    prefix: \"web-\"\n")
 WORKSPACE_HISTORY_WEB_COMMITS = 9
+# Each member's sprints (vbx-4o5u), written after its history so no commit
+# carries them. Both members have a `ws-sprint-1`, which the workspace writes
+# `api:ws-sprint-1` and `web:ws-sprint-1`; each names its member's local ids,
+# which the workspace qualifies — and `web`'s names a bead only `api` holds.
+WORKSPACE_HISTORY_SPRINTS = {
+    "api": [{"id": "ws-sprint-1", "name": "Parser sprint", "start_date": "2026-08-03T00:00:00Z",
+             "end_date": "2026-08-16T23:59:59Z", "bead_ids": ["hist-1", "hist-2", "hist-5"]},
+            {"id": "ws-sprint-2", "name": "Build sprint", "start_date": "2026-08-17T00:00:00Z",
+             "end_date": "2026-08-30T23:59:59Z", "bead_ids": ["hist-6", "hist-7", "hist-q7x"]}],
+    "web": [{"id": "ws-sprint-1", "name": "View sprint", "start_date": "2026-08-03T00:00:00Z",
+             "end_date": "2026-08-16T23:59:59Z", "bead_ids": ["hist-3", "hist-4", "hist-q7x"]}],
+}
 
 
 def build_workspace_history(destination: Path) -> Path:
@@ -2764,6 +2835,9 @@ def build_workspace_history(destination: Path) -> Path:
     (destination / ".bv" / "workspace.yaml").write_text(WORKSPACE_HISTORY_YAML)
     build_history_repository(destination / "api", HISTORY_COMMITS)
     build_history_repository(destination / "web", HISTORY_COMMITS[:WORKSPACE_HISTORY_WEB_COMMITS], 14)
+    for member, sprints in WORKSPACE_HISTORY_SPRINTS.items():
+        (destination / member / ".beads" / "sprints.jsonl").write_text(
+            "".join(json.dumps(sprint) + "\n" for sprint in sprints))
     return destination
 
 

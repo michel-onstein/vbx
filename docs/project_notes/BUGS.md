@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-22 — `robotNow()` read the real clock in the local zone, where bv reads it in UTC (vbx-izvu)
+
+**Symptom:** with `SOURCE_DATE_EPOCH` unset, every `generated_at` vbx wrote — `history.json`'s included — carried
+the machine's zone offset (`2026-12-22T14:03:00+01:00`) where bv writes UTC (`2026-12-22T13:03:00Z`), and the pages
+bundle's README footer named the local zone instead of `UTC`. No parity run saw it, because every one pins the clock.
+**Cause:** `robotNow()` fell back to `time.Now()`; bv v0.30.0's falls back to `time.Now().UTC()`. **Fix:** the
+fallback is `time.Now().UTC()`. The instant is unchanged, so no metric moves. **Regression test:**
+`TestRobotNowIsUTCWithoutSourceDateEpoch` (`robot_test.go`), which fails on the old code in any zone, UTC included,
+because a local time reports `time.Local` as its location.
+
 ## 2026-12-22 — `--graph-root` beside `--recipe` was rooted after the recipe in triage, next and the briefs (vbx-amqi)
 
 **Symptom:** on the history fixture `--robot-triage --graph-root hist-1 --recipe actionable` exited 1 with "Root
