@@ -305,7 +305,7 @@ func beadInfos(issues []model.Issue) []correlation.BeadInfo {
 // themselves).
 func (s *Session) historyReport(issues []model.Issue, opts correlation.CorrelatorOptions, refresh, raw bool) (*correlation.HistoryReport, historyPlace, error) {
 	if s.isWorkspace() {
-		return s.workspaceRobotHistory(issues, opts, raw)
+		return s.workspaceRobotHistory(nil, issues, opts, raw)
 	}
 	r, place, err := s.cachedHistoryReport(issues, opts, refresh, raw)
 	if err != nil {

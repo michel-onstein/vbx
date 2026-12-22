@@ -161,7 +161,11 @@ detected per repository. The harness runs every one of those runs again over
 `history (workspace)`, two members each with its own repository, ids qualified
 to the `api` member, plus a bead of the second member and paths given with and
 without the member's directory, and the agent brief's `history.json` under
-each history scope. `--as-of` stays refused over a workspace, and correlation
+each history scope. `--as-of` over a workspace is bv's too (vbx-jaek): the
+revision resolved in each member's own repository, each member's beads read at
+its own commit and walked from there, and the load failing when a member cannot
+resolve it; the harness runs every `--as-of` run above over `history
+(workspace)`. `--repo` is not ported. Correlation
 feedback (confirm, reject, ignore, explain) is refused there until bv's
 per-member feedback store is ported.
 
@@ -390,7 +394,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-blocker-chain` | ✓ | Inspector chain walk | 6 |
 | `--robot-related` (+ `--related-*`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Inspector related work | 6 |
 | `--robot-causality` (+ `--history-since`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Inspector causal chain | 6 |
-| `--robot-history` (+ `--history-limit`, `--history-since`, `--min-confidence`, label and recipe scope) | ✓ bv's correlator (vbx-k7j); bv's `--bead-history ID` is `vbx-cli --robot-history --id ID`. `--as-of` reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does; a multi-repository one merges each member's report (vbx-njl2) | History view | 6 |
+| `--robot-history` (+ `--history-limit`, `--history-since`, `--min-confidence`, label and recipe scope) | ✓ bv's correlator (vbx-k7j); bv's `--bead-history ID` is `vbx-cli --robot-history --id ID`. `--as-of` reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does; a multi-repository one merges each member's report (vbx-njl2), under `--as-of` each from its own commit (vbx-jaek) | History view | 6 |
 | `--robot-file-beads`, `--robot-file-hotspots`, `--robot-file-relations` (+ their limits and threshold, label and recipe scope) | ✓ bv's correlator (vbx-k7j), over a multi-repository workspace too (vbx-njl2) | History file drill-down | 6 |
 | `--robot-orphans` (+ `--orphans-min-score`, label and recipe scope) | ✓ bv's detector (vbx-k7j), per member repository over a workspace (vbx-njl2) | History orphans tab | 6 |
 | `--robot-correlation-stats` | ✓ | History feedback controls | 6 |

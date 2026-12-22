@@ -45,6 +45,9 @@ type sourceLoad struct {
 	// time-travel history needs to find each member's repository.
 	repoRoot string
 	prefix   string
+	// asOfCommit is the commit a workspace member resolved --as-of to — bv's
+	// RobotSourceReport.AsOfCommit — set only on an as-of view's members.
+	asOfCommit string
 	// disabled is a workspace member the configuration switched off: listed,
 	// but counted in nothing.
 	disabled bool

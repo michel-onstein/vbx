@@ -1441,6 +1441,21 @@ COMPARISONS = [
         [(revision, []) for revision in HISTORY_AS_OF_REVISIONS]
         + [(HISTORY_AS_OF_REVISIONS[0], scope) for scope in HISTORY_AS_OF_SCOPES])
 ] + [
+    # --as-of over a multi-repository workspace (vbx-jaek): bv resolves the
+    # revision in each member's own repository, reads each member's beads at
+    # its own commit, and walks each from there. The same runs as above,
+    # with their bead ids qualified to the api member's.
+    {"vbx": command, "bv": command,
+     "name": f"{command} {' '.join(workspace_ids([*bv_args, '--as-of', revision, *scope]))} (workspace)".replace("  ", " "),
+     "vbx_args": workspace_ids([*vbx_args, "--as-of", revision, *scope]),
+     "bv_args": workspace_ids([*bv_args, "--as-of", revision, *scope]), "only": {"history (workspace)"},
+     **({"rejects": True} if command in HISTORY_BEAD_COMMANDS | {"robot-impact-network"}
+        and "--id" in vbx_args and vbx_args[1] != "all" and "no-such-label" in scope else {})}
+    for command, vbx_args, bv_args in HISTORY_SCOPED_RUNS
+    for revision, scope in (
+        [(revision, []) for revision in HISTORY_AS_OF_REVISIONS]
+        + [(HISTORY_AS_OF_REVISIONS[0], workspace_ids(scope)) for scope in HISTORY_AS_OF_SCOPES])
+] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"history"}}
     for command, vbx_args, bv_args in HISTORY_REJECTS

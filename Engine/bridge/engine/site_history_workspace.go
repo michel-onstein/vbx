@@ -453,6 +453,9 @@ type workspaceHistoryScope struct {
 	full       []model.Issue
 	candidates map[string]bool
 	dataHash   string
+	// asOf is the revision the view was answered at, whose members each
+	// walk from their own commit for it. Nil for the present.
+	asOf *asOfInfo
 }
 
 // all is bv's allWorkspaceIssues: the whole set where there is one.
@@ -502,8 +505,9 @@ func (m sourceLoad) resolveLocalTarget(targetID string, fullByID map[string]mode
 // under the member's name when the members span repositories, then merged —
 // histories, commit index, statistics, window and causal history. A target
 // bead (opts.BeadID, opts.CausalityBeadID) is walked only in the member that
-// holds it. --repo and --as-of are not ported: vbx-cli has no --repo, and
-// refuses time travel over a workspace.
+// holds it. Under --as-of each member walks from its own commit for the
+// revision (workspaceSourceRevision, vbx-jaek). --repo is not ported: vbx-cli
+// has no --repo.
 func (s *Session) workspaceHistoryReport(
 	sources []workspaceHistorySource, prefixFiles bool, sc workspaceHistoryScope,
 	opts correlation.CorrelatorOptions, raw bool,
@@ -542,6 +546,7 @@ func (s *Session) workspaceHistoryReport(
 		infos, l2q := m.memberLocals(repoIssues)
 		root, key := filepath.Clean(ws.repoRoot), ws.identityKey()
 		repoOpts := opts
+		repoOpts.Revision = workspaceSourceRevision(sc.asOf, m, opts.Revision)
 		repoOpts.ExplicitIDAliases = m.explicitAliases(repoIssues)
 		repoOpts.AmbiguousUnprefixedIDs = meta.ambiguousByRoot[root]
 		repoOpts.StoreSubtreePrefix = meta.subtreeByKey[key]
@@ -579,7 +584,7 @@ func (s *Session) workspaceHistoryReport(
 			addLocal(local)
 		}
 
-		c, err := s.workspaceCorrelator(ws, raw || opts.Revision != "")
+		c, err := s.workspaceCorrelator(ws, raw || opts.Revision != "" || sc.asOf != nil)
 		if err != nil {
 			return nil, err
 		}
@@ -782,12 +787,15 @@ func (s *Session) workspaceOrphanReport(
 			key := ws.identityKey()
 			repoIssues := fullByRepo[m.sourceRepo()]
 			infos, l2q := m.memberLocals(repoIssues)
-			c, err := s.workspaceMemberCorrelator(ws)
+			// bv builds a historical walk's correlator without the feedback
+			// store, as the single-repository walk does.
+			c, err := s.workspaceCorrelator(ws, sc.asOf != nil)
 			if err != nil {
 				return nil, err
 			}
 			part, err := c.GenerateReport(infos, correlation.CorrelatorOptions{
 				Limit:                  limit,
+				Revision:               workspaceSourceRevision(sc.asOf, m, sc.asOf.commitOrEmpty()),
 				ExplicitIDAliases:      m.explicitAliases(repoIssues),
 				AmbiguousUnprefixedIDs: meta.ambiguousByRoot[root],
 				StoreSubtreePrefix:     meta.subtreeByKey[key],
@@ -851,7 +859,9 @@ func (s *Session) workspaceOrphanReport(
 			if isScoped {
 				detector.WithScopeFilter(scoped)
 			}
-			part, err = detector.DetectOrphans(correlation.ExtractOptions{Limit: limit})
+			part, err = detector.DetectOrphans(correlation.ExtractOptions{
+				Limit: limit, Revision: workspaceSourceRevision(sc.asOf, primary.member, sc.asOf.commitOrEmpty()),
+			})
 		})
 		if err != nil {
 			return nil, fmt.Errorf("detecting orphans in %q: %w", primary.repoLabel, err)
@@ -1055,14 +1065,11 @@ func (s *Session) isWorkspace() bool {
 // workspace: bv's generateCorrelationReportForContext taking its workspace
 // branch, over the scope's beads, with the whole set's data hash. The place
 // is the workspace's directory; there is no single beads file.
-func (s *Session) workspaceRobotHistory(issues []model.Issue, opts correlation.CorrelatorOptions, raw bool) (*correlation.HistoryReport, historyPlace, error) {
-	s.mu.RLock()
-	members := s.sourceLoads
-	s.mu.RUnlock()
-	whole := s.wholeView()
+func (s *Session) workspaceRobotHistory(asOf *asOfInfo, issues []model.Issue, opts correlation.CorrelatorOptions, raw bool) (*correlation.HistoryReport, historyPlace, error) {
+	members, full, dataHash := s.workspaceHistoryBase(asOf)
 	sources, prefixFiles := workspaceHistorySources(members)
 	report, err := s.workspaceHistoryReport(sources, prefixFiles,
-		workspaceHistoryScope{issues: issues, full: whole.issues, dataHash: whole.dataHash}, opts, raw)
+		workspaceHistoryScope{issues: issues, full: full, dataHash: dataHash, asOf: asOf}, opts, raw)
 	return report, historyPlace{workDir: s.projectDir()}, err
 }
 
@@ -1070,8 +1077,11 @@ func (s *Session) workspaceRobotHistory(issues []model.Issue, opts correlation.C
 // workspace the report carries the view's data hash — bv's ctx.DataHash, the
 // subgraph's under --graph-root — as bv's workspace report does.
 func (s *Session) viewHistoryReport(v robotView, issues []model.Issue, opts correlation.CorrelatorOptions, refresh, raw bool) (*correlation.HistoryReport, historyPlace, error) {
-	report, place, err := s.historyReport(issues, opts, refresh, raw)
-	if err == nil && s.isWorkspace() {
+	if !s.isWorkspace() {
+		return s.historyReport(issues, opts, refresh, raw)
+	}
+	report, place, err := s.workspaceRobotHistory(v.asOf, issues, opts, raw)
+	if err == nil {
 		if hash := v.envelopeDataHash(); hash != "" {
 			report.DataHash = hash
 		}
@@ -1082,14 +1092,26 @@ func (s *Session) viewHistoryReport(v robotView, issues []model.Issue, opts corr
 // workspaceRobotOrphans is --robot-orphans over a workspace: bv's
 // detectWorkspaceOrphans over the scope's candidates (nil when unscoped).
 func (s *Session) workspaceRobotOrphans(v robotView, limit int) (*correlation.OrphanReport, error) {
+	members, full, _ := s.workspaceHistoryBase(v.asOf)
+	sources, prefixFiles := workspaceHistorySources(members)
+	return s.workspaceOrphanReport(sources, prefixFiles, workspaceHistoryScope{
+		issues: v.issues, full: full, candidates: v.scopeCandidates(), dataHash: v.envelopeDataHash(), asOf: v.asOf,
+	}, limit, robotNow())
+}
+
+// workspaceHistoryBase is the members a workspace's history walks, the whole
+// bead set it qualifies against and that set's data hash: the session's, or
+// under --as-of the revision's (bv's ctx.FullIssues there is the historical
+// set, and each source carries its own commit).
+func (s *Session) workspaceHistoryBase(asOf *asOfInfo) ([]sourceLoad, []model.Issue, string) {
+	if asOf.workspace() {
+		return asOf.members, asOf.issues, analysis.ComputeDataHash(asOf.issues)
+	}
 	s.mu.RLock()
 	members := s.sourceLoads
 	s.mu.RUnlock()
 	whole := s.wholeView()
-	sources, prefixFiles := workspaceHistorySources(members)
-	return s.workspaceOrphanReport(sources, prefixFiles, workspaceHistoryScope{
-		issues: v.issues, full: whole.issues, candidates: v.scopeCandidates(), dataHash: v.envelopeDataHash(),
-	}, limit, robotNow())
+	return members, whole.issues, whole.dataHash
 }
 
 // workspaceReportFilePaths is bv's resolveWorkspaceReportFilePaths: the

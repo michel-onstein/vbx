@@ -40,7 +40,16 @@ type asOfInfo struct {
 	unsupported []string
 	// committed is the commit's committer time, bv's AsOfCommitTime.
 	committed time.Time
+	// members is a multi-repository workspace's members as they resolved the
+	// revision, each carrying its own commit (bv's RobotSourceReport
+	// AsOfCommit), for the per-member walks of workspaceSourceRevision. Nil
+	// outside a workspace.
+	members []sourceLoad
 }
+
+// workspace reports whether the view is a workspace's, answered member by
+// member. Safe on a nil receiver.
+func (a *asOfInfo) workspace() bool { return a != nil && a.members != nil }
 
 // asOfTime is the resolved commit's committer time, or the zero time for the
 // present.
@@ -80,26 +89,32 @@ func (v robotView) options(opts correlation.CorrelatorOptions) correlation.Corre
 // selection applied to the historical set, with that revision's own readiness
 // (as --diff-since does, vbx-hj1).
 func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
-	if err := s.refuseWorkspaceTimeTravel(); err != nil {
-		return robotView{}, err
+	var info *asOfInfo
+	if s.isWorkspace() {
+		var err error
+		if info, err = s.workspaceAsOf(ref); err != nil {
+			return robotView{}, err
+		}
+	} else {
+		extractor, err := s.extractor()
+		if err != nil {
+			return robotView{}, err
+		}
+		hash, err := extractor.resolveAsOf(ref)
+		if err != nil {
+			return robotView{}, err
+		}
+		records, _, err := extractor.issuesAt(hash)
+		if err != nil {
+			return robotView{}, err
+		}
+		info = &asOfInfo{ref: ref, commit: hash.String(), issues: withoutTombstones(records)}
+		if commit, err := extractor.repo.CommitObject(hash); err == nil {
+			info.committed = commit.Committer.When
+		}
 	}
-	extractor, err := s.extractor()
-	if err != nil {
-		return robotView{}, err
-	}
-	hash, err := extractor.resolveAsOf(ref)
-	if err != nil {
-		return robotView{}, err
-	}
-	records, _, err := extractor.issuesAt(hash)
-	if err != nil {
-		return robotView{}, err
-	}
-	historical := withoutTombstones(records)
-	info := &asOfInfo{ref: ref, commit: hash.String(), issues: historical, unsupported: []string{"as_of"}}
-	if commit, err := extractor.repo.CommitObject(hash); err == nil {
-		info.committed = commit.Committer.When
-	}
+	info.unsupported = []string{"as_of"}
+	historical := info.issues
 
 	// bv's as-of context carries the revision's own unscoped hash, which every
 	// envelope then reports, whatever label or recipe cut the beads.

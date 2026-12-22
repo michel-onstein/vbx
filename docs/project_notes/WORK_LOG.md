@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--as-of` over a multi-repository workspace (vbx-jaek, part)
+
+The robot commands' `--as-of` over a `.bv/workspace.yaml` workspace is now bv v0.30.0's, where it was refused:
+`viewAsOf` takes bv's `loadWorkspaceHistoricalAsOf` branch (`workspace_asof.go`), resolving the revision in each
+member's own repository, reading each member's beads at its own commit and qualifying them to the workspace's ids,
+failing when a member cannot resolve it. The envelope names the first member's commit and keeps the workspace's
+source. The history and orphan walks take bv's `workspaceSourceRevision`, so each member walks from its own commit
+rather than the first member's, which names nothing in the other repositories. The app's scrubber and diff still
+refuse a workspace (ADR-028). `parity-check.py` runs every `--as-of` run over `history (workspace)`: 90 comparisons,
+all matching. Tests: `workspace_asof_test.go`. `--repo` is not ported yet.
+
 ## 2026-12-22 — `--export-pages` scoped to `--label`, `--recipe` and `--graph-root` (vbx-3faz)
 
 `vbx-cli --export-pages DIR` now passes the scope to `export_site`, and the engine builds bv v0.30.0's export context
