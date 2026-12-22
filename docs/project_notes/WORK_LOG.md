@@ -5,6 +5,25 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--export-pages` writes `data/labels.json` and takes `--pages-include-closed`, `--pages-include-history` and `--watch-export` (vbx-88l0, second slice)
+
+`site_labels.go` ports bv v0.30.0's `buildExportLabelsPayload`: each exported label's health, attention, velocity and
+co-occurrence, the cross-label flow narrowed to exported labels and beads, and the blockage cascades with up to three
+unblocking beads each, recorded as `has_labels`. `export_site` takes `include_closed`: `false` exports the beads neither
+closed nor tombstoned, analysed alone for the database, triage and README, while sprints, suggestions, labels and
+forecast read the whole graph and its statistics, as bv's fullStats path does — which also moved those three earlier
+companions onto bv's graph/velocity issue split. `vbx-cli` stops refusing `--pages-include-closed=false` and
+`--pages-include-history`, and gains `--watch-export` (a `FlagSpecs` row and a `ModifierRules` rule): after the export it
+polls the workspace's watch paths every 500 ms (`ExportWatch`), reloads and re-exports on a change, and is refused beside
+`--as-of` with bv's message. `parity-check.py` adds `labels.json` to `PAGES_COMPANIONS` and compares
+`--pages-include-closed=false` on four fixtures and `--pages-include-history=false` on the history fixture.
+**Left open, not done:** `data/history.json` (`generateHistoryForExportContext`, ~800 lines; bv writes it whenever the
+workspace is in a git repository, the demo included); the rest of the bundle byte for byte (bv writes no `graph.html`,
+its `meta.json` carries the robot envelope, the SQLite database needs normalising before it can be compared).
+Tests: `site_labels_test.go`, `ExportWatchTests`, `graphScriptAndSiteModifiers`, `test_pages_companions`.
+
+---
+
 ## 2026-12-22 — `--export-pages` writes bv's sprints, suggestions, forecast, drift and diff companions (vbx-xkm6, first slice)
 
 `export_site` builds five of bv's `data/*.json` companions (`Engine/bridge/engine/site_companions.go`), each a port of

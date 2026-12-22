@@ -900,29 +900,79 @@ func runExportGraph(_ options: Options, path: String, engine: BeadsEngine) async
 
 /// Runs `--export-pages`: builds the static site bundle the app's Export
 /// Static Site wizard builds, into the directory, and says how to look at it.
-func runExportPages(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+/// With `--watch-export` it then re-exports whenever a file the workspace was
+/// read from changes, until interrupted, as bv does.
+func runExportPages(
+    _ options: Options, path: String, engine: BeadsEngine, watching watchPaths: [String]
+) async -> Int32 {
+    let request = exportPagesRequest(options, path: path)
+    emit("Exporting static site...")
+    guard await exportSite(request, engine: engine) else { return 1 }
+    guard options.isSet("watch-export") else {
+        emit("")
+        emit("✓ Static site exported to: \(path)")
+        emit("")
+        emit("Or open in browser:")
+        emit("  open \(path)/index.html")
+        return 0
+    }
+    // The loop only ends when it is killed, so a line buffered for a pipe or
+    // a file would never be written: flush each one, as bv's Printf does.
+    setvbuf(stdout, nil, _IOLBF, 0)
+    emit("")
+    emit("Watch mode enabled. Monitoring for changes...")
+    for watched in Set(watchPaths).sorted() { emit("  → Watching: \(watched)") }
+    emit("  → Press Ctrl+C to stop")
+    var watcher = ExportWatch(paths: watchPaths)
+    var changes = 0
+    while true {
+        try? await Task.sleep(for: .milliseconds(500))
+        guard watcher.changed() else { continue }
+        changes += 1
+        emit("")
+        emit("[\(clockTime())] Re-exporting (change #\(changes))...")
+        do {
+            _ = try await engine.reload()
+        } catch {
+            complain("  → Reload failed: \(error.localizedDescription)")
+            continue
+        }
+        if await exportSite(request, engine: engine) {
+            emit("✓ Export complete [\(clockTime())]")
+        }
+    }
+}
+
+/// The engine's `export_site` request for `--export-pages` and its modifiers.
+func exportPagesRequest(_ options: Options, path: String) -> [String: Any] {
     var request: [String: Any] = ["output_dir": path]
     if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
     if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
     if let since = options.string("diff-since"), !since.isEmpty { request["diff_since"] = since }
+    if case .bool(let include)? = options.values["pages-include-closed"] { request["include_closed"] = include }
     request["include_robot_outputs"] = true
     request["interactive_graph"] = true
-    emit("Exporting static site...")
+    return request
+}
+
+/// One `export_site` call, its failure reported on stderr.
+func exportSite(_ request: [String: Any], engine: BeadsEngine) async -> Bool {
     do {
         _ = try await engine.rawJSON("export_site", request: request)
+        return true
     } catch EngineError.callFailed(_, let message) {
         complain("Error: \(message)")
-        return 1
     } catch {
         complain("Error: \(error.localizedDescription)")
-        return 1
     }
-    emit("")
-    emit("✓ Static site exported to: \(path)")
-    emit("")
-    emit("Or open in browser:")
-    emit("  open \(path)/index.html")
-    return 0
+    return false
+}
+
+/// The wall clock as bv's watch lines print it.
+func clockTime() -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter.string(from: Date())
 }
 
 // MARK: - Options
@@ -1239,6 +1289,13 @@ func parseArguments() throws -> Options {
                 status: 1)
         }
     }
+    if options.isSet("watch-export"), options.given.contains("as-of") {
+        // bv's own check, made before any other.
+        throw UsageError(
+            message: "--watch-export cannot be combined with --as-of; "
+                + "omit --watch-export to export a fixed historical snapshot.",
+            status: 1)
+    }
     if options.given.contains("workspace"), options.given.contains("path") {
         // --workspace names what to load and --path where to discover it
         // from; together one of them would be silently ignored.
@@ -1274,17 +1331,6 @@ func parseArguments() throws -> Options {
         }
         if let command = options.command {
             throw UsageError(message: "--\(command) cannot be combined with an export")
-        }
-        for (flag, what) in [
-            ("pages-include-history", "history in the site"),
-        ] where options.given.contains(flag) && options.exportPagesPath != nil {
-            if flag == "pages-include-history", options.values[flag] == .bool(true) { continue }
-            throw UsageError(
-                message: "--\(flag) is not supported by vbx-cli --export-pages yet (\(what))")
-        }
-        if options.values["pages-include-closed"] == .bool(false) {
-            throw UsageError(
-                message: "--pages-include-closed=false is not supported by vbx-cli --export-pages yet")
         }
     }
     // bv honours --as-of and --diff-since on every command; vbx-cli reads
@@ -1796,7 +1842,7 @@ func run() async -> Int32 {
             return await runExportGraph(options, path: path, engine: engine)
         }
         if options.exportPagesPath != nil {
-            return await runExportPages(options, path: path, engine: engine)
+            return await runExportPages(options, path: path, engine: engine, watching: info.watchPaths)
         }
         return await runExport(options, path: path, engine: engine)
     }

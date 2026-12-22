@@ -1346,8 +1346,13 @@ def test_pages_companions(parity) -> None:
           and not any(entry.get("flag") == "--export-pages" and "vbx_refuses" in entry
                       for entry in parity.EXPORT_COMPARISONS), str(pages))
     check("every companion vbx builds is compared",
-          set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "forecast.json",
-                                           "diff.json", "drift.json"}, str(parity.PAGES_COMPANIONS))
+          set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "labels.json",
+                                           "forecast.json", "diff.json", "drift.json"},
+          str(parity.PAGES_COMPANIONS))
+    # vbx-88l0: the site flags are compared, not refused.
+    for flag in ("--pages-include-closed=false", "--pages-include-history=false"):
+        check(f"{flag} beside --export-pages is compared",
+              any(flag in entry["args"] for entry in pages), str(pages))
     text = ('{"authority_hash":"ab","data_hash":"x","source_authority":{"a":[1,{"b":"}"}]},'
             '"stats":{"n":1},"version":"v0.30.0"}')
     stripped = text

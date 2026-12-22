@@ -334,7 +334,7 @@ func graphScriptAndSiteModifiers() {
         ("graph-preset", "export-graph"), ("graph-title", "export-graph"),
         ("script-limit", "emit-script"), ("script-format", "emit-script"),
         ("pages-title", "export-pages"), ("pages-subtitle", "export-pages"),
-        ("pages-include-closed", "export-pages"),
+        ("pages-include-closed", "export-pages"), ("watch-export", "export-pages"),
     ]
     for (modifier, command) in pairs {
         #expect(ModifierRules.violation(given: [modifier], isActive: active(command: nil)) != nil)

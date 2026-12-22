@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/Dicklesworthstone/beads_viewer/pkg/analysis"
 	bvcorrelation "github.com/Dicklesworthstone/beads_viewer/pkg/correlation"
@@ -44,6 +46,11 @@ type siteRequest struct {
 	// DiffSince is bv's --diff-since: the revision data/diff.json compares
 	// the workspace against. Empty writes no diff.
 	DiffSince string `json:"diff_since"`
+	// IncludeClosed is bv's --pages-include-closed, true when absent. False
+	// exports only the beads still open: the database, triage and README
+	// describe them alone, while the data companions keep the whole graph's
+	// statistics, as bv's fullStats does.
+	IncludeClosed *bool `json:"include_closed"`
 }
 
 // exportSite builds a deployable static bundle.
@@ -62,9 +69,14 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 		r.Title = "Beads"
 	}
 
-	issues, analyzer, stats := s.snapshot()
+	graphIssues, analyzer, fullStats := s.snapshot()
 	if analyzer == nil {
 		return nil, fmt.Errorf("session has no analyzer")
+	}
+	fullStats.WaitForPhase2()
+	issues, stats := graphIssues, fullStats
+	if r.IncludeClosed != nil && !*r.IncludeClosed {
+		issues, stats = openSiteIssues(graphIssues, s.readinessIndex(), robotNow())
 	}
 
 	if err := os.MkdirAll(r.OutputDir, 0o755); err != nil {
@@ -88,7 +100,6 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	//
 	// Like bv's --export-graph, triage waits for Phase 2, reads the pinned
 	// clock, and is given the git history where bv would have one (vbx-q83).
-	stats.WaitForPhase2()
 	release := s.pinClock(analyzer)
 	release()
 	var history *bvcorrelation.HistoryReport
@@ -113,12 +124,13 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	// The data/*.json companions, built first so the database and
 	// data/meta.json record which of them the viewer may fetch.
-	companions, err := s.buildSiteCompanions(issues, stats, analyzer.DataHash(), r.DiffSince, robotNow())
+	companions, err := s.buildSiteCompanions(issues, graphIssues, fullStats, analyzer.DataHash(), r.DiffSince, robotNow())
 	if err != nil {
 		return nil, fmt.Errorf("computing diff since %s: %w", r.DiffSince, err)
 	}
 	config.HasSprints = len(companions.sprints.data) > 0
 	config.HasSuggestions = len(companions.suggestions.data) > 0
+	config.HasLabels = len(companions.labels.data) > 0
 	config.HasForecast = len(companions.forecast.data) > 0
 	config.HasDiff = len(companions.diff.data) > 0
 	config.HasDrift = len(companions.drift.data) > 0
@@ -187,6 +199,26 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 		"suggested_repo":    export.SuggestRepoName(r.OutputDir),
 		"suggested_project": export.SuggestProjectName(r.OutputDir),
 	})
+}
+
+// openSiteIssues is bv's --pages-include-closed=false: the beads neither
+// closed nor tombstoned, and the graph statistics of those alone, analysed
+// under the full source's readiness as bv's export analyzer is.
+func openSiteIssues(
+	issues []model.Issue, readiness *model.ReadinessIndex, now time.Time,
+) ([]model.Issue, *analysis.GraphStats) {
+	open := make([]model.Issue, 0, len(issues))
+	for _, issue := range issues {
+		if !issue.Status.IsClosed() && !issue.Status.IsTombstone() {
+			open = append(open, issue)
+		}
+	}
+	analyzer := analysis.NewAnalyzer(open)
+	analyzer.SetNow(now)
+	analyzer.SetReadinessScope(readiness, nil)
+	stats := analyzer.AnalyzeAsync(context.Background())
+	stats.WaitForPhase2()
+	return open, stats
 }
 
 // bundleFile is one file in the built bundle.

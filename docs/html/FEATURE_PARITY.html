@@ -1559,13 +1559,13 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Static site export wizard</td>
-<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds the wizard's bundle (<code>export_site</code>) with <code>--pages-title</code>; it is <strong>not</strong> bv's bundle byte for byte. Its <code>data/*.json</code> companions <code>sprints</code>, <code>suggestions</code>, <code>forecast</code>, <code>drift</code> and <code>diff</code> (with <code>--diff-since</code>) are ported from bv's <code>buildExport*Payload</code> builders and compared byte for byte in the parity check, and recorded in the bundle's <code>has_*</code> flags (vbx-xkm6); <code>labels</code> and <code>history</code> are not yet built, nor are <code>--pages-include-closed=false</code>, <code>--pages-include-history=false</code> and <code>--watch-export</code> honoured — those three flags are refused with a message saying so. <code>README.md</code> and <code>--pages-subtitle</code> are built (vbx-v5vg)</td>
+<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds the wizard's bundle (<code>export_site</code>) with <code>--pages-title</code>; it is <strong>not</strong> bv's bundle byte for byte. Its <code>data/*.json</code> companions <code>sprints</code>, <code>suggestions</code>, <code>labels</code> (vbx-88l0), <code>forecast</code>, <code>drift</code> and <code>diff</code> (with <code>--diff-since</code>) are ported from bv's <code>buildExport*Payload</code> builders and compared byte for byte in the parity check, and recorded in the bundle's <code>has_*</code> flags (vbx-xkm6); <code>history</code> is not yet built. <code>--pages-include-closed=false</code> exports the open beads alone, with the companions reading the whole graph as bv's do, and <code>--pages-include-history</code> is accepted (vbx-88l0) — <code>=false</code> matches bv, while the default still writes no <code>data/history.json</code>. <code>README.md</code> and <code>--pages-subtitle</code> are built (vbx-v5vg)</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>
 <tr>
 <td>Static site preview / <code>--watch-export</code></td>
-<td>Preview window + live reload (the engine's preview server); <code>--watch-export</code> itself is not a <code>vbx-cli</code> command</td>
+<td>Preview window + live reload (the engine's preview server); <code>vbx-cli --export-pages DIR --watch-export</code> re-exports whenever a file the workspace was read from changes, polling them every 500 ms, and is refused beside <code>--as-of</code> with bv's text (vbx-88l0)</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>

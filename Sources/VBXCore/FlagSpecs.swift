@@ -157,6 +157,7 @@ public enum FlagSpecs {
         FlagSpec("pages-subtitle", .string, request: "subtitle"),
         FlagSpec("pages-include-closed", .optionalBool, request: "include_closed"),
         FlagSpec("pages-include-history", .optionalBool, request: "include_history"),
+        FlagSpec("watch-export", .optionalBool),
         FlagSpec("emit-script", .flag, usage: "--emit-script",
             help: ["Print a shell script for the top ready beads"]),
         FlagSpec("script-limit", .int, request: "limit"),

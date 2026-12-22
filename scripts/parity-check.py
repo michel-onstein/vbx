@@ -656,6 +656,7 @@ MODIFIER_REJECTS = tuple(
         ("robot-triage", ["--pages-subtitle", "T"]),
         ("robot-triage", ["--pages-include-closed"]),
         ("robot-triage", ["--pages-include-history"]),
+        ("robot-triage", ["--watch-export"]),
     )
 ) + (
     ("robot-forecast", ["--id", "all", "--capacity-label", "ui"], ["all", "--capacity-label", "ui"]),
@@ -1746,12 +1747,19 @@ EXPORT_COMPARISONS = [
         ({"history"}, []),
         ({"history"}, ["--diff-since", "HEAD~5"]),
         ({"history"}, ["--diff-since", "HEAD~12"]),
+        # --pages-include-closed=false (vbx-88l0): the open beads alone, the
+        # companions over the whole graph's statistics.
+        (EXPORT_ONLY, ["--pages-include-closed=false"]),
+        ({"sprints"}, ["--pages-include-closed=false"]),
+        ({"history"}, ["--pages-include-closed=false"]),
+        ({"history"}, ["--pages-include-history=false"]),
     )
 ]
 
-# The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6).
-# bv also writes labels.json and history.json, which vbx does not yet build.
-PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "forecast.json", "diff.json", "drift.json")
+# The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6,
+# vbx-88l0). bv also writes history.json, which vbx does not yet build.
+PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "labels.json", "forecast.json", "diff.json",
+                    "drift.json")
 
 SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
 GRAPH_VOLATILE = [
