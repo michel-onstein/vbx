@@ -59,6 +59,8 @@ inside it discovery reaches the repository's own `.beads`. Last, `history`, a
 git repository built at run time with deterministic commits and a drift
 baseline bv saves into it, for the diff and drift comparisons (vbx-9gl), and
 `history (vbx baseline)`, the same with the baseline vbx-cli saves (vbx-6s8),
+`history (workspace)`, two members each with its own git history under one
+`.bv/workspace.yaml`, for the export bundles' merged history (vbx-ym8e),
 and the dropped records and dropped workspace again, reached through a symlink
 with PWD spelled through it, so a path either binary prints from the working
 directory is compared as spelled (vbx-9g1). Every binary runs with PWD set to
@@ -88,6 +90,7 @@ easy half is worse than none.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -171,6 +174,10 @@ FIXTURES = [
     # follow (vbx-tgb).
     {"name": "history (beads.db only)", "history": True, "only_named": True,
      "beads_db_only": True},
+    # Two members under one `.bv/workspace.yaml`, each its own git repository,
+    # built at run time by build_workspace_history (vbx-ym8e): the export
+    # bundles' history.json, which bv merges from each member's report.
+    {"name": "history (workspace)", "workspace_history": True, "only_named": True},
     # The dropped fixtures again, each copied out of this repository and
     # reached through a symlink (vbx-9g1): both binaries run with the link as
     # their working directory and $PWD spelled through it, as from a shell
@@ -842,6 +849,18 @@ COMPARISONS = [
     for args, how in (
         (["--recipe", "closed-p3.yml", "--graph-root", "vbx-2"], {}),
         (["--recipe", "closed-p3.yml", "--graph-root", "vbx-3"], {"rejects": True}),
+    )
+] + [
+    # --graph-root beside --recipe in triage and next (vbx-amqi): bv v0.30.0
+    # extracts the root's descendants before it applies the recipe, so a
+    # root the recipe does not pick (hist-1) still answers, and the recipe
+    # selects within the subgraph.
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": only, **paths}
+    for command, paths in (("robot-triage", TRIAGE_PATHS), ("robot-next", {}))
+    for only, args in (
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
     )
 ] + [
     # Recipe-scoped runs (vbx-7d5). bv's --recipe is a global scope like
@@ -1685,6 +1704,8 @@ EXPORT_COMPARISONS = [
         ({"demo"}, ["--recipe", "actionable"]),
         ({"demo"}, ["--graph-root", "vbx-3"]),
         ({"demo"}, ["--graph-root", "no-such-bead"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
         ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
         ({"sprints"}, []),
         ({"feedback"}, []),
@@ -1742,9 +1763,9 @@ EXPORT_COMPARISONS = [
      "args": ["--diff-since", "HEAD~1"],
      "vbx_refuses": "--diff-since is not supported with --emit-script", "only": {"demo"}}
 ] + [
-    # bv's --export-pages data companions (vbx-xkm6): each data/<name>.json in
-    # PAGES_COMPANIONS, byte for byte once the envelope keys vbx does not
-    # carry are removed, and present on both sides or on neither. The sprints
+    # bv's --export-pages bundle (vbx-xkm6, vbx-zf0r): every file, present on
+    # both sides or on neither, byte for byte once the envelope keys vbx does
+    # not carry are removed (compare_pages says how). The sprints
     # fixture has sprints, the history fixture a drift baseline and the
     # commits --diff-since compares.
     {"name": f"export-pages {' '.join(args)}".strip() + f" ({'+'.join(sorted(only))})",
@@ -1762,6 +1783,8 @@ EXPORT_COMPARISONS = [
         ({"sprints"}, ["--pages-include-closed=false"]),
         ({"history"}, ["--pages-include-closed=false"]),
         ({"history"}, ["--pages-include-history=false"]),
+        ({"history (workspace)"}, []),
+        ({"history (workspace)"}, ["--pages-include-closed=false"]),
     )
 ] + [
     # bv's --agent-brief (vbx-glz9): every file of the bundle, byte for byte
@@ -1798,13 +1821,15 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--label", "parser"]),
         ({"history"}, ["--graph-root", "hist-1"]),
         ({"history"}, ["--recipe", "actionable"]),
+        # --graph-root beside --recipe (vbx-amqi): the brief's triage, its
+        # capacity section and hygiene suggestions are bv's.
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
+        # A multi-repository workspace (vbx-ym8e): history.json merged from
+        # each member's own repository.
+        ({"history (workspace)"}, []),
     )
 ]
-
-# The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6,
-# vbx-88l0, and the time-travel history of vbx-t1x1).
-PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "labels.json", "forecast.json",
-                    "history.json", "diff.json", "drift.json")
 
 SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
 GRAPH_VOLATILE = [
@@ -2624,28 +2649,28 @@ assert len(HISTORY_COMMITS) == HISTORY_COMMIT_COUNT, "HISTORY_COMMIT_COUNT is st
 HISTORY_BASELINE_DAY = 4
 
 
-def history_stamp(day: int) -> str:
-    return f"2026-08-{day:02d}T10:00:00Z"
+def history_stamp(day: int, hour: int = 10) -> str:
+    return f"2026-08-{day:02d}T{hour:02d}:00:00Z"
 
 
-def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]]) -> str:
+def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]], hour: int = 10) -> str:
     """The beads file as it stands on `day`; statuses maps an id to its
-    status and the day it last changed."""
+    status and the day it last changed. `hour` is the hour of every stamp."""
     lines = []
     for bead_id, title, labels, priority, since, blockers in HISTORY_BEADS:
         if since > day:
             continue
         status, changed = statuses.get(bead_id, ("open", since))
         record = {"id": bead_id, "title": title, "status": status, "issue_type": "task",
-                  "priority": priority, "created_at": history_stamp(since),
-                  "updated_at": history_stamp(changed), "labels": labels}
+                  "priority": priority, "created_at": history_stamp(since, hour),
+                  "updated_at": history_stamp(changed, hour), "labels": labels}
         if status == "closed":
-            record["closed_at"] = history_stamp(changed)
+            record["closed_at"] = history_stamp(changed, hour)
         if status == "tombstone":
-            record |= {"deleted_at": history_stamp(changed), "deleted_by": "ada",
+            record |= {"deleted_at": history_stamp(changed, hour), "deleted_by": "ada",
                        "delete_reason": "abandoned", "original_type": "task"}
         dependencies = [{"issue_id": bead_id, "depends_on_id": blocker, "type": "blocks",
-                         "created_at": history_stamp(start)}
+                         "created_at": history_stamp(start, hour)}
                         for blocker, start in blockers if start <= day]
         if dependencies:
             record["dependencies"] = dependencies
@@ -2666,35 +2691,7 @@ def build_history_workspace(destination: Path, saver: str | None) -> Path:
     """
     if destination.exists():
         shutil.rmtree(destination)
-    destination.mkdir(parents=True)
-    quiet = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
-
-    def git(*args: str, env: dict[str, str] | None = None) -> None:
-        subprocess.run(["git", *args], cwd=destination, check=True, capture_output=True,
-                       env=dict(os.environ, **quiet, **(env or {})))
-
-    git("init", "-q", "-b", "main")
-    statuses: dict[str, tuple[str, int]] = {}
-    baseline_beads = None
-    for day, author, message, changes, files in HISTORY_COMMITS:
-        for bead_id, status in changes.items():
-            statuses[bead_id] = (status, day)
-        beads = history_beads_jsonl(day, statuses)
-        (destination / ".beads").mkdir(exist_ok=True)
-        (destination / ".beads" / "issues.jsonl").write_text(beads)
-        if day == HISTORY_BASELINE_DAY:
-            baseline_beads = beads
-        for relative, version in files.items():
-            path = destination / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f"{relative} version {version}\n")
-        git("add", "-A")
-        name, email = HISTORY_AUTHORS[author]
-        when = history_stamp(day)
-        git("commit", "-q", "-m", message, env={
-            "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": when,
-            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email,
-            "GIT_COMMITTER_DATE": when})
+    baseline_beads = build_history_repository(destination, HISTORY_COMMITS)
 
     if saver and baseline_beads is not None:
         saved = destination.parent / f"{destination.name}-baseline"
@@ -2707,6 +2704,66 @@ def build_history_workspace(destination: Path, saver: str | None) -> Path:
             raise RuntimeError(f"{saver} could not save the history baseline: {err.strip()}")
         (destination / ".bv").mkdir(exist_ok=True)
         shutil.copy(saved / ".bv" / "baseline.json", destination / ".bv" / "baseline.json")
+    return destination
+
+
+def build_history_repository(destination: Path, commits: list, hour: int = 10) -> str | None:
+    """Creates a git repository at `destination` whose history is `commits`
+    (HISTORY_COMMITS' shape), each at `hour` on its day. Returns the beads as
+    they stood on HISTORY_BASELINE_DAY, or None when no commit fell on it."""
+    destination.mkdir(parents=True)
+    quiet = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+
+    def git(*args: str, env: dict[str, str] | None = None) -> None:
+        subprocess.run(["git", *args], cwd=destination, check=True, capture_output=True,
+                       env=dict(os.environ, **quiet, **(env or {})))
+
+    git("init", "-q", "-b", "main")
+    statuses: dict[str, tuple[str, int]] = {}
+    baseline_beads = None
+    for day, author, message, changes, files in commits:
+        for bead_id, status in changes.items():
+            statuses[bead_id] = (status, day)
+        beads = history_beads_jsonl(day, statuses, hour)
+        (destination / ".beads").mkdir(exist_ok=True)
+        (destination / ".beads" / "issues.jsonl").write_text(beads)
+        if day == HISTORY_BASELINE_DAY:
+            baseline_beads = beads
+        for relative, version in files.items():
+            path = destination / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{relative} version {version}\n")
+        git("add", "-A")
+        name, email = HISTORY_AUTHORS[author]
+        when = history_stamp(day, hour)
+        git("commit", "-q", "-m", message, env={
+            "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": when,
+            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email,
+            "GIT_COMMITTER_DATE": when})
+    return baseline_beads
+
+
+# The multi-repository history workspace (vbx-ym8e): `api` is the history
+# repository whole, `web` its first nine commits four hours later each day,
+# so the two members' commits interleave by date and both hold local ids
+# (`hist-1`) the workspace namespaces apart (`api-hist-1`, `web-hist-1`).
+WORKSPACE_HISTORY_YAML = (
+    "name: History workspace\nrepos:\n"
+    "  - name: api\n    path: api\n    prefix: \"api-\"\n"
+    "  - name: web\n    path: web\n    prefix: \"web-\"\n")
+WORKSPACE_HISTORY_WEB_COMMITS = 9
+
+
+def build_workspace_history(destination: Path) -> Path:
+    """Builds the multi-repository history workspace at `destination`: a
+    `.bv/workspace.yaml` over two members, each its own git repository with
+    its own history. The root is no repository. Returns the root."""
+    if destination.exists():
+        shutil.rmtree(destination)
+    (destination / ".bv").mkdir(parents=True)
+    (destination / ".bv" / "workspace.yaml").write_text(WORKSPACE_HISTORY_YAML)
+    build_history_repository(destination / "api", HISTORY_COMMITS)
+    build_history_repository(destination / "web", HISTORY_COMMITS[:WORKSPACE_HISTORY_WEB_COMMITS], 14)
     return destination
 
 
@@ -3155,37 +3212,154 @@ def pages_companion_bytes(path: Path) -> str | None:
     return text
 
 
+def pages_files(root: Path) -> set[str]:
+    """Every file of a bundle, as a path relative to it."""
+    return {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+
+
+def sqlite_rows(path: Path) -> dict[str, list[tuple]]:
+    """A database's content, table by table, without the export_meta rows
+    holding the envelope keys vbx does not carry. The statistics tables are
+    content too: ANALYZE counts the rows, so a missing row shows there."""
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        tables = [name for (name,) in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        content = {"sqlite_master": sorted(connection.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall(), key=repr)}
+        for table in tables:
+            rows = connection.execute(f'SELECT * FROM "{table}"').fetchall()
+            if table == "export_meta":
+                rows = [row for row in rows if row[0] not in ENVELOPE_ONLY_KEYS]
+            content[table] = sorted(rows, key=repr)
+        return content
+    finally:
+        connection.close()
+
+
+def sqlite_differences(left: Path, right: Path) -> list[str]:
+    """What separates two exported databases, compared by content."""
+    a, b = sqlite_rows(left), sqlite_rows(right)
+    found = []
+    for table in sorted(set(a) | set(b)):
+        if table not in a or table not in b:
+            found.append(f"table {table}: only on the {'bv' if table not in a else 'vbx'} side")
+            continue
+        only_vbx = [row for row in a[table] if row not in b[table]]
+        only_bv = [row for row in b[table] if row not in a[table]]
+        if only_vbx or only_bv:
+            found.append(f"table {table}: {len(only_vbx)} row(s) only on the vbx side"
+                         f" ({repr(only_vbx[:1])[:200]}), {len(only_bv)} only on bv's"
+                         f" ({repr(only_bv[:1])[:200]})")
+    return found
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# The service worker's offline manifest: each asset's path and the SHA-256 of
+# its bytes, and a cache revision hashed over the template and the manifest.
+WORKER_MANIFEST = re.compile(r"const OFFLINE_ASSETS = (\[.*?\]);")
+WORKER_REVISION = re.compile(r"const CACHE_REVISION = '([0-9a-f]+)';")
+
+
+def pages_derived_text(name: str, root: Path) -> tuple[str, list[str]]:
+    """A bundle file whose bytes are hashes of other files, with each hash
+    checked against the files of its own bundle and then masked.
+
+    The database carries the envelope's source_authority, which vbx does not
+    port (ENVELOPE_ONLY_KEYS), so its bytes — and every hash taken of them —
+    differ from bv's however equal its content is. What is compared instead
+    is that each hash is the right one for the bundle it is in, and that the
+    rest of the file is bv's byte for byte."""
+    path = root / name
+    text = path.read_text()
+    wrong: list[str] = []
+    if name.endswith(".sqlite3.config.json"):
+        config = json.loads(text)
+        database = root / name.removesuffix(".config.json")
+        if not config.get("chunked") and database.exists():
+            if config.get("hash") != sha256_file(database):
+                wrong.append(f"{name}: hash is not the SHA-256 of {database.name}")
+            if config.get("total_size") != database.stat().st_size:
+                wrong.append(f"{name}: total_size is not the size of {database.name}")
+        config["hash"] = config["total_size"] = "<checked>"
+        return json.dumps(config, sort_keys=True), wrong
+    if name == "coi-serviceworker.js":
+        manifest = WORKER_MANIFEST.search(text)
+        revision = WORKER_REVISION.search(text)
+        if not manifest or not revision:
+            return text, [f"{name}: no offline manifest"]
+        assets = json.loads(manifest.group(1))
+        for asset in assets:
+            target = root / asset["path"]
+            if not target.exists() or asset["sha256"] != sha256_file(target):
+                wrong.append(f"{name}: the manifest's hash of {asset['path']} is not that file's")
+            asset["sha256"] = "<checked>"
+        template = (text[:manifest.start(1)] + "[]" + text[manifest.end(1):]).replace(
+            revision.group(0), "const CACHE_REVISION = 'development';")
+        expected = hashlib.sha256(template.encode() + manifest.group(1).encode()).hexdigest()
+        if revision.group(1) != expected:
+            wrong.append(f"{name}: CACHE_REVISION is not the hash of the worker and its manifest")
+        return (text[:manifest.start(1)] + json.dumps(assets) + text[manifest.end(1):]).replace(
+            revision.group(1), "<checked>"), wrong
+    return text, wrong
+
+
 def compare_pages(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
-    """Every difference between the two sites' data companions."""
+    """Every difference between the two sites: every file of the bundle,
+    present on both sides or on neither, and byte for byte — but for the
+    envelope keys vbx does not carry (ENVELOPE_ONLY_KEYS) and what they move.
+    data/*.json drop those keys; the database is compared by content without
+    them; the two files of hashes over it are checked for each side's own
+    bundle and the rest compared byte for byte (pages_derived_text)."""
     found: list[str] = []
     with tempfile.TemporaryDirectory(prefix="vbx-parity-pages-") as scratch:
         runs = {}
         for side, binary in (("vbx", vbx), ("bv", bv)):
             out = Path(scratch) / side
             status, _, stderr = run(binary, ["--export-pages", str(out), *entry["args"]], workspace)
-            runs[side] = (status, stderr.strip(), out / "data")
-        (vs, ve, vdata), (bs, be, bdata) = runs["vbx"], runs["bv"]
+            runs[side] = (status, stderr.strip(), out)
+        (vs, ve, vroot), (bs, be, broot) = runs["vbx"], runs["bv"]
         if vs != bs:
             found.append(f"exit {vs} vs {bs}: {ve!r} vs {be!r}")
             return found
-        for name in PAGES_COMPANIONS:
-            left = pages_companion_bytes(vdata / name)
-            right = pages_companion_bytes(bdata / name)
-            if (left is None) != (right is None):
-                found.append(f"data/{name}: " + ("absent" if left is None else "written")
-                             + " on the vbx side, " + ("absent" if right is None else "written")
-                             + " on the bv side")
-            elif left != right:
-                try:
-                    differences = describe_differences(json.loads(left), json.loads(right))
-                except json.JSONDecodeError:
-                    differences = []
-                found.extend(f"data/{name}{d}" for d in differences)
-                if not differences:
-                    column = next((i for i, (x, y) in enumerate(zip(left, right)) if x != y),
-                                  min(len(left), len(right)))
-                    found.append(f"data/{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
-                                 f" vs {right[max(0, column - 60):column + 80]!r}")
+        vfiles, bfiles = pages_files(vroot), pages_files(broot)
+        found.extend(f"{name}: written on the vbx side, absent on the bv side"
+                     for name in sorted(vfiles - bfiles))
+        found.extend(f"{name}: absent on the vbx side, written on the bv side"
+                     for name in sorted(bfiles - vfiles))
+        for name in sorted(vfiles & bfiles):
+            if (vroot / name).read_bytes() == (broot / name).read_bytes():
+                continue
+            if name.endswith(".sqlite3"):
+                found.extend(f"{name} {d}" for d in sqlite_differences(vroot / name, broot / name))
+                continue
+            if name.endswith(".sqlite3.config.json") or name == "coi-serviceworker.js":
+                (left, wrong_left), (right, wrong_right) = (
+                    pages_derived_text(name, vroot), pages_derived_text(name, broot))
+                found.extend(f"vbx side: {w}" for w in wrong_left)
+                found.extend(f"bv side: {w}" for w in wrong_right)
+            elif name.startswith("data/") and name.endswith(".json"):
+                left = pages_companion_bytes(vroot / name)
+                right = pages_companion_bytes(broot / name)
+                if left != right:
+                    try:
+                        differences = describe_differences(json.loads(left), json.loads(right))
+                    except json.JSONDecodeError:
+                        differences = []
+                    found.extend(f"{name}{d}" for d in differences)
+                    if differences:
+                        continue
+            else:
+                left = (vroot / name).read_bytes().decode(errors="replace")
+                right = (broot / name).read_bytes().decode(errors="replace")
+            if left != right:
+                column = next((i for i, (x, y) in enumerate(zip(left, right)) if x != y),
+                              min(len(left), len(right)))
+                found.append(f"{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
+                             f" vs {right[max(0, column - 60):column + 80]!r}")
     return found
 
 
@@ -3491,6 +3665,14 @@ def main() -> int:
     differed = missing = 0
     with tempfile.TemporaryDirectory(prefix="vbx-parity-") as scratch:
         for fixture in fixtures:
+            if fixture.get("workspace_history"):
+                workspace = build_workspace_history(Path(scratch) / "history-workspace")
+                d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
+                                         fixture["name"], args.verbose,
+                                         fixture.get("only_named", False), args.jobs)
+                differed += d
+                missing += m
+                continue
             if fixture.get("history"):
                 # Compared against bv only when it is the engine's: an older
                 # bv would write an older baseline. vbx-cli saves the other

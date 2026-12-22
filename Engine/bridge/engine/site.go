@@ -65,21 +65,31 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	if r.OutputDir == "" {
 		return nil, fmt.Errorf("export_site requires a non-empty \"output_dir\"")
 	}
-	// bv's README is headed by the title as given, so keep it before the
-	// viewer's default is applied.
-	readmeTitle := r.Title
-	if r.Title == "" {
-		r.Title = "Beads"
-	}
+	// bv's README, database and viewer read the title as given: without
+	// --pages-title the viewer keeps its own heading.
+	title := r.Title
 
+	v, err := s.view(scopeRequest{})
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.graphScopeFor(scopeRequest{})
+	if err != nil {
+		return nil, err
+	}
+	plan, err := s.triagePlan(triageRequest{}, v, g)
+	if err != nil {
+		return nil, err
+	}
 	graphIssues, analyzer, fullStats := s.snapshot()
 	if analyzer == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
 	fullStats.WaitForPhase2()
+	now := robotNow()
 	issues, stats := graphIssues, fullStats
 	if r.IncludeClosed != nil && !*r.IncludeClosed {
-		issues, stats = openSiteIssues(graphIssues, s.readinessIndex(), robotNow())
+		issues, stats = openSiteIssues(graphIssues, s.readinessIndex(), now)
 	}
 
 	if err := os.MkdirAll(r.OutputDir, 0o755); err != nil {
@@ -98,37 +108,66 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 		}
 	}
 
-	// The full-source readiness authority, so a bead blocked only by a
-	// tombstone is as ready in the export as it is everywhere else.
-	//
-	// Like bv's --export-graph, triage waits for Phase 2, reads the pinned
-	// clock, and is given the git history where bv would have one (vbx-q83).
-	release := s.pinClock(analyzer)
-	release()
-	var history *bvcorrelation.HistoryReport
-	//
-	// bv v0.30.0 gives the graph its history under a pinned clock too: the
-	// export reads the correlation report directly and not through triage's
+	// bv's export triage: the actionable beads it exports, grouped by track
+	// and by label, ranked with the bounded triage history, the feedback
+	// weights and the full-source readiness — so a bead blocked only by a
+	// tombstone is as ready in the export as it is everywhere else — with
+	// unproven claims gated and the drift alerts merged in.
+	// Its velocity is always the whole graph's, which bv's VelocityIssues
+	// names outright: left unset, the ranking would measure the closure
+	// rate of the open beads alone, and find none.
+	plan.velocity = g.velocityOrIssues()
+	triage, _ := s.fullTriageResult(priorityBriefRequest{}, g, plan, issues, true, nil, now)
+
+	// The interactive graph is the app's addition — bv's --export-pages
+	// writes none. bv's --export-graph gives it the correlation history,
+	// under a pinned clock too, read directly and not through triage's
 	// bounded walk, so SOURCE_DATE_EPOCH skips nothing here.
+	var history *bvcorrelation.HistoryReport
 	if dir := s.projectDir(); r.InteractiveGraph && dir != "" && correlation.ValidateRepository(dir) == nil {
 		history, _ = s.boundedHistory(issues, defaultHistoryLimit)
 	}
-	triage := analysis.ComputeTriageWithOptionsAndTime(
-		issues, analysis.TriageOptions{
-			WaitForPhase2: true,
-			Readiness:     s.readinessIndex(),
-			History:       history,
-		}, robotNow())
+
+	// bv's robot envelope, which the database's export_meta and every
+	// data/*.json the exporter writes carry. vbx has no source-authority
+	// report (ADR-023), so a complete load says the one thing the exporter
+	// reads from it — without it every claim action is withheld.
+	envelopeBytes, err := s.envelope(struct{}{}, v.dataHash, v.scope, envelopeFull)
+	if err != nil {
+		return nil, fmt.Errorf("encoding export source authority: %w", err)
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(envelopeBytes, &envelope); err != nil {
+		return nil, err
+	}
+	if s.claimsProven() {
+		envelope["source_authority"] = json.RawMessage(`{"claim_safe":true}`)
+	}
+
 	exporter := export.NewSQLiteExporter(pointers, deps, stats, &triage)
 	config := export.DefaultSQLiteExportConfig()
 	config.OutputDir = r.OutputDir
-	config.Title = r.Title
+	config.Title = title
 	config.IncludeRobotOutputs = r.IncludeRobotOutputs
+	config.Readiness = s.readinessIndex()
+	config.ReadinessAt = now
+	config.RobotEnvelope = envelope
+	config.Feedback = s.feedbackBlock()
+	if v.asOf != nil && v.asOf.commit != "" {
+		exporter.SetGitHash(v.asOf.commit)
+	} else if commit, _, _ := workspaceGitInfo(s.projectDir()); commit != "" {
+		exporter.SetGitHash(commit)
+	}
+	// The ETA context is the whole graph's, as bv's forecast builds it, so
+	// an export of the open beads keeps the closed ones' velocity.
+	if len(issues) > 0 {
+		config.ETAContext = analysis.NewETAContext(g.velocityOrIssues(), fullStats, now.UTC())
+	}
 
 	// The data/*.json companions, built first so the database and
 	// data/meta.json record which of them the viewer may fetch.
 	companions, err := s.buildSiteCompanions(issues, graphIssues, fullStats, analyzer.DataHash(), r.DiffSince,
-		r.IncludeHistory == nil || *r.IncludeHistory, robotNow())
+		r.IncludeHistory == nil || *r.IncludeHistory, now)
 	if err != nil {
 		return nil, fmt.Errorf("computing diff since %s: %w", r.DiffSince, err)
 	}
@@ -150,7 +189,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	warnings := []string{}
 	if export.HasEmbeddedAssets() {
-		if err := export.CopyEmbeddedAssetsWithSubtitle(r.OutputDir, r.Title, r.Subtitle); err != nil {
+		if err := export.CopyEmbeddedAssetsWithSubtitle(r.OutputDir, title, r.Subtitle); err != nil {
 			return nil, fmt.Errorf("copying viewer assets: %w", err)
 		}
 	} else {
@@ -164,7 +203,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	// README.md, as bv writes it beside the viewer.
 	if err := os.WriteFile(filepath.Join(r.OutputDir, "README.md"),
-		[]byte(siteREADME(readmeTitle, &triage, stats)), 0o644); err != nil {
+		[]byte(siteREADME(title, &triage, stats)), 0o644); err != nil {
 		warnings = append(warnings, "README: "+err.Error())
 	}
 
@@ -174,10 +213,10 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 			Stats:       stats,
 			Triage:      &triage,
 			History:     history,
-			Title:       r.Title,
+			Title:       viewerTitle(title),
 			DataHash:    analyzer.DataHash(),
 			Path:        filepath.Join(r.OutputDir, "graph.html"),
-			ProjectName: r.Title,
+			ProjectName: viewerTitle(title),
 		})
 		if err != nil {
 			warnings = append(warnings, "interactive graph: "+err.Error())
@@ -196,7 +235,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	files, total := bundleContents(r.OutputDir)
 	return json.Marshal(map[string]any{
 		"output_dir":        r.OutputDir,
-		"title":             r.Title,
+		"title":             viewerTitle(title),
 		"issue_count":       len(issues),
 		"files":             files,
 		"total_bytes":       total,
@@ -204,6 +243,15 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 		"suggested_repo":    export.SuggestRepoName(r.OutputDir),
 		"suggested_project": export.SuggestProjectName(r.OutputDir),
 	})
+}
+
+// viewerTitle is the heading the viewer shows: the title given, or its
+// template's own when none is.
+func viewerTitle(title string) string {
+	if title == "" {
+		return "Beads Viewer"
+	}
+	return title
 }
 
 // openSiteIssues is bv's --pages-include-closed=false: the beads neither

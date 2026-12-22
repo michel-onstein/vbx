@@ -40,6 +40,11 @@ type sourceLoad struct {
 	name       string
 	repoPath   string
 	sourcePath string
+	// repoRoot and prefix are a workspace member's resolved directory and id
+	// prefix — bv's RobotSourceReport.RepoRoot and RepoPrefix — which the
+	// time-travel history needs to find each member's repository.
+	repoRoot string
+	prefix   string
 	// disabled is a workspace member the configuration switched off: listed,
 	// but counted in nothing.
 	disabled bool
@@ -84,6 +89,8 @@ func workspaceSourceLoads(results []workspace.LoadResult) []sourceLoad {
 			name:       result.RepoName,
 			repoPath:   result.RepoPath,
 			sourcePath: result.SourcePath,
+			repoRoot:   result.RepoRoot,
+			prefix:     result.Prefix,
 			disabled:   result.Disabled,
 			failed:     result.Error != nil,
 			stale:      len(result.AuthorityWarnings) > 0,

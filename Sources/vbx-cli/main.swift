@@ -1018,7 +1018,9 @@ func exportPagesRequest(_ options: Options, path: String) -> [String: Any] {
     if case .bool(let include)? = options.values["pages-include-closed"] { request["include_closed"] = include }
     if case .bool(let include)? = options.values["pages-include-history"] { request["include_history"] = include }
     request["include_robot_outputs"] = true
-    request["interactive_graph"] = true
+    // bv's --export-pages writes no graph.html; the interactive graph is
+    // the app's wizard's option.
+    request["interactive_graph"] = false
     return request
 }
 

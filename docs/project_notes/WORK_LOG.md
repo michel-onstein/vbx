@@ -5,6 +5,43 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — A multi-repository workspace's bundles carry bv's `history.json` (vbx-ym8e)
+
+`--export-pages` and `--agent-brief` over a `.bv/workspace.yaml` workspace now write the time-travel history, as
+bv v0.30.0 does: one correlation report per member, walked in the member's own repository over its local ids and
+qualified back to the workspace's (`generateWorkspaceCorrelationReport`), orphan commits detected per repository
+(`detectWorkspaceOrphans`), the members' sprints with their bead ids qualified (`loadSprintsForContext`), and the
+timeline in each repository's topological order, the repositories interleaved by date. The port is
+`site_history_workspace.go`, cut to what an unscoped export reaches (no `--repo` or `--as-of`). `parity-check.py`
+gains the `history (workspace)` fixture — two members, each its own git repository, whose commits interleave — and
+compares both bundles over it, byte for byte; they match.
+Tests: `TestWorkspaceTimeTravelHistoryMergesEveryMember`, `TestWorkspaceExportsWriteTheTimeTravelHistory`.
+
+## 2026-12-22 — `vbx-cli --export-pages` writes bv's bundle, and every file of it is compared (vbx-zf0r)
+
+`export_site` now builds the bundle as bv v0.30.0's `--export-pages` does. Its triage is bv's export triage
+(`fullTriageResult`, factored out of the briefs' `briefTriageResult`): actionable only, grouped by track and label,
+ranked over the exported beads with the whole graph's velocity, the bounded git-history walk and the drift alerts —
+so the history no longer rides on `interactive_graph`, which `vbx-cli` stops asking for (bv writes no `graph.html`).
+The exporter is given bv's robot envelope, the full-source readiness and its clock, the feedback, HEAD's commit
+(`git_commit`, through go-git) and the whole graph's ETA context; an untitled bundle keeps the viewer's own heading
+rather than "Beads". bv's `version.Version` is set from the pinned module, not the engine's untagged build, so the
+viewer's asset URLs carry `v0.30.0` and not `v0.30.0-dev+<rev>`. `compare_pages` in `parity-check.py` compares every
+file of the bundle on every pages run: bytes, except where the envelope's `source_authority` moves them — the
+database by content, the config and service worker after checking each hash against its own bundle. All 17
+workspaces match.
+Tests: `TestExportSiteTriageHistoryWithoutTheGraph`, `TestBVVersionIsThePinnedModules`, `test_pages_bundle_files`.
+
+## 2026-12-22 — `--graph-root` beside `--recipe` matches bv in triage, next and the briefs (vbx-amqi)
+
+`triagePlan` now roots the plan the way bv v0.30.0's dispatch context does — the root's descendants first, the recipe
+within them — instead of cutting a subgraph out of the recipe's scope, so a root the recipe does not pick answers
+rather than being refused, and the envelope, capacity and hygiene sections are the subgraph's. Drift under a root is
+measured over the rooted scope for triage as it already was for the agent brief. `parity-check.py` compares
+`--robot-triage`, `--robot-next`, `--priority-brief` and `--agent-brief` with `--graph-root` and `--recipe` over the
+demo and history fixtures; all 17 workspaces match. See BUGS.md, 2026-12-22.
+Tests: `TestGraphRootUnderARecipeIsExtractedBeforeTheRecipeInTriage`.
+
 ## 2026-12-22 — `vbx-cli --agent-brief` takes `--label`, `--recipe` and `--graph-root` (vbx-i8ak)
 
 `vbx-cli` stops refusing the three scope flags beside `--agent-brief`. bv's bundle reads one dispatch context whose

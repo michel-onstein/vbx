@@ -1081,7 +1081,7 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	v = plan.view
+	v, g = plan.view, plan.scope
 
 	opts := plan.options(s, r)
 	opts.TopN = r.MaxResults
@@ -1142,34 +1142,44 @@ type triageRun struct {
 }
 
 // triagePlan is the half of bv's handleRobotTriage and handleRobotNext that
-// precedes the ranking: the graph, the --graph-root validated against the
-// scope and extracted from the topology the scope selected from, and the
-// velocity set narrowed to it.
+// precedes the ranking: the graph, the velocity set and the history set.
+//
+// bv v0.30.0 makes --graph-root a scope of the dispatch context: its
+// scopeLoadedIssues extracts the root's descendants before the recipe is
+// applied, so triage's own extraction never runs (ctx.GraphRoot already names
+// the root). Under a root the plan is therefore the rooted scope's — the
+// view and graph scope of the request with its root — and not the unrooted
+// ones with a subgraph cut out of them afterwards, which validated the root
+// against the recipe's picks and refused one the recipe left out (vbx-amqi).
 func (s *Session) triagePlan(r triageRequest, v robotView, g graphScope) (triageRun, error) {
-	run := triageRun{view: v, graph: g.issues, historyIssues: g.issues, velocity: g.velocityIssues(), scope: g}
-	if r.GraphRoot == "" {
-		return run, nil
-	}
 	root := strings.TrimSpace(r.GraphRoot)
-	if !g.rootInScope(root) {
-		return triageRun{}, errRootNotFound(root)
+	if root == "" {
+		return triageRun{view: v, graph: g.issues, historyIssues: g.issues, velocity: g.velocityIssues(), scope: g}, nil
 	}
-	subgraph, found := descendantSubgraph(g.rootSource, root)
-	if !found {
-		return triageRun{}, errRootNotFound(root)
+	if strings.TrimSpace(r.scopeRequest.GraphRoot) != root {
+		sc := r.scopeRequest
+		sc.GraphRoot = root
+		var err error
+		if v, err = s.view(sc); err != nil {
+			return triageRun{}, err
+		}
+		if g, err = s.graphScopeFor(sc); err != nil {
+			return triageRun{}, err
+		}
 	}
-	run.root = root
-	run.graph = g.rootSource
-	run.view = v.withGraphRoot(root, subgraph)
-	run.velocity = velocityWithinSubgraph(run.velocity, subgraph, root)
-	// bv hands the history walk the context's own graph, which under a root
-	// is the subgraph unless a recipe kept its topology.
-	if !g.recipe || len(g.rootSource) == 0 {
-		run.historyIssues = subgraph
-	} else {
-		run.historyIssues = g.rootSource
+	return triageRun{
+		view: v, graph: g.issues, historyIssues: g.issues, velocity: g.velocityIssues(),
+		scope: g, root: root,
+	}, nil
+}
+
+// rootedScope is the request's scope with the plan's --graph-root, which is
+// bv's dispatch context: what drift and the briefs' other sections read.
+func (run triageRun) rootedScope(sc scopeRequest) scopeRequest {
+	if run.root != "" {
+		sc.GraphRoot = run.root
 	}
-	return run, nil
+	return sc
 }
 
 // options is the part of bv's TriageOptions that triage and next build
@@ -1196,24 +1206,6 @@ func (run triageRun) seedHash() string {
 		return ""
 	}
 	return run.view.dataHash
-}
-
-// velocityWithinSubgraph is bv's filterVelocityIssuesToSubgraph: under a root
-// the velocity is the root's descendants', in the velocity set's own order.
-func velocityWithinSubgraph(velocity, subgraph []model.Issue, root string) []model.Issue {
-	if len(velocity) == 0 || root == "" {
-		return velocity
-	}
-	keep := make(map[string]bool, len(subgraph))
-	for _, issue := range subgraph {
-		keep[issue.ID] = true
-	}
-	if sub, ok := descendantSubgraph(velocity, root); ok {
-		for _, issue := range sub {
-			keep[issue.ID] = true
-		}
-	}
-	return pickVisited(velocity, keep)
 }
 
 // hasOpenIssues reports whether there is anything left to triage.
@@ -1840,30 +1832,13 @@ func (s *Session) graph() ([]byte, error) {
 
 // attachDriftAlerts is bv v0.30.0's attachDriftAlertsToTriage call in
 // handleRobotTriage: the drift alerts, measured over the scope the triage ran
-// in, join triage.alerts. A --graph-root narrows the candidates to the root's
-// subtree first, as bv narrows its context's. Drift that cannot be measured
+// in, join triage.alerts. Under a --graph-root that is the rooted scope, as
+// bv's dispatch context is (vbx-amqi). Drift that cannot be measured
 // (no project directory) leaves the alerts as triage built them, as bv does.
 func (s *Session) attachDriftAlerts(
 	result *analysis.TriageResult, r triageRequest, plan triageRun, weights *analysis.Weights,
 ) *driftRun {
-	narrow := func(g graphScope) graphScope {
-		if plan.root == "" {
-			return g
-		}
-		subgraph, ok := descendantSubgraph(g.rootSource, plan.root)
-		if !ok {
-			return g
-		}
-		subset := make(map[string]bool, len(subgraph))
-		for _, issue := range subgraph {
-			if g.candidates == nil || g.candidates[issue.ID] {
-				subset[issue.ID] = true
-			}
-		}
-		g.candidates = subset
-		return g
-	}
-	run, err := s.computeDriftNarrowed(r.scopeRequest, false, narrow, weights)
+	run, err := s.computeDriftNarrowed(plan.rootedScope(r.scopeRequest), false, nil, weights)
 	if err != nil || run == nil || run.result == nil {
 		return nil
 	}

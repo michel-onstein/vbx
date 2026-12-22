@@ -4,6 +4,22 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-22 — `--graph-root` beside `--recipe` was rooted after the recipe in triage, next and the briefs (vbx-amqi)
+
+**Symptom:** on the history fixture `--robot-triage --graph-root hist-1 --recipe actionable` exited 1 with "Root
+issue not found: hist-1" where bv answers, and on the demo `--graph-root vbx-3 --recipe actionable` gave a different
+triage `scope_hash`, and the priority and agent briefs a different capacity section and hygiene suggestions.
+**Cause:** `triagePlan` kept bv's older triage-only root handling: it took the recipe-scoped view and graph scope,
+checked the root against the beads the recipe credits unblocks to — which leaves out a closed root such as hist-1 —
+and cut the subgraph out afterwards. bv v0.30.0's `scopeLoadedIssues` extracts the root's descendants *before* the
+recipe, for every robot command, so handleRobotTriage's own extraction never runs. **Fix:** under a root,
+`triagePlan` builds the rooted view and graph scope (the request's scope with its `--graph-root`), and triage, next,
+drift and both briefs read that; the briefs name no root to the analysis, as bv's do. The subgraph-narrowing helpers
+it made dead (`velocityWithinSubgraph`, `rootInScope`, `graphScope.rootSource`) are gone. **Regression test:**
+`TestGraphRootUnderARecipeIsExtractedBeforeTheRecipeInTriage` (`data_hash_test.go`); `parity-check.py` compares
+`--robot-triage`, `--robot-next`, `--priority-brief` and `--agent-brief` with `--graph-root` and `--recipe` over the
+demo and history fixtures.
+
 ## 2026-12-21 — TOON nested an object under an anyOf list item one level too deep (vbx-qhsr)
 
 **Symptom:** `vbx-cli --robot-schema --format toon` differed from bv's by 106 bytes: under an `anyOf` list of

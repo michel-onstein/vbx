@@ -27,9 +27,9 @@ import (
 // Every git read goes through the correlator and objgit (ADR-027) — the
 // timeline's order too, which bv takes from `git log --topo-order`.
 //
-// Only a single-repository workspace has one here. bv also builds it for a
-// multi-repository workspace from each member's report; vbx's history
-// commands do not read a workspace yet, so neither does this (vbx-t1x1).
+// A multi-repository workspace's is built from each member's report, walked
+// in the member's own repository and merged (site_history_workspace.go,
+// vbx-ym8e).
 
 // timeTravelCommitLimit is bv's: how many commits the history walks.
 const timeTravelCommitLimit = 500
@@ -179,19 +179,61 @@ type TimeTravelHistory struct {
 // An error is bv's "failed to generate history" — the file is not written.
 func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTravelHistory, error) {
 	commitLimit := timeTravelCommitLimit
-	place, err := s.historyPlace()
-	if err != nil {
-		return nil, err
-	}
-	if err := correlation.ValidateRepositoryWithBeadsDir(place.workDir, place.beadsDir); err != nil {
-		return nil, err
-	}
 	opts := correlation.CorrelatorOptions{Limit: commitLimit}
-	report, _, err := s.historyReport(issues, opts, false, false)
-	if err != nil {
-		return nil, err
+	s.mu.RLock()
+	kind, members := s.kind, s.sourceLoads
+	s.mu.RUnlock()
+
+	// The report, the repositories whose `git log --topo-order` orders the
+	// timeline, the sprints, and the orphan report, from one repository or
+	// from each member of a workspace.
+	var (
+		report    *correlation.HistoryReport
+		repoRoots []string
+		sprints   func() ([]model.Sprint, error)
+		orphans   func(enforceScope bool, exported map[string]bool, now time.Time) *correlation.OrphanReport
+	)
+	if kind == "workspace" {
+		sources, prefixFiles := workspaceHistorySources(members)
+		var err error
+		if report, err = s.workspaceHistoryReport(sources, prefixFiles, issues, fullIssues, commitLimit); err != nil {
+			return nil, err
+		}
+		seen := map[string]bool{}
+		for _, ws := range sources {
+			if root := filepath.Clean(ws.repoRoot); root != "" && !seen[root] {
+				seen[root] = true
+				repoRoots = append(repoRoots, root)
+			}
+		}
+		if len(repoRoots) == 0 {
+			return nil, fmt.Errorf("no git repositories available in workspace")
+		}
+		sprints = func() ([]model.Sprint, error) { return s.workspaceSprints(members, fullIssues, s.projectDir()) }
+		orphans = func(_ bool, _ map[string]bool, now time.Time) *correlation.OrphanReport {
+			rep, err := s.workspaceOrphanReport(sources, prefixFiles, issues, fullIssues, commitLimit, now)
+			if err != nil {
+				return nil
+			}
+			return rep
+		}
+	} else {
+		place, err := s.historyPlace()
+		if err != nil {
+			return nil, err
+		}
+		if err := correlation.ValidateRepositoryWithBeadsDir(place.workDir, place.beadsDir); err != nil {
+			return nil, err
+		}
+		if report, _, err = s.historyReport(issues, opts, false, false); err != nil {
+			return nil, err
+		}
+		repoRoots = []string{place.workDir}
+		sprints = func() ([]model.Sprint, error) { return loader.LoadSprints(place.workDir) }
+		orphans = func(enforceScope bool, exported map[string]bool, now time.Time) *correlation.OrphanReport {
+			return s.timeTravelOrphanReport(place, report, issues, fullIssues, opts, enforceScope, exported, now)
+		}
 	}
-	repoRoot := place.workDir
 
 	// Timeline visibility follows observed issue records, not inferred code
 	// correlations or today's status.
@@ -242,24 +284,41 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 	}
 
 	// The timeline's order is git's topological order, oldest first: a
-	// commit's rank is minus its place in `git log --topo-order`.
-	var out strings.Builder
-	if err := objgit.Run(context.Background(), repoRoot,
-		[]string{"log", "--format=%H", "--topo-order", "HEAD"}, nil, &out); err != nil {
-		return nil, fmt.Errorf("ordering timeline commits: %w", err)
-	}
-	rank := make(map[string]int)
-	for i, sha := range strings.Fields(out.String()) {
-		if _, exists := rank[sha]; !exists {
-			rank[sha] = -i
+	// commit's rank is minus its place in `git log --topo-order` of its
+	// repository. Commits of two repositories go by date, then SHA. A
+	// workspace member whose log cannot be read is passed over, as bv does.
+	type commitRank struct{ repo, rank int }
+	order := make(map[string]commitRank)
+	for repo, root := range repoRoots {
+		var out strings.Builder
+		if err := objgit.Run(context.Background(), root,
+			[]string{"log", "--format=%H", "--topo-order", "HEAD"}, nil, &out); err != nil {
+			if len(repoRoots) == 1 {
+				return nil, fmt.Errorf("ordering timeline commits: %w", err)
+			}
+			continue
+		}
+		for i, sha := range strings.Fields(out.String()) {
+			if _, exists := order[sha]; !exists {
+				order[sha] = commitRank{repo: repo, rank: -i}
+			}
 		}
 	}
 	for _, commit := range commits {
-		if _, ok := rank[commit.SHA]; !ok {
+		if _, ok := order[commit.SHA]; !ok {
 			return nil, fmt.Errorf("timeline commit %s missing from source history", commit.SHA)
 		}
 	}
-	sort.Slice(commits, func(i, j int) bool { return rank[commits[i].SHA] < rank[commits[j].SHA] })
+	sort.Slice(commits, func(i, j int) bool {
+		ri, rj := order[commits[i].SHA], order[commits[j].SHA]
+		if ri.repo == rj.repo {
+			return ri.rank < rj.rank
+		}
+		if commits[i].Date != commits[j].Date {
+			return commits[i].Date < commits[j].Date
+		}
+		return commits[i].SHA < commits[j].SHA
+	})
 
 	var initialBeads []string
 	for beadID, history := range report.Histories {
@@ -269,7 +328,7 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 			if _, ok := commitMap[event.CommitSHA]; !ok {
 				continue
 			}
-			if first == nil || rank[event.CommitSHA] < rank[first.CommitSHA] {
+			if first == nil || order[event.CommitSHA].rank < order[first.CommitSHA].rank {
 				first = event
 			}
 		}
@@ -283,8 +342,8 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 	}
 	sort.Strings(initialBeads)
 
-	loaded, err := loader.LoadSprints(place.workDir)
-	if err != nil {
+	loaded, err := sprints()
+	if err != nil && len(repoRoots) <= 1 {
 		return nil, fmt.Errorf("loading timeline sprints: %w", err)
 	}
 	sort.Slice(loaded, func(i, j int) bool {
@@ -293,9 +352,9 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 		}
 		return loaded[i].ID < loaded[j].ID
 	})
-	var sprints []timeTravelSprint
+	var timelineSprints []timeTravelSprint
 	for _, sp := range loaded {
-		sprints = append(sprints, timeTravelSprint(sp))
+		timelineSprints = append(timelineSprints, timeTravelSprint(sp))
 	}
 
 	// An unscoped export enforces its scope whenever it carries a bead, or
@@ -320,7 +379,7 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 	relNow := robotNow()
 	exportClusters := timeTravelClusters(scopedReport, issues, enforceScope, exportedIDSet, relNow)
 
-	orphans, orphanRatio := s.timeTravelOrphans(place, report, issues, fullIssues, opts, enforceScope, exportedIDSet, relNow)
+	orphanList, orphanRatio := s.timeTravelOrphans(orphans(enforceScope, exportedIDSet, relNow), enforceScope, exportedIDSet)
 
 	commitCatalog, beadCatalog, beadHistories := timeTravelBeadHistories(
 		scopedReport, fileLookup, exportedIDSet, relNow)
@@ -329,13 +388,13 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 		GeneratedAt:   robotNow().Format(time.RFC3339),
 		Commits:       commits,
 		InitialBeads:  initialBeads,
-		Sprints:       sprints,
+		Sprints:       timelineSprints,
 		CommitCatalog: commitCatalog,
 		BeadCatalog:   beadCatalog,
 		Histories:     beadHistories,
 		FileHotspots:  fileHotspots,
 		Clusters:      exportClusters,
-		Orphans:       orphans,
+		Orphans:       orphanList,
 		OrphanRatio:   orphanRatio,
 	}, nil
 }
@@ -452,14 +511,14 @@ func timeTravelClusters(
 	return clusters
 }
 
-// timeTravelOrphans is the suspicious unlinked commits — scored at least 30,
-// most suspicious first, ten at most — and the walk's orphan ratio. The
+// timeTravelOrphanReport is a single repository's orphan report. The
 // detector reads the whole set's report where the export carries fewer
-// beads, and keeps to the exported beads' probable links.
-func (s *Session) timeTravelOrphans(
+// beads, and keeps to the exported beads' probable links. Nil when the
+// detector failed.
+func (s *Session) timeTravelOrphanReport(
 	place historyPlace, report *correlation.HistoryReport, issues, fullIssues []model.Issue,
 	opts correlation.CorrelatorOptions, enforceScope bool, exported map[string]bool, now time.Time,
-) ([]TimeTravelOrphan, float64) {
+) *correlation.OrphanReport {
 	gitRoot := place.workDir
 	if found, err := correlation.FindGitRoot(gitRoot); err == nil && found != "" {
 		gitRoot = found
@@ -507,6 +566,13 @@ func (s *Session) timeTravelOrphans(
 			}
 		})
 	}
+	return orphanReport
+}
+
+// timeTravelOrphans is the suspicious unlinked commits of an orphan report —
+// scored at least 30, most suspicious first, ten at most — and its orphan
+// ratio, each naming its first exported probable bead.
+func (s *Session) timeTravelOrphans(orphanReport *correlation.OrphanReport, enforceScope bool, exported map[string]bool) ([]TimeTravelOrphan, float64) {
 	if orphanReport == nil {
 		return nil, 0
 	}

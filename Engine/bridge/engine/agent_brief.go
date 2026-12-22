@@ -81,24 +81,14 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	v = plan.view
+	v, g = plan.view, plan.scope
 	now := robotNow()
 	all := s.issuesForBrief()
 
-	// Everything but the triage reads bv's dispatch context, whose scope
-	// carries the --graph-root too: the subgraph, its candidates and its
-	// envelope (vbx-i8ak). The triage takes the root through its own plan.
-	ctxScope := r.scopeRequest
-	ctxScope.GraphRoot = strings.TrimSpace(r.GraphRoot)
-	cv, cg := v, g
-	if ctxScope.rooted() {
-		if cv, err = s.view(ctxScope); err != nil {
-			return nil, err
-		}
-		if cg, err = s.graphScopeFor(ctxScope); err != nil {
-			return nil, err
-		}
-	}
+	// Everything reads bv's dispatch context, whose scope carries the
+	// --graph-root too: the subgraph, its candidates and its envelope
+	// (vbx-i8ak), which is the plan's (vbx-amqi).
+	ctxScope := plan.rootedScope(r.scopeRequest)
 
 	executor, err := s.briefHooks(r.priorityBriefRequest, r.OutputDir, "bundle", len(all), &payload)
 	if err != nil {
@@ -171,10 +161,10 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 
 	files := []string{"triage.json", "insights.json", "brief.md", "helpers.md"}
 	scoped := all
-	if cg.candidates != nil {
-		scoped = make([]model.Issue, 0, len(cg.candidates))
+	if g.candidates != nil {
+		scoped = make([]model.Issue, 0, len(g.candidates))
 		for _, iss := range all {
-			if cg.candidates[iss.ID] {
+			if g.candidates[iss.ID] {
 				scoped = append(scoped, iss)
 			}
 		}
@@ -200,7 +190,7 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 		}
 		raw, err := s.envelope(struct {
 			Plan analysis.ExecutionPlan `json:"plan"`
-		}{execPlan}, cv.dataHash, cv.scope, envelopeFull)
+		}{execPlan}, v.dataHash, v.scope, envelopeFull)
 		if err == nil {
 			planJSON, _ = indentJSON(raw)
 		}
@@ -213,7 +203,7 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	}
 
 	// brief.md
-	config := s.briefConfig(r.priorityBriefRequest, v, g, plan, drifted, now)
+	config := s.briefConfig(r.priorityBriefRequest, v, g, drifted, now)
 	config.ExecutionTracks = tracks
 	if history != nil {
 		config.OrphanCommitCount = len(history.Orphans)
@@ -277,15 +267,15 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	}
 	companion("drift.json", driftJSON, fmt.Sprintf("(%d alerts)", driftCount))
 
-	stats := s.agentBriefStats(cg, r.ForceFullAnalysis, now)
-	ctx := agentExportScope(cg, cv)
-	suggestions, _ := s.exportSuggestionsPayload(ctx, scoped, cg.issues, cv.dataHash, now)
+	stats := s.agentBriefStats(g, r.ForceFullAnalysis, now)
+	ctx := agentExportScope(g, v)
+	suggestions, _ := s.exportSuggestionsPayload(ctx, scoped, g.issues, v.dataHash, now)
 	companion("suggestions.json", suggestions, fmt.Sprintf("(%d suggestions)", jsonArrayLen(suggestions, "suggestions")))
-	labels, _ := s.exportLabelsPayload(ctx, scoped, cg.issues, stats, cv.dataHash, now)
+	labels, _ := s.exportLabelsPayload(ctx, scoped, g.issues, stats, v.dataHash, now)
 	companion("labels.json", labels, fmt.Sprintf("(%d labels)", jsonArrayLen(labels, "labels")))
-	forecast, _ := s.exportForecastPayload(ctx, scoped, cg.issues, stats, cv.dataHash, r.IncludeInactive, now)
+	forecast, _ := s.exportForecastPayload(ctx, scoped, g.issues, stats, v.dataHash, r.IncludeInactive, now)
 	companion("forecast.json", forecast, "")
-	sprints, _ := s.exportSprintsPayload(ctx, scoped, cg.issues, stats, cv.dataHash, now)
+	sprints, _ := s.exportSprintsPayload(ctx, scoped, g.issues, stats, v.dataHash, now)
 	companion("sprints.json", sprints, fmt.Sprintf("(%d sprints)", jsonArrayLen(sprints, "sprints")))
 	var historyJSON []byte
 	historyCount := 0
@@ -306,13 +296,13 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	files = append(files, "meta.json")
 
 	count := len(all)
-	if cg.candidates != nil {
-		count = len(cg.candidates)
+	if g.candidates != nil {
+		count = len(g.candidates)
 	}
 	meta, err := s.envelope(struct {
 		IssueCount int      `json:"issue_count"`
 		Files      []string `json:"files"`
-	}{count, files}, cv.dataHash, cv.scope, envelopeFull)
+	}{count, files}, v.dataHash, v.scope, envelopeFull)
 	if err == nil {
 		meta, err = indentJSON(meta)
 	}

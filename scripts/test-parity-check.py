@@ -151,16 +151,18 @@ def test_default_run_covers_every_fixture(parity) -> None:
     check("the demo, the readiness fixture, its beads.db form, the sprints, both feedback"
           " fixtures, the search fixture, the recipes workspace, the dropped records in"
           " both forms and as a workspace member, the discovery layout, and the dropped"
-          " records and workspace reached through a symlink are all compared",
+          " records and workspace reached through a symlink, and the multi-repository"
+          " history are all compared",
           names == ["demo", "readiness", "readiness (beads.db)", "sprints", "feedback",
                     "feedback-few", "search", "recipes", "dropped", "dropped (beads.db)",
                     "dropped (workspace)", "discovery", "history",
-                    "history (vbx baseline)", "history (beads.db only)", "dropped (symlinked)",
+                    "history (vbx baseline)", "history (beads.db only)", "history (workspace)",
+                    "dropped (symlinked)",
                     "dropped (workspace, symlinked)"],
           str(names))
     for fixture in parity.FIXTURES:
-        if fixture.get("history"):
-            continue  # built at run time; see test_history_workspace
+        if fixture.get("history") or fixture.get("workspace_history"):
+            continue  # built at run time; see test_history_workspace, test_workspace_history
         root = ROOT / fixture["workspace"]
         path = root / ".beads" / "issues.jsonl"
         if (root / ".bv" / "workspace.yaml").exists():
@@ -228,6 +230,30 @@ def test_gate(parity) -> None:
               "EXPORT_COMPARISONS", "HOOK_COMPARISONS", "AGENTS_COMPARISONS"])
     check("every KINDS table exists", all(isinstance(kind.entries(), list)
                                           for kind in parity.KINDS))
+
+
+def test_workspace_history(parity) -> None:
+    print("\nThe multi-repository history fixture (vbx-ym8e)")
+    with tempfile.TemporaryDirectory() as scratch:
+        root = parity.build_workspace_history(Path(scratch) / "ws")
+
+        def log(member: str) -> list[str]:
+            return subprocess.run(["git", "log", "--format=%cI", "--reverse"], cwd=root / member,
+                                  capture_output=True, text=True, check=True).stdout.split()
+        api, web = log("api"), log("web")
+        config = (root / ".bv" / "workspace.yaml").read_text()
+    check("the root is no repository, each member is its own",
+          not (root / ".git").exists() and len(api) == len(parity.HISTORY_COMMITS)
+          and len(web) == parity.WORKSPACE_HISTORY_WEB_COMMITS, f"{len(api)} {len(web)}")
+    check("the members' commits interleave without a tie",
+          not set(api) & set(web) and min(web) < max(api) and min(api) < min(web), f"{api[:2]} {web[:2]}")
+    check("the configuration names both members with a prefix each",
+          'prefix: "api-"' in config and 'prefix: "web-"' in config, config)
+    exported = {entry["name"] for entry in parity.EXPORT_COMPARISONS
+                if "history (workspace)" in entry["only"]}
+    check("both bundles are compared over it",
+          any(name.startswith("export-pages") for name in exported)
+          and any(name.startswith("agent-brief") for name in exported), str(exported))
 
 
 def test_history_workspace(parity) -> None:
@@ -1405,6 +1431,70 @@ def test_agent_brief(parity) -> None:
         check("a missing file is None", parity.brief_file_bytes(Path(scratch) / "none.json") is None)
 
 
+def write_pages_bundle(root: Path, source_authority: str) -> None:
+    """A miniature --export-pages bundle: a database whose export_meta holds a
+    source_authority, its config and a service worker hashing both, as bv's
+    bindOfflineAssets writes them."""
+    import hashlib
+    import sqlite3
+    root.mkdir(parents=True)
+    database = root / "beads.sqlite3"
+    connection = sqlite3.connect(database)
+    connection.execute("CREATE TABLE export_meta (key TEXT PRIMARY KEY, value TEXT)")
+    connection.execute("CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT)")
+    connection.executemany("INSERT INTO export_meta VALUES (?, ?)",
+                           [("title", "Demo"), ("source_authority", source_authority)])
+    connection.execute("INSERT INTO issues VALUES ('a', 'Alpha')")
+    connection.commit()
+    connection.close()
+    digest = hashlib.sha256(database.read_bytes()).hexdigest()
+    (root / "beads.sqlite3.config.json").write_text(json.dumps(
+        {"chunked": False, "chunk_count": 0, "chunk_size": 0,
+         "total_size": database.stat().st_size, "hash": digest}, separators=(",", ":")))
+    (root / "index.html").write_text("<title>Beads Viewer</title>\n")
+    assets = [{"path": name, "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+              for name in ("beads.sqlite3", "beads.sqlite3.config.json", "index.html")]
+    manifest = json.dumps(assets, separators=(",", ":"))
+    template = "const OFFLINE_ASSETS = [];\nconst CACHE_REVISION = 'development';\n"
+    revision = hashlib.sha256(template.encode() + manifest.encode()).hexdigest()
+    (root / "coi-serviceworker.js").write_text(
+        template.replace("[]", manifest).replace("'development'", f"'{revision}'"))
+
+
+def test_pages_bundle_files(parity) -> None:
+    """compare_pages' normalisation: the database by content without the
+    envelope keys vbx does not carry, and the files of hashes over it checked
+    against their own bundle — so a source_authority is no difference, while
+    a changed row, a wrong hash or a different asset list still is."""
+    with tempfile.TemporaryDirectory() as scratch:
+        vbx, bv = Path(scratch) / "vbx", Path(scratch) / "bv"
+        write_pages_bundle(vbx, '{"claim_safe":true}')
+        write_pages_bundle(bv, '{"state":"complete","claim_safe":true}')
+        check("the two databases' bytes differ, as the envelope's do",
+              (vbx / "beads.sqlite3").read_bytes() != (bv / "beads.sqlite3").read_bytes())
+        check("a database differing only in source_authority has the same content",
+              parity.sqlite_differences(vbx / "beads.sqlite3", bv / "beads.sqlite3") == [])
+        for name in ("beads.sqlite3.config.json", "coi-serviceworker.js"):
+            left, right = (parity.pages_derived_text(name, vbx), parity.pages_derived_text(name, bv))
+            check(f"{name} is bv's once its own bundle's hashes are checked",
+                  left == right and not left[1], f"{left!r} vs {right!r}")
+        connection = __import__("sqlite3").connect(vbx / "beads.sqlite3")
+        connection.execute("UPDATE issues SET title = 'Beta'")
+        connection.commit()
+        connection.close()
+        check("a changed row is a difference",
+              any("issues" in d for d in parity.sqlite_differences(vbx / "beads.sqlite3",
+                                                                    bv / "beads.sqlite3")))
+        _, wrong = parity.pages_derived_text("beads.sqlite3.config.json", vbx)
+        check("a config whose hash is not its database's is reported", bool(wrong), repr(wrong))
+        _, wrong = parity.pages_derived_text("coi-serviceworker.js", vbx)
+        check("a worker whose manifest hash is not the file's is reported", bool(wrong), repr(wrong))
+        (vbx / "graph.html").write_text("<html></html>")
+        check("every file of the bundle is listed, so one on one side only shows",
+              parity.pages_files(vbx) - parity.pages_files(bv) == {"graph.html"},
+              str(parity.pages_files(vbx)))
+
+
 def test_pages_companions(parity) -> None:
     print("\n--export-pages' data companions are compared (vbx-xkm6)")
     pages = [entry for entry in parity.EXPORT_COMPARISONS if entry.get("pages")]
@@ -1415,11 +1505,9 @@ def test_pages_companions(parity) -> None:
           any("--diff-since" in entry["args"] for entry in pages)
           and not any(entry.get("flag") == "--export-pages" and "vbx_refuses" in entry
                       for entry in parity.EXPORT_COMPARISONS), str(pages))
-    check("every companion vbx builds is compared",
-          set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "labels.json",
-                                           "forecast.json", "history.json", "diff.json",
-                                           "drift.json"},
-          str(parity.PAGES_COMPANIONS))
+    check("every file of the bundle is compared, not a list of companions (vbx-zf0r)",
+          not hasattr(parity, "PAGES_COMPANIONS"))
+    test_pages_bundle_files(parity)
     # vbx-88l0: the site flags are compared, not refused.
     for flag in ("--pages-include-closed=false", "--pages-include-history=false"):
         check(f"{flag} beside --export-pages is compared",
@@ -1625,6 +1713,7 @@ def main() -> int:
     test_default_run_covers_every_fixture(parity)
     test_gate(parity)
     test_history_workspace(parity)
+    test_workspace_history(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)

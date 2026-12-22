@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -183,6 +184,36 @@ func TestGraphRootUnderARecipeThatSelectedNothingFallsBackToTheRootsOwnMatch(t *
 		_, err := s.Call(method, mustJSON(t, map[string]any{"recipe": path, "graph_root": "vbx-3"}))
 		if err == nil || !strings.Contains(err.Error(), "Root issue not found: vbx-3") {
 			t.Errorf("%s: error = %v, want bv's Root issue not found for a root the recipe does not match", method, err)
+		}
+	}
+}
+
+// bv v0.30.0 extracts a --graph-root's descendants before it applies the
+// recipe, in triage and next as in every other command, so the root is
+// checked against the label alone and the recipe selects within the subgraph.
+// vbx-2 is closed, so actionable does not pick it, but vbx-3 below it is
+// actionable: bv answers with vbx-3. vbx-15 is closed and roots nothing
+// actionable, which is still "Root issue not found". Triage and next once
+// checked the root against the recipe's picks and refused vbx-2 (vbx-amqi).
+func TestGraphRootUnderARecipeIsExtractedBeforeTheRecipeInTriage(t *testing.T) {
+	s := openDemoFull(t)
+	scope := map[string]any{"recipe": "actionable", "graph_root": "vbx-2"}
+	triage := call[feedbackTriageShape](t, s, "triage", scope)
+	if want := []string{"vbx-3"}; !slices.Equal(triage.order(), want) {
+		t.Errorf("triage --graph-root vbx-2 --recipe actionable ranks %v, want bv's %v", triage.order(), want)
+	}
+	next := call[struct {
+		Diagnostic *struct {
+			ID string `json:"id"`
+		} `json:"diagnostic_top_pick"`
+	}](t, s, "next", scope)
+	if next.Diagnostic == nil || next.Diagnostic.ID != "vbx-3" {
+		t.Errorf("next --graph-root vbx-2 --recipe actionable = %+v, want bv's vbx-3", next.Diagnostic)
+	}
+	for _, method := range []string{"triage", "next"} {
+		_, err := s.Call(method, mustJSON(t, map[string]any{"recipe": "actionable", "graph_root": "vbx-15"}))
+		if err == nil || !strings.Contains(err.Error(), "Root issue not found: vbx-15") {
+			t.Errorf("%s: error = %v, want bv's Root issue not found for a root with nothing actionable", method, err)
 		}
 	}
 }
