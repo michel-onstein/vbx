@@ -153,6 +153,18 @@ as a literal `s`, so a record written `"id": "x"` is never found. vbx always
 takes the extraction bv itself uses above 64 KB, so `vbx-cli --robot-history
 --id X` finds the record.
 
+Over a multi-repository workspace the family is bv's workspace correlation
+(vbx-njl2): one report per member, walked in the member's own repository over
+its local ids, qualified back to the workspace's and merged, with a member's
+files named under its directory when the members span repositories; orphans are
+detected per repository. The harness runs every one of those runs again over
+`history (workspace)`, two members each with its own repository, ids qualified
+to the `api` member, plus a bead of the second member and paths given with and
+without the member's directory, and the agent brief's `history.json` under
+each history scope. `--as-of` stays refused over a workspace, and correlation
+feedback (confirm, reject, ignore, explain) is refused there until bv's
+per-member feedback store is ported.
+
 bv's `--id-pattern` is compared on the same workspace (vbx-znj). Its
 `hist-q7x` is a `br`-shaped id, and a commit names it without touching the
 beads. The harness runs history (unscoped and under `--label`), orphans
@@ -378,9 +390,9 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-blocker-chain` | ✓ | Inspector chain walk | 6 |
 | `--robot-related` (+ `--related-*`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Inspector related work | 6 |
 | `--robot-causality` (+ `--history-since`, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | Inspector causal chain | 6 |
-| `--robot-history` (+ `--history-limit`, `--history-since`, `--min-confidence`, label and recipe scope) | ✓ bv's correlator (vbx-k7j); bv's `--bead-history ID` is `vbx-cli --robot-history --id ID`. `--as-of` reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does | History view | 6 |
-| `--robot-file-beads`, `--robot-file-hotspots`, `--robot-file-relations` (+ their limits and threshold, label and recipe scope) | ✓ bv's correlator (vbx-k7j) | History file drill-down | 6 |
-| `--robot-orphans` (+ `--orphans-min-score`, label and recipe scope) | ✓ bv's detector (vbx-k7j) | History orphans tab | 6 |
+| `--robot-history` (+ `--history-limit`, `--history-since`, `--min-confidence`, label and recipe scope) | ✓ bv's correlator (vbx-k7j); bv's `--bead-history ID` is `vbx-cli --robot-history --id ID`. `--as-of` reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does; a multi-repository one merges each member's report (vbx-njl2) | History view | 6 |
+| `--robot-file-beads`, `--robot-file-hotspots`, `--robot-file-relations` (+ their limits and threshold, label and recipe scope) | ✓ bv's correlator (vbx-k7j), over a multi-repository workspace too (vbx-njl2) | History file drill-down | 6 |
+| `--robot-orphans` (+ `--orphans-min-score`, label and recipe scope) | ✓ bv's detector (vbx-k7j), per member repository over a workspace (vbx-njl2) | History orphans tab | 6 |
 | `--robot-correlation-stats` | ✓ | History feedback controls | 6 |
 | `--robot-ignore-correlation SHA:ID` (+ `--correlation-by`, `--correlation-reason`) | ✓ bv's feedback store, through the engine's `correlation_ignore` (app) and `robot_correlation_ignore` (`vbx-cli`: bv's result map and error lines, short SHAs, compared in `parity-check`); recorded with no accuracy penalty (vbx-v71u.2). `--label` and `--recipe` are refused | History ignore button | 6 |
 | `--robot-explain-correlation SHA:ID`, `--robot-confirm-correlation SHA:ID`, `--robot-reject-correlation SHA:ID` (+ `--correlation-by`, `--correlation-reason`) | ✓ `vbx-cli`, through the engine's `robot_correlation_explain`, `_confirm` and `_reject`, sharing the ignore command's handler: bv's result map and error lines, short SHAs, the stored verdict in an explanation, compared in `parity-check` (vbx-2wsb). A confirmation may name a commit the bead does not link, which is resolved in the object store and recorded at confidence 0; `--label` and `--recipe` are refused. An explanation's signals are bv's own, which differ by the host's git over the `history` fixture, so only the link and the verdict are compared | History confirm and reject buttons | 6 |

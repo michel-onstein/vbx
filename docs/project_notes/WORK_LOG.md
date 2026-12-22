@@ -5,6 +5,25 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — The history-correlation commands read a multi-repository workspace (vbx-njl2)
+
+`--robot-history`, `--robot-causality`, `--robot-related`, `--robot-impact-network`, `--robot-orphans`,
+`--robot-file-beads`, `--robot-file-hotspots`, `--robot-file-relations` and `--robot-impact` over a
+`.bv/workspace.yaml` workspace now answer as bv v0.30.0 does, where every one of them failed looking for a beads file
+in `.bv`. `historyReport` takes bv's workspace branch: `workspaceHistoryReport` is now the whole of
+`generateWorkspaceCorrelationReport` — statistics, window, latest commit, a target bead walked only in the member that
+holds it, its causal history qualified — and `workspaceOrphanReport` the whole of `detectWorkspaceOrphans`, skipping
+a repository holding none of the scope's beads. The file commands take bv's workspace fallbacks (a path tried one
+directory down; `resolveWorkspaceReportFilePaths`), and the envelope carries the view's data hash, the subgraph's
+under `--graph-root`. The agent brief's `history.json` under a scope now passes the scope's candidates to the orphan
+detector, as bv's does. `parity-check.py` runs every history run and every scoped one again over
+`history (workspace)` with the ids qualified, plus workspace-only runs, and the agent brief under each history scope:
+113 comparisons, all matching. Correlation feedback over a workspace is refused rather than written where no member's
+report would read it; `--as-of` and `--repo` over a workspace remain unported.
+Tests: `TestWorkspaceRobotHistoryMergesEveryMember`, `TestWorkspaceCausalityFindsTheSecondMembersBead`,
+`TestWorkspaceFileBeadsFindsAMemberPath`, `TestWorkspaceOrphansWalkEveryMember`,
+`TestWorkspaceCorrelationFeedbackIsRefused`.
+
 ## 2026-12-22 — A multi-repository workspace's sprints are every member's (vbx-4o5u)
 
 `loadSprints` is now bv v0.30.0's `loadSprintsForContext` throughout: over a `.bv/workspace.yaml` workspace it reads

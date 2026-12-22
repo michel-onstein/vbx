@@ -50,6 +50,9 @@ func dispatchedError(flag string, err error) error {
 type reportedError struct{ error }
 
 func (s *Session) correlationVerdict(req []byte, verdict correlation.FeedbackType, flag string) ([]byte, error) {
+	if err := s.refuseWorkspaceCorrelationFeedback(); err != nil {
+		return nil, err
+	}
 	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("%s requires SHA:beadID", flag))
 	if err != nil {
 		return nil, err
@@ -135,6 +138,9 @@ func (s *Session) robotCorrelationExplain(req []byte) ([]byte, error) {
 }
 
 func (s *Session) explainCorrelation(req []byte, flag string) ([]byte, error) {
+	if err := s.refuseWorkspaceCorrelationFeedback(); err != nil {
+		return nil, err
+	}
 	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("%s requires SHA:beadID", flag))
 	if err != nil {
 		return nil, err

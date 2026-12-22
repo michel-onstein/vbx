@@ -176,8 +176,11 @@ type TimeTravelHistory struct {
 // timeTravelHistory is bv's generateHistoryForExportContext for an unscoped
 // export of a single repository: issues are the beads the export carries
 // (bv's ctx.Issues) and fullIssues the whole analysis set (ctx.FullIssues).
-// An error is bv's "failed to generate history" — the file is not written.
-func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTravelHistory, error) {
+// candidates are the scope's (ctx.CandidateIDs, nil when nothing scopes the
+// export), which over a workspace keep the orphan detector out of a member
+// holding none of them. An error is bv's "failed to generate history" — the
+// file is not written.
+func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue, candidates map[string]bool) (*TimeTravelHistory, error) {
 	commitLimit := timeTravelCommitLimit
 	opts := correlation.CorrelatorOptions{Limit: commitLimit}
 	s.mu.RLock()
@@ -196,7 +199,8 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 	if kind == "workspace" {
 		sources, prefixFiles := workspaceHistorySources(members)
 		var err error
-		if report, err = s.workspaceHistoryReport(sources, prefixFiles, issues, fullIssues, commitLimit); err != nil {
+		sc := workspaceHistoryScope{issues: issues, full: fullIssues, candidates: candidates}
+		if report, err = s.workspaceHistoryReport(sources, prefixFiles, sc, opts, false); err != nil {
 			return nil, err
 		}
 		seen := map[string]bool{}
@@ -211,7 +215,7 @@ func (s *Session) timeTravelHistory(issues, fullIssues []model.Issue) (*TimeTrav
 		}
 		sprints = func() ([]model.Sprint, error) { return s.workspaceSprints(members, fullIssues, s.projectDir()) }
 		orphans = func(_ bool, _ map[string]bool, now time.Time) *correlation.OrphanReport {
-			rep, err := s.workspaceOrphanReport(sources, prefixFiles, issues, fullIssues, commitLimit, now)
+			rep, err := s.workspaceOrphanReport(sources, prefixFiles, sc, commitLimit, now)
 			if err != nil {
 				return nil
 			}
