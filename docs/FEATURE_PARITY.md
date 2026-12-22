@@ -165,7 +165,10 @@ each history scope. `--as-of` over a workspace is bv's too (vbx-jaek): the
 revision resolved in each member's own repository, each member's beads read at
 its own commit and walked from there, and the load failing when a member cannot
 resolve it; the harness runs every `--as-of` run above over `history
-(workspace)`. `--repo` is not ported. Correlation feedback is bv's per-member
+(workspace)`. `--repo` is bv's too (vbx-3q2e): only the members it matches
+are walked, and under `--as-of` only they must resolve the revision and name
+the `as_of_commit`; the harness runs the scoped history runs under four repo
+filters. Correlation feedback is bv's per-member
 store (vbx-0o1z): a verdict is written to the store of the member holding the
 bead, keyed on the member's own id, an unlinked commit is resolved in that
 member's repository, and `--robot-correlation-stats` adds every member's up.
@@ -418,6 +421,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 | `--robot-graph` (+ `--graph-format`, `--graph-root`, `--graph-depth`) | ✓ | Graph export menu | 6 |
 | `--robot-recipes` | ✓ | Recipe sidebar | 6 |
 | `--recipe <name or path.yaml>` as a global scope on robot commands (bv 0.25) | ✓ `vbx-cli` triage, next, plan, priority, insights, suggest, alerts, graph, capacity, the three label commands, blocker-chain, search, sprint-list, sprint-show, burndown, diff, drift and forecast, diff, drift, forecast and the nine history commands, alone or with `--label`, with `scope.recipe` and `scope_hash`; a path wherever a name goes (also `--robot-recipe-apply` and `--export`); an unknown recipe refused with bv's message and list. Matched in `parity-check.py` (vbx-7d5, vbx-shz, vbx-9gl, vbx-k7j). **Not built:** `--save-baseline`, which refuses either flag | Recipe sidebar applies by name | — |
+| `--repo <prefix>` as a global scope (bv's `filterByRepo`) | ✓ `vbx-cli` on every command that takes `--label`, and the exports: the beads whose id or `source_repo` starts with the prefix, before the label, root and recipe narrow them, with the repo's own `data_hash`, `scope.repo` and `scope_hash`; over a workspace the history commands walk only the members it matches (vbx-3q2e). Matched in `parity-check.py` over the demo and `history (workspace)`; `--bead-history` over the workspace is compared on its compact twin, whose records bv's `git log -G` finds. `--save-baseline` and the correlation verdicts refuse it, as they refuse `--label`. **Not built:** over a workspace bv loads only the matching members' sprints, so a sprint name two members share loses its `[member]` mark; vbx still loads every member's, which shows in the sprint commands and an export's sprint table under `--repo`, and no export is compared under it | — | — |
 | `--robot-by-label`, `--robot-by-assignee` | ✓ (refused beside any command but `--robot-priority`, as in bv — vbx-uao) | Grouping controls | 6 |
 | `--robot-capabilities`, `--robot-schema`, `--robot-docs`, `--robot-help` | **Built** (vbx-vk5k): `vbx-cli` prints bv's own output, captured at the engine's version and answered with no workspace; `--robot-docs` takes its topic as `--id`; byte-identical to bv in the parity check; `--robot-schema --format toon` too (vbx-qhsr) | Help > Robot Protocol Reference: commands, options and modifiers, generated from the flag, modifier and command tables (vbx-wqil) | 6 |
 | `--robot-not-ready-labels` (+ `BV_ROBOT_NOT_READY_LABELS`), `--robot-max-results`, `--robot-min-confidence` | ✓ (not-ready labels on triage, `--robot-next` and `--robot-plan`, as in bv; the other two read by `--robot-priority`) | ✓ Not-ready labels only (vbx-v71u.7): a per-workspace Settings field, passed to the engine, and a `not-ready` badge in list, board and Inspector. The other two have no control | 6 |

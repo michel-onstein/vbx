@@ -5,6 +5,23 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--repo` on every command, and `--bead-history` compared over a workspace (vbx-3q2e)
+
+`vbx-cli --repo PREFIX` is bv v0.30.0's global repo scope, where vbx-cli had no such flag. It is a `FlagSpecs` row
+forwarded beside `--label` on every scoped command and the exports, and the engine's `scopeRequest.Repo`: in
+`scopeSelection` bv's `filterByRepo` (ported; bv does not export it) narrows the beads first and makes them the
+candidates, the envelope's `data_hash` becomes the repo's beads' own (`scopedDataHash`), and `scope.repo` and
+`scope_hash` name and hash it. Over a workspace the history report and the orphan detector walk only the members
+bv's `sourceMatchesRepoFilter` matches (`sourceLoad.matchesRepoFilter`), with bv's subtree scope for members sharing
+a repository, and `--as-of` fails only on a matching member that cannot resolve the revision, which also picks the
+`as_of_commit`. `parity-check.py` runs every scoped command under `--repo` over the demo and the workspace, every
+scoped history run under four repo filters over the workspace and two `--as-of` runs: all match. `--bead-history`
+over a workspace is now compared, over a new `history (workspace, compact)` fixture whose records are written
+`"id":"x"`, so bv's `git log -G'"id":\s*"<id>"'` finds them despite macOS's literal `\s`; seven runs match. Not under
+`--history-limit`, where bv's `-G` walk and vbx's snapshot walk count different commits. Tests: `repo_scope_test.go`.
+Left open: over a workspace bv loads only the matching members' sprints under `--repo`, and vbx still loads every
+member's, so a sprint name two members share keeps a `[member]` mark bv drops (seen in `--export-md --repo api`).
+
 ## 2026-12-22 — The pinned bv version is checked under Go 1.26 again (vbx-nwdu)
 
 `TestBVVersionIsThePinnedModules` skipped under Go 1.26 — go.mod's toolchain and CI's — because a 1.26 test binary

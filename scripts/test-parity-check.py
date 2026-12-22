@@ -152,12 +152,12 @@ def test_default_run_covers_every_fixture(parity) -> None:
           " fixtures, the search fixture, the recipes workspace, the dropped records in"
           " both forms and as a workspace member, the discovery layout, and the dropped"
           " records and workspace reached through a symlink, and the multi-repository"
-          " history are all compared",
+          " history, plain and compact, are all compared",
           names == ["demo", "readiness", "readiness (beads.db)", "sprints", "feedback",
                     "feedback-few", "search", "recipes", "dropped", "dropped (beads.db)",
                     "dropped (workspace)", "discovery", "history",
                     "history (vbx baseline)", "history (beads.db only)", "history (workspace)",
-                    "dropped (symlinked)",
+                    "history (workspace, compact)", "dropped (symlinked)",
                     "dropped (workspace, symlinked)"],
           str(names))
     for fixture in parity.FIXTURES:
@@ -254,6 +254,22 @@ def test_workspace_history(parity) -> None:
     check("both bundles are compared over it",
           any(name.startswith("export-pages") for name in exported)
           and any(name.startswith("agent-brief") for name in exported), str(exported))
+
+
+def test_compact_workspace_history(parity) -> None:
+    print("\nThe compact multi-repository history fixture (vbx-3q2e)")
+    with tempfile.TemporaryDirectory() as scratch:
+        root = parity.build_workspace_history(Path(scratch) / "ws", compact=True)
+        beads = (root / "api" / ".beads" / "issues.jsonl").read_text()
+        # bv's -G filter, as macOS git reads it: `\s` a literal s.
+        found = subprocess.run(["git", "log", "--format=%h", "-G", '"id":s*"hist-1"'], cwd=root / "api",
+                               capture_output=True, text=True, check=True).stdout.split()
+    check("records are written with no space after a colon",
+          '"id":"hist-1"' in beads and '": ' not in beads, beads[:80])
+    check("a bead's commits are found by bv's -G filter as macOS git reads it", len(found) > 0, str(found))
+    compared = [entry for entry in parity.COMPARISONS if parity.COMPACT_WORKSPACE in entry.get("only", ())]
+    check("--bead-history is compared over it, and nothing else",
+          compared and all(entry["bv"] == "bead-history" for entry in compared), str(len(compared)))
 
 
 def test_history_workspace(parity) -> None:
@@ -1715,6 +1731,7 @@ def main() -> int:
     test_gate(parity)
     test_history_workspace(parity)
     test_workspace_history(parity)
+    test_compact_workspace_history(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)

@@ -44,6 +44,9 @@ type provenanceScope struct {
 	// graphRoot is --graph-root, which bv v0.27.0 hashes into scope_hash and
 	// names in the envelope's scope.
 	graphRoot string
+	// repo is bv's --repo, which it hashes into scope_hash and names in the
+	// envelope's scope.
+	repo string
 	// unsupported names the scoping flags the command cannot honour, as bv's
 	// RobotScope.Unsupported does: the sprint commands read sprint files from
 	// disk, so a label or recipe does not narrow them. --as-of's own entry
@@ -67,13 +70,12 @@ func sourceKindForEnvelope(kind string) string {
 // scopeHash is bv's robotScopeHash: the scope's flags, the unscoped data hash
 // and the sorted candidate ids, marshalled in that struct shape and hashed.
 // The field names and order are part of the hash, so the struct is bv's
-// verbatim. vbx has no repo scope on a robot payload, so that is always
-// empty; GraphRoot joined the struct in bv v0.27.0.
-func scopeHash(label, recipeArg, graphRoot, dataHash string, ids []string) string {
+// verbatim. GraphRoot joined the struct in bv v0.27.0.
+func scopeHash(scope provenanceScope, dataHash string, ids []string) string {
 	raw, err := json.Marshal(struct {
 		Label, Recipe, Repo, GraphRoot, DataHash string
 		IDs                                      []string
-	}{label, recipeArg, "", graphRoot, dataHash, ids})
+	}{scope.label, scope.recipe, scope.repo, scope.graphRoot, dataHash, ids})
 	if err != nil {
 		return ""
 	}
@@ -121,7 +123,7 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 
 	envelope := map[string]any{
 		"output_format": "json",
-		"scope_hash":    scopeHash(scope.label, scope.recipe, scope.graphRoot, dataHash, scopeIDs(issues, scope)),
+		"scope_hash":    scopeHash(scope, dataHash, scopeIDs(issues, scope)),
 	}
 	if source != "" {
 		envelope["source_path"] = source
@@ -133,9 +135,10 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 		envelope["load_stats"] = stats
 	}
 	// bv's RobotScope: each flag only when it was given.
-	if scope.label != "" || scope.recipe != "" || scope.graphRoot != "" || len(scope.unsupported) > 0 {
+	if scope.label != "" || scope.recipe != "" || scope.repo != "" || scope.graphRoot != "" || len(scope.unsupported) > 0 {
 		envelope["scope"] = robotScope{
-			Label: scope.label, Recipe: scope.recipe, GraphRoot: scope.graphRoot, Unsupported: scope.unsupported,
+			Label: scope.label, Recipe: scope.recipe, Repo: scope.repo, GraphRoot: scope.graphRoot,
+			Unsupported: scope.unsupported,
 		}
 	}
 	return envelope
@@ -147,6 +150,7 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 type robotScope struct {
 	Label       string   `json:"label,omitempty"`
 	Recipe      string   `json:"recipe,omitempty"`
+	Repo        string   `json:"repo,omitempty"`
 	GraphRoot   string   `json:"graph_root,omitempty"`
 	Unsupported []string `json:"unsupported,omitempty"`
 }
@@ -321,16 +325,17 @@ func spliceKeys(raw []byte, keys map[string]any, replace bool) ([]byte, error) {
 func asOfProvenance(dataHash string, scope provenanceScope) map[string]any {
 	envelope := map[string]any{
 		"output_format": "json",
-		"scope_hash":    scopeHash(scope.label, scope.recipe, scope.graphRoot, dataHash, scopeIDs(scope.asOf.issues, scope)),
+		"scope_hash":    scopeHash(scope, dataHash, scopeIDs(scope.asOf.issues, scope)),
 		"source_path":   ".beads@" + scope.asOf.ref,
 		"source_kind":   "git",
 		"as_of":         scope.asOf.ref,
 		"as_of_commit":  scope.asOf.commit,
 	}
 	named := robotScope{
-		Label: scope.label, Recipe: scope.recipe, GraphRoot: scope.graphRoot, Unsupported: scope.asOf.unsupported,
+		Label: scope.label, Recipe: scope.recipe, Repo: scope.repo, GraphRoot: scope.graphRoot,
+		Unsupported: scope.asOf.unsupported,
 	}
-	if named.Label != "" || named.Recipe != "" || named.GraphRoot != "" || len(named.Unsupported) > 0 {
+	if named.Label != "" || named.Recipe != "" || named.Repo != "" || named.GraphRoot != "" || len(named.Unsupported) > 0 {
 		envelope["scope"] = named
 	}
 	return envelope

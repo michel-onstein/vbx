@@ -92,7 +92,7 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 	var info *asOfInfo
 	if s.isWorkspace() {
 		var err error
-		if info, err = s.workspaceAsOf(ref); err != nil {
+		if info, err = s.workspaceAsOf(ref, sc.repo()); err != nil {
 			return robotView{}, err
 		}
 	} else {
@@ -120,9 +120,9 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 	// envelope then reports, whatever label or recipe cut the beads.
 	v := robotView{issues: historical, asOf: info, dataHash: analysis.ComputeDataHash(historical)}
 	v.scope = provenanceScope{
-		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), asOf: info,
+		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), repo: sc.repo(), asOf: info,
 	}
-	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
+	if !sc.scopes() {
 		return v, nil
 	}
 	scoped, candidates, err := s.scopeSelection(
@@ -131,10 +131,9 @@ func (s *Session) viewAsOf(ref string, sc scopeRequest) (robotView, error) {
 		return robotView{}, fmt.Errorf("%w", err)
 	}
 	v.issues, v.candidates = scoped, candidates
-	if sc.rooted() {
-		// Under a root bv's envelope hashes the rooted subgraph.
-		v.dataHash = rootedDataHash(historical, sc)
-	}
+	// Under a root bv's envelope hashes the rooted subgraph, under a repo
+	// the repo's beads.
+	v.dataHash = scopedDataHash(historical, sc, v.dataHash)
 	selected := make([]string, 0, len(scoped))
 	for _, issue := range scoped {
 		if candidates == nil || candidates[issue.ID] {

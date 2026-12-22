@@ -25,9 +25,8 @@ import (
 // back to the workspace's namespaced ids (generateWorkspaceCorrelationReport),
 // and detects orphan commits per repository the same way
 // (detectWorkspaceOrphans). Both are unexported in cmd/bv and reproduced here,
-// without bv's --repo filter (vbx-cli has no --repo) or --as-of (refused over
-// a workspace). Every git read still goes through the correlator and objgit
-// (ADR-027).
+// --repo filter included: a member the filter does not match is not walked.
+// Every git read still goes through the correlator and objgit (ADR-027).
 
 // workspaceHistorySource is bv's workspaceCorrelationSource: one loaded
 // member, the git repository that holds it and the beads JSONL it follows.
@@ -444,6 +443,8 @@ type workspaceHistoryScope struct {
 	// asOf is the revision the view was answered at, whose members each
 	// walk from their own commit for it. Nil for the present.
 	asOf *asOfInfo
+	// repo is bv's --repo: only the members it matches are walked.
+	repo string
 }
 
 // all is bv's allWorkspaceIssues: the whole set where there is one.
@@ -494,8 +495,8 @@ func (m sourceLoad) resolveLocalTarget(targetID string, fullByID map[string]mode
 // histories, commit index, statistics, window and causal history. A target
 // bead (opts.BeadID, opts.CausalityBeadID) is walked only in the member that
 // holds it. Under --as-of each member walks from its own commit for the
-// revision (workspaceSourceRevision, vbx-jaek). --repo is not ported: vbx-cli
-// has no --repo.
+// revision (workspaceSourceRevision, vbx-jaek). Under --repo only the members
+// the filter matches are walked (vbx-3q2e).
 func (s *Session) workspaceHistoryReport(
 	sources []workspaceHistorySource, prefixFiles bool, sc workspaceHistoryScope,
 	opts correlation.CorrelatorOptions, raw bool,
@@ -530,6 +531,9 @@ func (s *Session) workspaceHistoryReport(
 
 	for _, ws := range sources {
 		m := ws.member
+		if !m.matchesRepoFilter(sc.repo) {
+			continue
+		}
 		repoIssues := byRepo[m.sourceRepo()]
 		infos, l2q := m.memberLocals(repoIssues)
 		root, key := filepath.Clean(ws.repoRoot), ws.identityKey()
@@ -743,6 +747,9 @@ func (s *Session) workspaceOrphanReport(
 	_, patterns := s.historyIDPatterns()
 	for _, root := range rootOrder {
 		group := byRoot[root]
+		if sc.repo != "" && !anyMatchesRepoFilter(group, sc.repo) {
+			continue
+		}
 		if sc.candidates != nil {
 			anyScoped := false
 			for _, ws := range group {
@@ -761,7 +768,17 @@ func (s *Session) workspaceOrphanReport(
 			}
 		}
 		primary := group[0]
+		for _, ws := range group {
+			if ws.member.matchesRepoFilter(sc.repo) {
+				primary = ws
+				break
+			}
+		}
 		histories := map[string]correlation.BeadHistory{}
+		// Under --repo, the store subtrees of the members it matches and of
+		// those it does not, for a repository several members share.
+		var matchedSubtrees, unmatchedSubtrees []string
+		matchedRootStore := false
 		var rootWindow *correlation.HistoryWindow
 		var rootGitRange string
 		var rootFeedback *correlation.FeedbackApplied
@@ -773,6 +790,16 @@ func (s *Session) workspaceOrphanReport(
 		for _, ws := range group {
 			m := ws.member
 			key := ws.identityKey()
+			if sub := meta.subtreeByKey[key]; sc.repo != "" {
+				switch {
+				case m.matchesRepoFilter(sc.repo) && sub == "":
+					matchedRootStore = true
+				case m.matchesRepoFilter(sc.repo):
+					matchedSubtrees = append(matchedSubtrees, sub)
+				case sub != "":
+					unmatchedSubtrees = append(unmatchedSubtrees, sub)
+				}
+			}
 			repoIssues := fullByRepo[m.sourceRepo()]
 			infos, l2q := m.memberLocals(repoIssues)
 			// bv builds a historical walk's correlator without the feedback
@@ -847,6 +874,13 @@ func (s *Session) workspaceOrphanReport(
 			if isScoped {
 				detector.WithScopeFilter(scoped)
 			}
+			if sc.repo != "" && len(group) > 1 {
+				if matchedRootStore && len(unmatchedSubtrees) > 0 {
+					detector.WithSubtreeScope(nil, unmatchedSubtrees)
+				} else if !matchedRootStore && len(matchedSubtrees) > 0 {
+					detector.WithSubtreeScope(matchedSubtrees, nil)
+				}
+			}
 			part, err = detector.DetectOrphans(correlation.ExtractOptions{
 				Limit: limit, Revision: workspaceSourceRevision(sc.asOf, primary.member, sc.asOf.commitOrEmpty()),
 			})
@@ -895,6 +929,11 @@ func (s *Session) workspaceOrphanReport(
 					cand.Signals = signals
 					cand.SuspicionScore = correlation.ComputeOrphanSuspicionScore(signals)
 				}
+			}
+			if sc.repo != "" && len(group) > 1 && len(cand.Files) > 0 &&
+				!touchesRepoScope(cand.Files, matchedRootStore, matchedSubtrees, unmatchedSubtrees) {
+				dropped++
+				continue
 			}
 			if prefixFiles && len(group) == 1 && primary.repoLabel != "" && len(cand.Files) > 0 {
 				files := make([]string, len(cand.Files))
@@ -1053,11 +1092,11 @@ func (s *Session) isWorkspace() bool {
 // workspace: bv's generateCorrelationReportForContext taking its workspace
 // branch, over the scope's beads, with the whole set's data hash. The place
 // is the workspace's directory; there is no single beads file.
-func (s *Session) workspaceRobotHistory(asOf *asOfInfo, issues []model.Issue, opts correlation.CorrelatorOptions, raw bool) (*correlation.HistoryReport, historyPlace, error) {
+func (s *Session) workspaceRobotHistory(asOf *asOfInfo, repo string, issues []model.Issue, opts correlation.CorrelatorOptions, raw bool) (*correlation.HistoryReport, historyPlace, error) {
 	members, full, dataHash := s.workspaceHistoryBase(asOf)
 	sources, prefixFiles := workspaceHistorySources(members)
 	report, err := s.workspaceHistoryReport(sources, prefixFiles,
-		workspaceHistoryScope{issues: issues, full: full, dataHash: dataHash, asOf: asOf}, opts, raw)
+		workspaceHistoryScope{issues: issues, full: full, dataHash: dataHash, asOf: asOf, repo: repo}, opts, raw)
 	return report, historyPlace{workDir: s.projectDir()}, err
 }
 
@@ -1068,7 +1107,7 @@ func (s *Session) viewHistoryReport(v robotView, issues []model.Issue, opts corr
 	if !s.isWorkspace() {
 		return s.historyReport(issues, opts, refresh, raw)
 	}
-	report, place, err := s.workspaceRobotHistory(v.asOf, issues, opts, raw)
+	report, place, err := s.workspaceRobotHistory(v.asOf, v.scope.repo, issues, opts, raw)
 	if err == nil {
 		if hash := v.envelopeDataHash(); hash != "" {
 			report.DataHash = hash
@@ -1084,6 +1123,7 @@ func (s *Session) workspaceRobotOrphans(v robotView, limit int) (*correlation.Or
 	sources, prefixFiles := workspaceHistorySources(members)
 	return s.workspaceOrphanReport(sources, prefixFiles, workspaceHistoryScope{
 		issues: v.issues, full: full, candidates: v.scopeCandidates(), dataHash: v.envelopeDataHash(), asOf: v.asOf,
+		repo: v.scope.repo,
 	}, limit, robotNow())
 }
 
@@ -1279,4 +1319,50 @@ func (s *Session) workspaceFeedback() ([]correlation.CorrelationFeedback, correl
 		agg.AvgRejectConf = rejectSum / float64(agg.Rejected)
 	}
 	return feedback, agg, nil
+}
+
+// anyMatchesRepoFilter reports whether a --repo filter matches any member
+// of a repository's group.
+func anyMatchesRepoFilter(group []workspaceHistorySource, repo string) bool {
+	for _, ws := range group {
+		if ws.member.matchesRepoFilter(repo) {
+			return true
+		}
+	}
+	return false
+}
+
+// touchesRepoScope is bv's test, in detectWorkspaceOrphans, of whether an
+// orphan commit in a repository several members share touches a member the
+// --repo filter matched: when the matched store is the repository's root, a
+// file outside every unmatched member's subtree; otherwise a file inside a
+// matched member's subtree. With no subtree to go by, every commit does.
+func touchesRepoScope(files []string, matchedRootStore bool, matched, unmatched []string) bool {
+	normalise := func(f string) string { return strings.TrimPrefix(filepath.ToSlash(f), "./") }
+	switch {
+	case matchedRootStore:
+		for _, f := range files {
+			inSibling := false
+			for _, sib := range unmatched {
+				if strings.HasPrefix(normalise(f), sib) {
+					inSibling = true
+					break
+				}
+			}
+			if !inSibling {
+				return true
+			}
+		}
+		return false
+	case len(matched) > 0:
+		for _, f := range files {
+			for _, sub := range matched {
+				if strings.HasPrefix(normalise(f), sub) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return true
 }

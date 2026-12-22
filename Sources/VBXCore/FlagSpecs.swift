@@ -128,6 +128,9 @@ public enum FlagSpecs {
             help: ["The label's subgraph; only its beads are picked"]),
         FlagSpec("recipe", .string, request: "recipe", usage: "--recipe NAME|FILE",
             help: ["What a recipe selects — a name, or a .yaml/.yml path"]),
+        // bv's --repo: every command, no modifier rule (vbx-3q2e).
+        FlagSpec("repo", .string, request: "repo", usage: "--repo PREFIX",
+            help: ["Only beads whose id or source repo starts with PREFIX"]),
         FlagSpec("as-of", .string, aliases: ["--revision"]),
         FlagSpec("diff-since", .string, usage: "--diff-since REV",
             help: [
