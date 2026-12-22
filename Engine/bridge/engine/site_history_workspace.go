@@ -410,21 +410,9 @@ func (m sourceLoad) explicitAliases(issues []model.Issue) map[string]string {
 // workspaceMemberCorrelator is bv's newCorrelatorWithFeedback for one
 // member, with the session's id patterns in its explicit matcher.
 func (s *Session) workspaceMemberCorrelator(ws workspaceHistorySource) (*correlation.Correlator, error) {
-	beadsDir := ""
-	if candidate := filepath.Dir(ws.beadsPath); candidate != "" {
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			beadsDir = candidate
-		}
-	}
-	if beadsDir == "" {
-		var err error
-		if beadsDir, err = loader.GetBeadsDir(ws.repoRoot); err != nil {
-			return nil, fmt.Errorf("getting beads directory: %w", err)
-		}
-	}
-	store := correlation.NewFeedbackStore(beadsDir)
-	if err := store.Load(); err != nil {
-		return nil, fmt.Errorf("loading feedback: %w", err)
+	store, err := memberFeedbackStore(ws)
+	if err != nil {
+		return nil, err
 	}
 	_, patterns := s.historyIDPatterns()
 	c := s.newCorrelator(historyPlace{workDir: ws.repoRoot, beadsPath: ws.beadsPath}, patterns)
@@ -1147,16 +1135,148 @@ func workspaceReportFilePaths(report *correlation.HistoryReport, rawQuery string
 	return matches
 }
 
-// errWorkspaceCorrelationFeedback refuses a verdict on a commit-to-bead link
-// over a workspace. bv keeps it in the member's own `.beads`
-// (resolveWorkspaceFeedbackStoreAndRepoForBead), which vbx does not port yet;
-// writing it anywhere else would be read by nothing, since each member's
-// report reads its own store.
-var errWorkspaceCorrelationFeedback = fmt.Errorf("correlation feedback is not supported over a multi-repository workspace yet")
-
-func (s *Session) refuseWorkspaceCorrelationFeedback() error {
-	if s.isWorkspace() {
-		return errWorkspaceCorrelationFeedback
+// memberFeedbackStore is bv's loadCorrelationFeedbackStoreForBeadsPath for
+// one member: the correlation feedback beside the member's beads file, or in
+// the beads directory of its repository when that is not a directory.
+func memberFeedbackStore(ws workspaceHistorySource) (*correlation.FeedbackStore, error) {
+	beadsDir := ""
+	if strings.TrimSpace(ws.beadsPath) != "" {
+		candidate := filepath.Dir(ws.beadsPath)
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			beadsDir = candidate
+		}
 	}
-	return nil
+	if beadsDir == "" {
+		var err error
+		if beadsDir, err = loader.GetBeadsDir(ws.repoRoot); err != nil {
+			return nil, fmt.Errorf("getting beads directory: %w", err)
+		}
+	}
+	store := correlation.NewFeedbackStore(beadsDir)
+	if err := store.Load(); err != nil {
+		return nil, fmt.Errorf("loading feedback: %w", err)
+	}
+	return store, nil
+}
+
+// workspaceFeedbackTarget is where a verdict on a link to one bead lives over a
+// workspace (vbx-0o1z): the member's own feedback store, the id that member
+// knows the bead by — what the store is keyed on, and what its own report
+// reads back — and the repository a confirmed commit is resolved in. bv's
+// resolveWorkspaceFeedbackStoreAndRepoForBead: the member whose SourceRepo the
+// bead carries, else, for a bead no member holds (deleted), the member whose
+// prefix is the longest that begins its id. There the id is the stripped one
+// unless the member's own history names the bead by its workspace id. --repo is
+// not ported.
+func (s *Session) workspaceFeedbackTarget(beadID string) (*correlation.FeedbackStore, string, string, error) {
+	members, all, _ := s.workspaceHistoryBase(nil)
+	sources, _ := workspaceHistorySources(members)
+	for _, issue := range all {
+		if issue.ID != beadID {
+			continue
+		}
+		for _, ws := range sources {
+			if strings.EqualFold(strings.TrimSpace(issue.SourceRepo), strings.TrimSpace(ws.member.sourceRepo())) {
+				store, err := memberFeedbackStore(ws)
+				if err != nil {
+					return nil, "", "", err
+				}
+				return store, ws.member.localBeadID(issue), ws.repoRoot, nil
+			}
+		}
+	}
+	var best *workspaceHistorySource
+	for i := range sources {
+		prefix := sources[i].member.prefix
+		if prefix != "" && len(beadID) > len(prefix) && strings.EqualFold(beadID[:len(prefix)], prefix) &&
+			(best == nil || len(prefix) > len(best.member.prefix)) {
+			best = &sources[i]
+		}
+	}
+	if best == nil {
+		return nil, "", "", fmt.Errorf("workspace repository not found for bead %q", beadID)
+	}
+	store, err := memberFeedbackStore(*best)
+	if err != nil {
+		return nil, "", "", err
+	}
+	stripped := beadID[len(best.member.prefix):]
+	if !strings.EqualFold(stripped, beadID) {
+		_, patterns := s.historyIDPatterns()
+		c := s.newCorrelator(historyPlace{workDir: best.repoRoot, beadsPath: best.beadsPath}, patterns)
+		if part, err := c.GenerateReport(nil, correlation.CorrelatorOptions{
+			BeadID: stripped, TargetBeadAliases: []string{beadID},
+		}); err == nil {
+			if _, ok := part.Histories[beadID]; ok {
+				return store, beadID, best.repoRoot, nil
+			}
+		}
+	}
+	return store, stripped, best.repoRoot, nil
+}
+
+// workspaceFeedback is every member's correlation feedback over a workspace,
+// each verdict's bead under the workspace's id, and the stats bv's
+// loadWorkspaceCorrelationFeedbackStats aggregates from them: counts summed,
+// the averages weighted by each member's counts, a beads directory two members
+// share read once.
+func (s *Session) workspaceFeedback() ([]correlation.CorrelationFeedback, correlation.FeedbackStats, error) {
+	members, all, _ := s.workspaceHistoryBase(nil)
+	sources, _ := workspaceHistorySources(members)
+	if len(sources) == 0 {
+		return nil, correlation.FeedbackStats{}, fmt.Errorf("no git repositories available in workspace")
+	}
+	known := make(map[string]bool, len(all))
+	byRepo := make(map[string][]model.Issue)
+	for _, issue := range all {
+		known[issue.ID] = true
+		key := strings.ToLower(strings.TrimSpace(issue.SourceRepo))
+		byRepo[key] = append(byRepo[key], issue)
+	}
+	var agg correlation.FeedbackStats
+	var confirmSum, rejectSum float64
+	feedback := []correlation.CorrelationFeedback{}
+	seen := map[string]bool{}
+	for _, ws := range sources {
+		beadsDir := ""
+		if strings.TrimSpace(ws.beadsPath) != "" {
+			beadsDir = filepath.Dir(ws.beadsPath)
+		} else {
+			var err error
+			if beadsDir, err = loader.GetBeadsDir(ws.repoRoot); err != nil {
+				continue
+			}
+		}
+		beadsDir = filepath.Clean(beadsDir)
+		if seen[beadsDir] {
+			continue
+		}
+		seen[beadsDir] = true
+		store := correlation.NewFeedbackStore(beadsDir)
+		if err := store.Load(); err != nil {
+			return nil, correlation.FeedbackStats{}, fmt.Errorf("loading feedback for %s: %w", ws.repoLabel, err)
+		}
+		_, l2q := ws.member.memberLocals(byRepo[ws.member.sourceRepo()])
+		for _, fb := range store.GetAll() {
+			fb.BeadID = ws.member.qualify(fb.BeadID, l2q, known)
+			feedback = append(feedback, fb)
+		}
+		st := store.GetStats()
+		agg.TotalFeedback += st.TotalFeedback
+		agg.Confirmed += st.Confirmed
+		agg.Rejected += st.Rejected
+		agg.Ignored += st.Ignored
+		confirmSum += st.AvgConfirmConf * float64(st.Confirmed)
+		rejectSum += st.AvgRejectConf * float64(st.Rejected)
+	}
+	if denom := agg.Confirmed + agg.Rejected; denom > 0 {
+		agg.AccuracyRate = float64(agg.Confirmed) / float64(denom)
+	}
+	if agg.Confirmed > 0 {
+		agg.AvgConfirmConf = confirmSum / float64(agg.Confirmed)
+	}
+	if agg.Rejected > 0 {
+		agg.AvgRejectConf = rejectSum / float64(agg.Rejected)
+	}
+	return feedback, agg, nil
 }

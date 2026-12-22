@@ -165,9 +165,15 @@ each history scope. `--as-of` over a workspace is bv's too (vbx-jaek): the
 revision resolved in each member's own repository, each member's beads read at
 its own commit and walked from there, and the load failing when a member cannot
 resolve it; the harness runs every `--as-of` run above over `history
-(workspace)`. `--repo` is not ported. Correlation
-feedback (confirm, reject, ignore, explain) is refused there until bv's
-per-member feedback store is ported.
+(workspace)`. `--repo` is not ported. Correlation feedback is bv's per-member
+store (vbx-0o1z): a verdict is written to the store of the member holding the
+bead, keyed on the member's own id, an unlinked commit is resolved in that
+member's repository, and `--robot-correlation-stats` adds every member's up.
+`--robot-commit` resolves the revision in every member's repository, refuses
+one that names a commit in two, and looks the commit up over the members of
+the repository that holds it. The harness runs both over `history
+(workspace)`, the verdicts as a sequence on a scratch copy whose members'
+stores are compared afterwards.
 
 bv's `--id-pattern` is compared on the same workspace (vbx-znj). Its
 `hist-q7x` is a `br`-shaped id, and a commit names it without touching the

@@ -5,6 +5,23 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — Correlation feedback and `--robot-commit` over a multi-repository workspace (vbx-0o1z)
+
+`--robot-confirm-correlation`, `--robot-reject-correlation`, `--robot-ignore-correlation`,
+`--robot-explain-correlation` and `--robot-correlation-stats` over a `.bv/workspace.yaml` workspace now answer as bv
+v0.30.0 does, where they were refused. `workspaceFeedbackTarget` is bv's `resolveWorkspaceFeedbackStoreAndRepoForBead`:
+the verdict goes to the store of the member holding the bead (by `SourceRepo`, else by the longest prefix for a
+deleted one), keyed on the member's local id, and an unlinked commit is confirmed from that member's repository.
+`workspaceFeedback` is `loadWorkspaceCorrelationFeedbackStats`, every member's verdicts summed and their averages
+weighted; the app's `correlation_*` methods take the same path. `--robot-commit` takes `handleRobotCommit`'s
+workspace branch (`workspaceCommitPlace`): the revision resolved in every member's repository, refused as ambiguous
+when it names a commit in two, then looked up over the members of the one that holds it, with each member's beads
+store and the deleted beads attributed by prefix. `parity-check.py` adds twelve `--robot-commit` runs and a
+fourteen-step verdict sequence over `history (workspace)`, all matching. Tests:
+`TestWorkspaceCorrelationVerdictIsTheMembers`, `TestWorkspaceCorrelationVerdictOnAnUnknownBead`,
+`TestWorkspaceRobotCommitFindsTheMembersCommit`. `--as-of` with `--robot-commit` stays refused by vbx-cli, and `--repo`
+is not ported.
+
 ## 2026-12-22 — `--as-of` over a multi-repository workspace (vbx-jaek, part)
 
 The robot commands' `--as-of` over a `.bv/workspace.yaml` workspace is now bv v0.30.0's, where it was refused:

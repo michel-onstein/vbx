@@ -30,50 +30,27 @@ func (s *Session) commit(req []byte) ([]byte, error) {
 	if ref == "" || strings.HasPrefix(ref, "-") {
 		return nil, fmt.Errorf("--robot-commit requires a commit SHA or git revision")
 	}
-	place, err := s.historyPlace()
+	var cp *commitPlace
+	if s.isWorkspace() {
+		cp, err = s.workspaceCommitPlace(ref, v)
+	} else {
+		cp, err = s.repositoryCommitPlace(ref, v, r.Refresh)
+	}
 	if err != nil {
 		return nil, err
 	}
-	gitRoot := place.workDir
-	if found, rootErr := correlation.FindGitRoot(place.workDir); rootErr == nil {
-		gitRoot = found
-	}
-	var storeDirs []string
-	storeDir := filepath.Clean(filepath.Dir(place.beadsPath))
-	if !filepath.IsAbs(storeDir) {
-		storeDir = filepath.Clean(filepath.Join(place.workDir, storeDir))
-	}
-	if rel, relErr := filepath.Rel(filepath.Clean(gitRoot), storeDir); relErr == nil && rel != "." && rel != "" && !strings.HasPrefix(rel, "..") {
-		storeDirs = append(storeDirs, filepath.ToSlash(rel))
-	}
-
-	extractor, err := s.extractor()
-	if err != nil {
-		return nil, err
-	}
-	hash, err := extractor.resolveAsOf(ref)
-	if err != nil {
-		return nil, fmt.Errorf("Commit not found: %s", ref)
-	}
+	gitRoot, storeDirs, extractor, hash := cp.gitRoot, cp.storeDirs, cp.extractor, cp.hash
 	resolvedSHA := strings.ToLower(hash.String())
 
 	since, err := r.since()
 	if err != nil {
 		return nil, err
 	}
-	opts := correlation.CorrelatorOptions{Limit: r.historyLimit(), Since: since, Revision: v.asOfCommit()}
+	opts := correlation.CorrelatorOptions{Limit: r.historyLimit(), Since: since, Revision: cp.asOfCommit}
 
 	// Correlate over the whole unscoped bead set first, so a commit's orphan
 	// status is never corrupted by a display scope or confidence filter.
-	// bv's is ctx.FullIssues, the analysis set, then the deleted beads by id
-	// alone — a deleted bead's commits still name it, and its title is not
-	// kept.
-	baseIssues := s.wholeView().issues
-	if v.asOf != nil {
-		baseIssues = v.asOf.issues
-	}
-	baseIssues = withTombstoneIDs(baseIssues, s.deletedIDs())
-	report, _, err := s.historyReport(baseIssues, opts, r.Refresh, false)
+	report, err := cp.report(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +65,7 @@ func (s *Session) commit(req []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	asOfCommit := v.asOfCommit()
+	asOfCommit := cp.asOfCommit
 	inAsOfAncestry := asOfCommit == "" || extractor.isAncestor(hash, asOfCommit)
 
 	// A commit outside the bounded walk — past --history-limit, or on a
@@ -107,9 +84,9 @@ func (s *Session) commit(req []byte) ([]byte, error) {
 			runFallback = true
 		}
 		if runFallback {
-			single, _, singleErr := s.historyReport(baseIssues, correlation.CorrelatorOptions{
+			single, singleErr := cp.report(correlation.CorrelatorOptions{
 				Limit: 0, Revision: fallbackRev, Since: since, TargetCommitSHA: resolvedSHA,
-			}, r.Refresh, false)
+			})
 			if singleErr == nil && single != nil {
 				var singleRes *correlation.CommitBeadResult
 				var lkErr error
@@ -226,6 +203,174 @@ func (s *Session) commit(req []byte) ([]byte, error) {
 	return s.envelope(result, dataHash, v.scope, envelopeFull)
 }
 
+// commitPlace is where --robot-commit looks a commit up: the repository it
+// resolved in and the directories of the beads stores tracked there (relative
+// to it), the commit, the revision the history is walked from, and the report
+// over the whole unscoped bead set.
+type commitPlace struct {
+	gitRoot    string
+	storeDirs  []string
+	extractor  *objectStoreExtractor
+	hash       plumbing.Hash
+	asOfCommit string
+	report     func(correlation.CorrelatorOptions) (*correlation.HistoryReport, error)
+}
+
+// relStoreDir is a beads directory relative to the repository holding it, or
+// "" when it is the root itself or outside it.
+func relStoreDir(gitRoot, storeDir string) string {
+	rel, err := filepath.Rel(filepath.Clean(gitRoot), filepath.Clean(storeDir))
+	if err != nil || rel == "." || rel == "" || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// repositoryCommitPlace is handleRobotCommit's single-repository branch: the
+// repository holding the workspace's directory, and its beads store.
+func (s *Session) repositoryCommitPlace(ref string, v robotView, refresh bool) (*commitPlace, error) {
+	place, err := s.historyPlace()
+	if err != nil {
+		return nil, err
+	}
+	gitRoot := place.workDir
+	if found, rootErr := correlation.FindGitRoot(place.workDir); rootErr == nil {
+		gitRoot = found
+	}
+	var storeDirs []string
+	storeDir := filepath.Clean(filepath.Dir(place.beadsPath))
+	if !filepath.IsAbs(storeDir) {
+		storeDir = filepath.Clean(filepath.Join(place.workDir, storeDir))
+	}
+	if rel := relStoreDir(gitRoot, storeDir); rel != "" {
+		storeDirs = append(storeDirs, rel)
+	}
+
+	extractor, err := s.extractor()
+	if err != nil {
+		return nil, err
+	}
+	hash, err := extractor.resolveAsOf(ref)
+	if err != nil {
+		return nil, fmt.Errorf("Commit not found: %s", ref)
+	}
+
+	// bv's ctx.FullIssues, the analysis set, then the deleted beads by id
+	// alone — a deleted bead's commits still name it, and its title is not
+	// kept.
+	baseIssues := s.wholeView().issues
+	if v.asOf != nil {
+		baseIssues = v.asOf.issues
+	}
+	baseIssues = withTombstoneIDs(baseIssues, s.deletedIDs(), nil)
+	return &commitPlace{
+		gitRoot: gitRoot, storeDirs: storeDirs, extractor: extractor, hash: hash,
+		asOfCommit: v.asOfCommit(),
+		report: func(opts correlation.CorrelatorOptions) (*correlation.HistoryReport, error) {
+			report, _, err := s.historyReport(baseIssues, opts, refresh, false)
+			return report, err
+		},
+	}, nil
+}
+
+// workspaceCommitPlace is handleRobotCommit's workspace branch (vbx-0o1z): the
+// revision is resolved in every member's repository, and must name a commit in
+// exactly one — HEAD, in two repositories, is ambiguous. The commit is then
+// looked up over the members that repository holds alone, each walked from
+// its own commit under --as-of, with every member's beads store tracked there
+// and the deleted beads attributed to a member by their prefix. --repo is not
+// ported: vbx-cli has no --repo.
+func (s *Session) workspaceCommitPlace(ref string, v robotView) (*commitPlace, error) {
+	members, full, dataHash := s.workspaceHistoryBase(v.asOf)
+	sources, _ := workspaceHistorySources(members)
+	if len(sources) == 0 {
+		return nil, fmt.Errorf("no git repositories available in workspace")
+	}
+	type found struct {
+		root      string
+		extractor *objectStoreExtractor
+		hash      plumbing.Hash
+	}
+	var matches []found
+	seenRoots := map[string]bool{}
+	seenSHAs := map[plumbing.Hash]bool{}
+	for _, ws := range sources {
+		root := filepath.Clean(ws.repoRoot)
+		if seenRoots[root] {
+			continue
+		}
+		seenRoots[root] = true
+		extractor, err := openObjectStore(filepath.Join(root, ".git"))
+		if err != nil {
+			continue
+		}
+		hash, err := extractor.resolveAsOf(ref)
+		if err != nil || seenSHAs[hash] {
+			continue
+		}
+		seenSHAs[hash] = true
+		matches = append(matches, found{root: root, extractor: extractor, hash: hash})
+	}
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("Commit not found: %s", ref)
+	case 1:
+	default:
+		return nil, fmt.Errorf("Ambiguous commit revision %q matches %d workspace repositories; pass --repo <prefix> or an unambiguous commit SHA", ref, len(matches))
+	}
+	match := matches[0]
+
+	var matched []sourceLoad
+	var storeDirs []string
+	for _, ws := range sources {
+		if filepath.Clean(ws.repoRoot) != match.root {
+			continue
+		}
+		matched = append(matched, ws.member)
+		if storeDir := ws.member.beadsDir(); storeDir != "" {
+			if rel := relStoreDir(match.root, storeDir); rel != "" {
+				storeDirs = append(storeDirs, rel)
+			}
+		}
+	}
+	asOfCommit := workspaceSourceRevision(v.asOf, matched[0], v.asOfCommit())
+	matchedSources, prefixFiles := workspaceHistorySources(matched)
+
+	s.mu.RLock()
+	all := s.sourceLoads
+	s.mu.RUnlock()
+	baseIssues := withTombstoneIDs(full, s.deletedIDs(), func(id string) string {
+		return inferSourceRepoForTombstone(id, all)
+	})
+	sc := workspaceHistoryScope{issues: baseIssues, full: baseIssues, dataHash: dataHash, asOf: v.asOf}
+	return &commitPlace{
+		gitRoot: match.root, storeDirs: storeDirs, extractor: match.extractor, hash: match.hash,
+		asOfCommit: asOfCommit,
+		report: func(opts correlation.CorrelatorOptions) (*correlation.HistoryReport, error) {
+			return s.workspaceHistoryReport(matchedSources, prefixFiles, sc, opts, false)
+		},
+	}, nil
+}
+
+// inferSourceRepoForTombstone is bv's function of the same name: the member a
+// deleted bead belongs to, by the longest prefix that begins its id, or the
+// first member without a prefix when none does.
+func inferSourceRepoForTombstone(id string, members []sourceLoad) string {
+	best, bestLen := "", -1
+	lower := strings.ToLower(strings.TrimSpace(id))
+	for _, m := range members {
+		if m.prefix != "" {
+			prefix := strings.ToLower(m.prefix)
+			if len(lower) > len(prefix) && strings.HasPrefix(lower, prefix) && len(prefix) > bestLen {
+				best, bestLen = m.sourceRepo(), len(prefix)
+			}
+		} else if bestLen < 0 && m.sourceRepo() != "" {
+			best, bestLen = m.sourceRepo(), 0
+		}
+	}
+	return best
+}
+
 // isAncestor is `git merge-base --is-ancestor <commit> <rev>`: whether the
 // commit is reachable from the revision. A revision that does not resolve,
 // as a commit not in the repository, is no ancestor.
@@ -262,8 +407,8 @@ func (s *Session) deletedIDs() []string {
 
 // withTombstoneIDs is bv's merge of ctx.TombstoneIDs into the beads a commit
 // is correlated against: each id not already there, as a bead titled
-// "(tombstoned)".
-func withTombstoneIDs(issues []model.Issue, ids []string) []model.Issue {
+// "(tombstoned)", in the member sourceRepo names, when given.
+func withTombstoneIDs(issues []model.Issue, ids []string, sourceRepo func(string) string) []model.Issue {
 	if len(ids) == 0 {
 		return issues
 	}
@@ -276,7 +421,11 @@ func withTombstoneIDs(issues []model.Issue, ids []string) []model.Issue {
 	for _, id := range ids {
 		if !seen[id] {
 			seen[id] = true
-			merged = append(merged, model.Issue{ID: id, Title: "(tombstoned)", Status: model.StatusTombstone})
+			tomb := model.Issue{ID: id, Title: "(tombstoned)", Status: model.StatusTombstone}
+			if sourceRepo != nil {
+				tomb.SourceRepo = sourceRepo(id)
+			}
+			merged = append(merged, tomb)
 		}
 	}
 	return merged

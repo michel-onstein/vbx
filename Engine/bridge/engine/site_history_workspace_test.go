@@ -228,19 +228,157 @@ func TestWorkspaceOrphansWalkEveryMember(t *testing.T) {
 	}
 }
 
-// A verdict on a link is refused over a workspace rather than written where
-// no member's report would read it — the history it needs now loads there.
-func TestWorkspaceCorrelationFeedbackIsRefused(t *testing.T) {
+// workspaceRoot is the directory a workspace session's `.bv/workspace.yaml`
+// sits in.
+func workspaceRoot(s *Session) string {
+	return filepath.Dir(filepath.Dir(s.source))
+}
+
+// readFeedbackLines is a member's correlation_feedback.jsonl, one record a line.
+func readFeedbackLines(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		out = append(out, record)
+	}
+	return out
+}
+
+// vbx-0o1z: a verdict on a link over a workspace is the member's. It is written
+// to the store of the member holding the bead, keyed on the member's own id —
+// what that member's report reads back — and the explanation and the stats
+// read it there. It used to be refused.
+func TestWorkspaceCorrelationVerdictIsTheMembers(t *testing.T) {
 	setClock(t, readinessClock)
 	s := openWorkspaceHistory(t)
-	for method, req := range map[string]map[string]any{
-		"robot_correlation_confirm": {"arg": "abc1234:web-t-1"},
-		"robot_correlation_explain": {"arg": "abc1234:web-t-1"},
-		"correlation_confirm":       {"sha": "abc1234", "bead_id": "web-t-1"},
-	} {
-		raw, _ := json.Marshal(req)
-		if _, err := s.Call(method, raw); err == nil || !strings.Contains(err.Error(), "workspace") {
-			t.Errorf("%s over a workspace: %v, want the workspace refusal", method, err)
+	root := workspaceRoot(s)
+	web := commitsByMessage(t, filepath.Join(root, "web"))
+	closeT1 := web["Close t-1"]
+
+	got := call[struct {
+		Status string `json:"status"`
+		Commit string `json:"commit"`
+		Bead   string `json:"bead"`
+	}](t, s, "robot_correlation_reject", map[string]any{"arg": closeT1[:8] + ":web-t-1", "by": "test"})
+	if got.Status != "rejected" || got.Commit != closeT1 || got.Bead != "web-t-1" {
+		t.Fatalf("reject: %+v, want web's commit rejected for web-t-1", got)
+	}
+	records := readFeedbackLines(t, filepath.Join(root, "web", ".beads", "correlation_feedback.jsonl"))
+	if len(records) != 1 || records[0]["bead_id"] != "t-1" || records[0]["commit_sha"] != closeT1 {
+		t.Errorf("web's store holds %v, want one verdict on its local t-1", records)
+	}
+	for _, elsewhere := range []string{filepath.Join(root, "api", ".beads"), filepath.Join(root, ".bv"), root} {
+		if _, err := os.Stat(filepath.Join(elsewhere, "correlation_feedback.jsonl")); err == nil {
+			t.Errorf("a verdict was written to %s too", elsewhere)
 		}
+	}
+
+	explained := call[struct {
+		Feedback *struct {
+			BeadID string `json:"bead_id"`
+			Type   string `json:"type"`
+		} `json:"feedback"`
+		Recommendation string `json:"recommendation"`
+	}](t, s, "robot_correlation_explain", map[string]any{"arg": closeT1 + ":web-t-1"})
+	if explained.Feedback == nil || explained.Feedback.Type != "reject" || explained.Feedback.BeadID != "web-t-1" {
+		t.Errorf("explain: %+v, want web's stored rejection under web-t-1", explained)
+	}
+
+	// A commit the report has not linked is confirmed from the member's own
+	// repository: HEAD is web's there, which is not api's.
+	head := call[struct {
+		Commit string `json:"commit"`
+	}](t, s, "robot_correlation_confirm", map[string]any{"arg": "HEAD:web-t-1"})
+	if head.Commit != closeT1 {
+		t.Errorf("HEAD resolved to %s for web-t-1, want web's head %s", head.Commit, closeT1)
+	}
+
+	// The app's verdict goes to the same place.
+	api := commitsByMessage(t, filepath.Join(root, "api"))
+	call[map[string]any](t, s, "correlation_ignore", map[string]any{"sha": api["Close t-1"], "bead_id": "api-t-1"})
+	apiRecords := readFeedbackLines(t, filepath.Join(root, "api", ".beads", "correlation_feedback.jsonl"))
+	if len(apiRecords) != 1 || apiRecords[0]["bead_id"] != "t-1" || apiRecords[0]["type"] != "ignore" {
+		t.Errorf("api's store holds %v, want the ignore on its local t-1", apiRecords)
+	}
+
+	// The stats add every member's up, and the verdicts carry the
+	// workspace's ids.
+	fb := call[struct {
+		Feedback []struct {
+			BeadID string `json:"bead_id"`
+		} `json:"feedback"`
+		Stats struct {
+			Total     int `json:"total_feedback"`
+			Confirmed int `json:"confirmed"`
+			Rejected  int `json:"rejected"`
+			Ignored   int `json:"ignored"`
+		} `json:"stats"`
+	}](t, s, "correlation_feedback", nil)
+	// web's confirmation replaced its rejection of the same link.
+	if fb.Stats.Total != 2 || fb.Stats.Confirmed != 1 || fb.Stats.Ignored != 1 || fb.Stats.Rejected != 0 {
+		t.Errorf("stats %+v, want web's confirmation and api's ignore", fb.Stats)
+	}
+	var ids []string
+	for _, f := range fb.Feedback {
+		ids = append(ids, f.BeadID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"api-t-1", "web-t-1"}) {
+		t.Errorf("verdicts on %v, want api-t-1 and web-t-1", ids)
+	}
+}
+
+// A bead whose id no member's prefix begins has no store to write to: bv's
+// error, wrapped by its dispatcher, before any report is built.
+func TestWorkspaceCorrelationVerdictOnAnUnknownBead(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openWorkspaceHistory(t)
+	_, err := s.Call("robot_correlation_confirm", []byte(`{"arg":"abc1234:no-such"}`))
+	want := `Error handling --robot-confirm-correlation: workspace repository not found for bead "no-such"`
+	if err == nil || err.Error() != want {
+		t.Errorf("error %v, want %q", err, want)
+	}
+	// One that a prefix begins is looked for in that member, and not found.
+	_, err = s.Call("robot_correlation_confirm", []byte(`{"arg":"abc1234:web-no-such"}`))
+	if err == nil || err.Error() != "Bead not found: web-no-such" {
+		t.Errorf("error %v, want the bead not found", err)
+	}
+}
+
+// vbx-0o1z: --robot-commit over a workspace resolves the revision in every
+// member's repository and looks the commit up in the one that holds it. It
+// used to fail looking for a beads file beside the workspace configuration.
+func TestWorkspaceRobotCommitFindsTheMembersCommit(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openWorkspaceHistory(t)
+	root := workspaceRoot(s)
+	web := commitsByMessage(t, filepath.Join(root, "web"))
+	sha := web["Close t-1"]
+
+	got := call[commitPayload](t, s, "commit", map[string]any{"ref": sha[:10]})
+	if got.CommitSHA != sha || len(got.RelatedBeads) != 1 || got.RelatedBeads[0].BeadID != "web-t-1" {
+		t.Fatalf("commit %s: %+v, want web's commit linked to web-t-1", sha[:10], got)
+	}
+	if !strings.Contains(got.RelatedBeads[0].RejectCommand, "--workspace=") {
+		t.Errorf("reject command %q does not name the workspace", got.RelatedBeads[0].RejectCommand)
+	}
+
+	// HEAD names a commit in both repositories.
+	_, err := s.Call("commit", []byte(`{"ref":"HEAD"}`))
+	want := `Ambiguous commit revision "HEAD" matches 2 workspace repositories; pass --repo <prefix> or an unambiguous commit SHA`
+	if err == nil || err.Error() != want {
+		t.Errorf("HEAD: %v, want %q", err, want)
+	}
+	_, err = s.Call("commit", []byte(`{"ref":"no-such"}`))
+	if err == nil || err.Error() != "Commit not found: no-such" {
+		t.Errorf("no-such: %v, want the commit not found", err)
 	}
 }

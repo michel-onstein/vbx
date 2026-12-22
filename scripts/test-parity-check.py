@@ -759,10 +759,11 @@ def test_feedback_recording(parity) -> None:
     print("\nRecording triage feedback (vbx-rt3)")
     flags = {parity.feedback_step(step)[1][0]
              for entry in parity.FEEDBACK_COMPARISONS for step in entry["steps"]}
-    check("all four of bv's feedback flags, and the four correlation commands, are compared",
+    check("all four of bv's feedback flags, the four correlation commands and the stats are compared",
           flags == {"--feedback-accept", "--feedback-ignore", "--feedback-reset", "--feedback-show",
                     "--robot-ignore-correlation", "--robot-confirm-correlation",
-                    "--robot-reject-correlation", "--robot-explain-correlation"},
+                    "--robot-reject-correlation", "--robot-explain-correlation",
+                    "--robot-correlation-stats"},
           str(flags))
 
     steps = [["--feedback-accept", "fb-5"], ["--feedback-show"]]
