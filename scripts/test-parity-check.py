@@ -151,16 +151,18 @@ def test_default_run_covers_every_fixture(parity) -> None:
     check("the demo, the readiness fixture, its beads.db form, the sprints, both feedback"
           " fixtures, the search fixture, the recipes workspace, the dropped records in"
           " both forms and as a workspace member, the discovery layout, and the dropped"
-          " records and workspace reached through a symlink are all compared",
+          " records and workspace reached through a symlink, and the multi-repository"
+          " history are all compared",
           names == ["demo", "readiness", "readiness (beads.db)", "sprints", "feedback",
                     "feedback-few", "search", "recipes", "dropped", "dropped (beads.db)",
                     "dropped (workspace)", "discovery", "history",
-                    "history (vbx baseline)", "history (beads.db only)", "dropped (symlinked)",
+                    "history (vbx baseline)", "history (beads.db only)", "history (workspace)",
+                    "dropped (symlinked)",
                     "dropped (workspace, symlinked)"],
           str(names))
     for fixture in parity.FIXTURES:
-        if fixture.get("history"):
-            continue  # built at run time; see test_history_workspace
+        if fixture.get("history") or fixture.get("workspace_history"):
+            continue  # built at run time; see test_history_workspace, test_workspace_history
         root = ROOT / fixture["workspace"]
         path = root / ".beads" / "issues.jsonl"
         if (root / ".bv" / "workspace.yaml").exists():
@@ -228,6 +230,30 @@ def test_gate(parity) -> None:
               "EXPORT_COMPARISONS", "HOOK_COMPARISONS", "AGENTS_COMPARISONS"])
     check("every KINDS table exists", all(isinstance(kind.entries(), list)
                                           for kind in parity.KINDS))
+
+
+def test_workspace_history(parity) -> None:
+    print("\nThe multi-repository history fixture (vbx-ym8e)")
+    with tempfile.TemporaryDirectory() as scratch:
+        root = parity.build_workspace_history(Path(scratch) / "ws")
+
+        def log(member: str) -> list[str]:
+            return subprocess.run(["git", "log", "--format=%cI", "--reverse"], cwd=root / member,
+                                  capture_output=True, text=True, check=True).stdout.split()
+        api, web = log("api"), log("web")
+        config = (root / ".bv" / "workspace.yaml").read_text()
+    check("the root is no repository, each member is its own",
+          not (root / ".git").exists() and len(api) == len(parity.HISTORY_COMMITS)
+          and len(web) == parity.WORKSPACE_HISTORY_WEB_COMMITS, f"{len(api)} {len(web)}")
+    check("the members' commits interleave without a tie",
+          not set(api) & set(web) and min(web) < max(api) and min(api) < min(web), f"{api[:2]} {web[:2]}")
+    check("the configuration names both members with a prefix each",
+          'prefix: "api-"' in config and 'prefix: "web-"' in config, config)
+    exported = {entry["name"] for entry in parity.EXPORT_COMPARISONS
+                if "history (workspace)" in entry["only"]}
+    check("both bundles are compared over it",
+          any(name.startswith("export-pages") for name in exported)
+          and any(name.startswith("agent-brief") for name in exported), str(exported))
 
 
 def test_history_workspace(parity) -> None:
@@ -1687,6 +1713,7 @@ def main() -> int:
     test_default_run_covers_every_fixture(parity)
     test_gate(parity)
     test_history_workspace(parity)
+    test_workspace_history(parity)
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)

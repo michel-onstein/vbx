@@ -5,6 +5,18 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — A multi-repository workspace's bundles carry bv's `history.json` (vbx-ym8e)
+
+`--export-pages` and `--agent-brief` over a `.bv/workspace.yaml` workspace now write the time-travel history, as
+bv v0.30.0 does: one correlation report per member, walked in the member's own repository over its local ids and
+qualified back to the workspace's (`generateWorkspaceCorrelationReport`), orphan commits detected per repository
+(`detectWorkspaceOrphans`), the members' sprints with their bead ids qualified (`loadSprintsForContext`), and the
+timeline in each repository's topological order, the repositories interleaved by date. The port is
+`site_history_workspace.go`, cut to what an unscoped export reaches (no `--repo` or `--as-of`). `parity-check.py`
+gains the `history (workspace)` fixture — two members, each its own git repository, whose commits interleave — and
+compares both bundles over it, byte for byte; they match.
+Tests: `TestWorkspaceTimeTravelHistoryMergesEveryMember`, `TestWorkspaceExportsWriteTheTimeTravelHistory`.
+
 ## 2026-12-22 — `vbx-cli --export-pages` writes bv's bundle, and every file of it is compared (vbx-zf0r)
 
 `export_site` now builds the bundle as bv v0.30.0's `--export-pages` does. Its triage is bv's export triage

@@ -59,6 +59,8 @@ inside it discovery reaches the repository's own `.beads`. Last, `history`, a
 git repository built at run time with deterministic commits and a drift
 baseline bv saves into it, for the diff and drift comparisons (vbx-9gl), and
 `history (vbx baseline)`, the same with the baseline vbx-cli saves (vbx-6s8),
+`history (workspace)`, two members each with its own git history under one
+`.bv/workspace.yaml`, for the export bundles' merged history (vbx-ym8e),
 and the dropped records and dropped workspace again, reached through a symlink
 with PWD spelled through it, so a path either binary prints from the working
 directory is compared as spelled (vbx-9g1). Every binary runs with PWD set to
@@ -172,6 +174,10 @@ FIXTURES = [
     # follow (vbx-tgb).
     {"name": "history (beads.db only)", "history": True, "only_named": True,
      "beads_db_only": True},
+    # Two members under one `.bv/workspace.yaml`, each its own git repository,
+    # built at run time by build_workspace_history (vbx-ym8e): the export
+    # bundles' history.json, which bv merges from each member's report.
+    {"name": "history (workspace)", "workspace_history": True, "only_named": True},
     # The dropped fixtures again, each copied out of this repository and
     # reached through a symlink (vbx-9g1): both binaries run with the link as
     # their working directory and $PWD spelled through it, as from a shell
@@ -1777,6 +1783,8 @@ EXPORT_COMPARISONS = [
         ({"sprints"}, ["--pages-include-closed=false"]),
         ({"history"}, ["--pages-include-closed=false"]),
         ({"history"}, ["--pages-include-history=false"]),
+        ({"history (workspace)"}, []),
+        ({"history (workspace)"}, ["--pages-include-closed=false"]),
     )
 ] + [
     # bv's --agent-brief (vbx-glz9): every file of the bundle, byte for byte
@@ -1817,6 +1825,9 @@ EXPORT_COMPARISONS = [
         # capacity section and hygiene suggestions are bv's.
         ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
         ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
+        # A multi-repository workspace (vbx-ym8e): history.json merged from
+        # each member's own repository.
+        ({"history (workspace)"}, []),
     )
 ]
 
@@ -2638,28 +2649,28 @@ assert len(HISTORY_COMMITS) == HISTORY_COMMIT_COUNT, "HISTORY_COMMIT_COUNT is st
 HISTORY_BASELINE_DAY = 4
 
 
-def history_stamp(day: int) -> str:
-    return f"2026-08-{day:02d}T10:00:00Z"
+def history_stamp(day: int, hour: int = 10) -> str:
+    return f"2026-08-{day:02d}T{hour:02d}:00:00Z"
 
 
-def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]]) -> str:
+def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]], hour: int = 10) -> str:
     """The beads file as it stands on `day`; statuses maps an id to its
-    status and the day it last changed."""
+    status and the day it last changed. `hour` is the hour of every stamp."""
     lines = []
     for bead_id, title, labels, priority, since, blockers in HISTORY_BEADS:
         if since > day:
             continue
         status, changed = statuses.get(bead_id, ("open", since))
         record = {"id": bead_id, "title": title, "status": status, "issue_type": "task",
-                  "priority": priority, "created_at": history_stamp(since),
-                  "updated_at": history_stamp(changed), "labels": labels}
+                  "priority": priority, "created_at": history_stamp(since, hour),
+                  "updated_at": history_stamp(changed, hour), "labels": labels}
         if status == "closed":
-            record["closed_at"] = history_stamp(changed)
+            record["closed_at"] = history_stamp(changed, hour)
         if status == "tombstone":
-            record |= {"deleted_at": history_stamp(changed), "deleted_by": "ada",
+            record |= {"deleted_at": history_stamp(changed, hour), "deleted_by": "ada",
                        "delete_reason": "abandoned", "original_type": "task"}
         dependencies = [{"issue_id": bead_id, "depends_on_id": blocker, "type": "blocks",
-                         "created_at": history_stamp(start)}
+                         "created_at": history_stamp(start, hour)}
                         for blocker, start in blockers if start <= day]
         if dependencies:
             record["dependencies"] = dependencies
@@ -2680,35 +2691,7 @@ def build_history_workspace(destination: Path, saver: str | None) -> Path:
     """
     if destination.exists():
         shutil.rmtree(destination)
-    destination.mkdir(parents=True)
-    quiet = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
-
-    def git(*args: str, env: dict[str, str] | None = None) -> None:
-        subprocess.run(["git", *args], cwd=destination, check=True, capture_output=True,
-                       env=dict(os.environ, **quiet, **(env or {})))
-
-    git("init", "-q", "-b", "main")
-    statuses: dict[str, tuple[str, int]] = {}
-    baseline_beads = None
-    for day, author, message, changes, files in HISTORY_COMMITS:
-        for bead_id, status in changes.items():
-            statuses[bead_id] = (status, day)
-        beads = history_beads_jsonl(day, statuses)
-        (destination / ".beads").mkdir(exist_ok=True)
-        (destination / ".beads" / "issues.jsonl").write_text(beads)
-        if day == HISTORY_BASELINE_DAY:
-            baseline_beads = beads
-        for relative, version in files.items():
-            path = destination / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f"{relative} version {version}\n")
-        git("add", "-A")
-        name, email = HISTORY_AUTHORS[author]
-        when = history_stamp(day)
-        git("commit", "-q", "-m", message, env={
-            "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": when,
-            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email,
-            "GIT_COMMITTER_DATE": when})
+    baseline_beads = build_history_repository(destination, HISTORY_COMMITS)
 
     if saver and baseline_beads is not None:
         saved = destination.parent / f"{destination.name}-baseline"
@@ -2721,6 +2704,66 @@ def build_history_workspace(destination: Path, saver: str | None) -> Path:
             raise RuntimeError(f"{saver} could not save the history baseline: {err.strip()}")
         (destination / ".bv").mkdir(exist_ok=True)
         shutil.copy(saved / ".bv" / "baseline.json", destination / ".bv" / "baseline.json")
+    return destination
+
+
+def build_history_repository(destination: Path, commits: list, hour: int = 10) -> str | None:
+    """Creates a git repository at `destination` whose history is `commits`
+    (HISTORY_COMMITS' shape), each at `hour` on its day. Returns the beads as
+    they stood on HISTORY_BASELINE_DAY, or None when no commit fell on it."""
+    destination.mkdir(parents=True)
+    quiet = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+
+    def git(*args: str, env: dict[str, str] | None = None) -> None:
+        subprocess.run(["git", *args], cwd=destination, check=True, capture_output=True,
+                       env=dict(os.environ, **quiet, **(env or {})))
+
+    git("init", "-q", "-b", "main")
+    statuses: dict[str, tuple[str, int]] = {}
+    baseline_beads = None
+    for day, author, message, changes, files in commits:
+        for bead_id, status in changes.items():
+            statuses[bead_id] = (status, day)
+        beads = history_beads_jsonl(day, statuses, hour)
+        (destination / ".beads").mkdir(exist_ok=True)
+        (destination / ".beads" / "issues.jsonl").write_text(beads)
+        if day == HISTORY_BASELINE_DAY:
+            baseline_beads = beads
+        for relative, version in files.items():
+            path = destination / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{relative} version {version}\n")
+        git("add", "-A")
+        name, email = HISTORY_AUTHORS[author]
+        when = history_stamp(day, hour)
+        git("commit", "-q", "-m", message, env={
+            "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": when,
+            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email,
+            "GIT_COMMITTER_DATE": when})
+    return baseline_beads
+
+
+# The multi-repository history workspace (vbx-ym8e): `api` is the history
+# repository whole, `web` its first nine commits four hours later each day,
+# so the two members' commits interleave by date and both hold local ids
+# (`hist-1`) the workspace namespaces apart (`api-hist-1`, `web-hist-1`).
+WORKSPACE_HISTORY_YAML = (
+    "name: History workspace\nrepos:\n"
+    "  - name: api\n    path: api\n    prefix: \"api-\"\n"
+    "  - name: web\n    path: web\n    prefix: \"web-\"\n")
+WORKSPACE_HISTORY_WEB_COMMITS = 9
+
+
+def build_workspace_history(destination: Path) -> Path:
+    """Builds the multi-repository history workspace at `destination`: a
+    `.bv/workspace.yaml` over two members, each its own git repository with
+    its own history. The root is no repository. Returns the root."""
+    if destination.exists():
+        shutil.rmtree(destination)
+    (destination / ".bv").mkdir(parents=True)
+    (destination / ".bv" / "workspace.yaml").write_text(WORKSPACE_HISTORY_YAML)
+    build_history_repository(destination / "api", HISTORY_COMMITS)
+    build_history_repository(destination / "web", HISTORY_COMMITS[:WORKSPACE_HISTORY_WEB_COMMITS], 14)
     return destination
 
 
@@ -3622,6 +3665,14 @@ def main() -> int:
     differed = missing = 0
     with tempfile.TemporaryDirectory(prefix="vbx-parity-") as scratch:
         for fixture in fixtures:
+            if fixture.get("workspace_history"):
+                workspace = build_workspace_history(Path(scratch) / "history-workspace")
+                d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
+                                         fixture["name"], args.verbose,
+                                         fixture.get("only_named", False), args.jobs)
+                differed += d
+                missing += m
+                continue
             if fixture.get("history"):
                 # Compared against bv only when it is the engine's: an older
                 # bv would write an older baseline. vbx-cli saves the other
