@@ -7,6 +7,13 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.44.2 — 2026-12-22
+
+### Fixes
+
+- Push releases as the vbx-ci bot, since a job token cannot (#2)
+- Move CI to Forgejo, with GitHub as the public mirror (ADR-033) (#1)
+
 ## 0.44.1 — 2026-12-21
 
 ### Fixes
