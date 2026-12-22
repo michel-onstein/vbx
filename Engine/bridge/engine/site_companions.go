@@ -21,8 +21,38 @@ import (
 // scope. A companion with nothing to say is not written — and one left by an
 // earlier export is removed — so the viewer's has_* flags, recorded in the
 // database and data/meta.json, never point at a file that is not there.
-//
-// Not yet ported (vbx-88l0): data/history.json.
+// data/history.json is the time-travel history of site_history.go.
+
+// exportScope is the part of bv's RobotContext a companion builder reads
+// beyond the beads it is handed: the scope's candidates, a recipe's unblock
+// targets, the set velocity is measured over, and the envelope's scope. The
+// site export takes no scope, so its exportScope is the zero value; the
+// agent brief's is its --label, --recipe and --graph-root (vbx-i8ak).
+type exportScope struct {
+	// candidates is bv's CandidateIDs: nil when the scope selects every bead.
+	candidates map[string]bool
+	// unblock is bv's RecipeUnblockIDs, nil without a recipe.
+	unblock map[string]bool
+	// velocity is bv's VelocityIssues; empty means the graph's beads.
+	velocity []model.Issue
+	// scope is what the envelope names and hashes.
+	scope provenanceScope
+}
+
+// agentExportScope is the exportScope of a scoped context: g's graph and
+// candidates, and v's envelope.
+func agentExportScope(g graphScope, v robotView) exportScope {
+	return exportScope{candidates: g.candidates, unblock: g.unblock, velocity: g.velocityOrIssues(), scope: v.scope}
+}
+
+// velocityIssues is bv's VelocityIssues with the builders' fallback: the
+// graph when the scope names no set.
+func (e exportScope) velocityIssues(graphIssues []model.Issue) []model.Issue {
+	if len(e.velocity) == 0 {
+		return graphIssues
+	}
+	return e.velocity
+}
 
 // siteCompanion is one data/*.json file: its name under data/ and its bytes,
 // nil when bv would not write it.
@@ -33,12 +63,12 @@ type siteCompanion struct {
 
 // siteCompanions is what one export writes under data/.
 type siteCompanions struct {
-	sprints, suggestions, labels, forecast, drift, diff siteCompanion
+	sprints, suggestions, labels, forecast, history, drift, diff siteCompanion
 }
 
 // all lists the companions in the order bv writes them.
 func (c siteCompanions) all() []siteCompanion {
-	return []siteCompanion{c.sprints, c.suggestions, c.labels, c.forecast, c.diff, c.drift}
+	return []siteCompanion{c.sprints, c.suggestions, c.labels, c.forecast, c.history, c.diff, c.drift}
 }
 
 // write puts each present companion under dir/data and removes each absent
@@ -67,24 +97,33 @@ func (c siteCompanions) write(dir string) error {
 // issues are the beads the site carries — the open ones under
 // --pages-include-closed=false — and graphIssues the whole analysis set;
 // stats are graphIssues' statistics, bv's fullStats. diffSince is bv's
-// --diff-since; empty writes no diff. A diff that cannot be computed is an
-// error, as it is bv's; every other companion that fails is simply absent,
-// which is bv's warning-and-carry-on.
+// --diff-since; empty writes no diff. includeHistory is bv's
+// --pages-include-history. A diff that cannot be computed is an error, as it
+// is bv's; every other companion that fails is simply absent, which is bv's
+// warning-and-carry-on.
 func (s *Session) buildSiteCompanions(
-	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash, diffSince string, now time.Time,
+	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash, diffSince string,
+	includeHistory bool, now time.Time,
 ) (siteCompanions, error) {
 	c := siteCompanions{
 		sprints:     siteCompanion{name: "sprints.json"},
 		suggestions: siteCompanion{name: "suggestions.json"},
 		labels:      siteCompanion{name: "labels.json"},
 		forecast:    siteCompanion{name: "forecast.json"},
+		history:     siteCompanion{name: "history.json"},
 		drift:       siteCompanion{name: "drift.json"},
 		diff:        siteCompanion{name: "diff.json"},
 	}
-	c.sprints.data, _ = s.exportSprintsPayload(issues, graphIssues, stats, dataHash, now)
-	c.suggestions.data, _ = s.exportSuggestionsPayload(issues, graphIssues, dataHash, now)
-	c.labels.data, _ = s.exportLabelsPayload(issues, graphIssues, stats, dataHash, now)
-	c.forecast.data, _ = s.exportForecastPayload(issues, graphIssues, stats, dataHash, false, now)
+	var site exportScope
+	c.sprints.data, _ = s.exportSprintsPayload(site, issues, graphIssues, stats, dataHash, now)
+	c.suggestions.data, _ = s.exportSuggestionsPayload(site, issues, graphIssues, dataHash, now)
+	c.labels.data, _ = s.exportLabelsPayload(site, issues, graphIssues, stats, dataHash, now)
+	c.forecast.data, _ = s.exportForecastPayload(site, issues, graphIssues, stats, dataHash, false, now)
+	if includeHistory {
+		if history, err := s.timeTravelHistory(issues, graphIssues); err == nil {
+			c.history.data, _ = json.Marshal(history)
+		}
+	}
 	if diffSince != "" {
 		data, err := s.exportDiffPayload(diffSince, scopeRequest{}, dataHash, now)
 		if err != nil {
@@ -100,22 +139,14 @@ func (s *Session) buildSiteCompanions(
 // and the payload merged into one map, so the keys come out sorted, with the
 // envelope's generated_at and data_hash standing over the payload's own.
 func (s *Session) sortedEnvelope(payload any, dataHash string) ([]byte, error) {
-	raw, err := s.envelope(payload, dataHash, provenanceScope{}, envelopeOverride)
-	if err != nil {
-		return nil, err
-	}
-	merged := map[string]json.RawMessage{}
-	if err := json.Unmarshal(raw, &merged); err != nil {
-		return nil, err
-	}
-	return json.Marshal(merged)
+	return s.sortedEnvelopeIn(payload, dataHash, provenanceScope{})
 }
 
 // exportSuggestionsPayload is bv's buildExportSuggestionsPayload: the hygiene
 // suggestions, as --robot-suggest's envelope carries them — detected over the
 // whole graph, and kept to the exported beads when the site carries fewer.
 func (s *Session) exportSuggestionsPayload(
-	issues, graphIssues []model.Issue, dataHash string, now time.Time,
+	ctx exportScope, issues, graphIssues []model.Issue, dataHash string, now time.Time,
 ) ([]byte, error) {
 	if len(graphIssues) == 0 {
 		graphIssues = issues
@@ -124,7 +155,7 @@ func (s *Session) exportSuggestionsPayload(
 		return nil, nil
 	}
 	config := analysis.DefaultSuggestAllConfig()
-	if len(issues) < len(graphIssues) {
+	if ctx.candidates != nil || len(issues) < len(graphIssues) {
 		config.CandidateIDs = make(map[string]bool, len(issues))
 		for _, iss := range issues {
 			config.CandidateIDs[iss.ID] = true
@@ -144,7 +175,7 @@ func (s *Session) exportSuggestionsPayload(
 		}
 		set = analysis.NewSuggestionSetAt(set.Suggestions, set.DataHash, set.GeneratedAt)
 	}
-	return s.sortedEnvelope(set, dataHash)
+	return s.sortedEnvelopeIn(set, dataHash, ctx.scope)
 }
 
 // exportGlobalCapacity is bv's type of the same name.
@@ -173,7 +204,7 @@ type exportForecastDocument struct {
 // the open work and up to twenty priority recommendations, absent when there
 // is neither.
 func (s *Session) exportForecastPayload(
-	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, includeInactive bool,
+	ctx exportScope, issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, includeInactive bool,
 	now time.Time,
 ) ([]byte, error) {
 	if len(issues) == 0 || stats == nil {
@@ -184,6 +215,7 @@ func (s *Session) exportForecastPayload(
 	if len(graphIssues) == 0 {
 		graphIssues = issues
 	}
+	velocityIssues := ctx.velocityIssues(graphIssues)
 	now = now.UTC()
 	readiness := s.readinessIndex()
 
@@ -203,10 +235,10 @@ func (s *Session) exportForecastPayload(
 
 	var global *exportGlobalCapacity
 	if len(open) > 0 {
-		g1 := analysis.ComputeGrahamBounds(open, graphIssues, stats, 1, now)
+		g1 := analysis.ComputeGrahamBounds(open, velocityIssues, stats, 1, now)
 		if g1.TotalMinutes > 0 {
-			g2 := analysis.ComputeGrahamBounds(open, graphIssues, stats, 2, now)
-			g4 := analysis.ComputeGrahamBounds(open, graphIssues, stats, 4, now)
+			g2 := analysis.ComputeGrahamBounds(open, velocityIssues, stats, 2, now)
+			g4 := analysis.ComputeGrahamBounds(open, velocityIssues, stats, 4, now)
 			parallel := float64(max(0, g1.TotalMinutes-g1.CriticalPathMinutes)) / float64(g1.TotalMinutes) * 100.0
 			critical := g1.CriticalPathIDs
 			if len(critical) > 8 {
@@ -231,6 +263,9 @@ func (s *Session) exportForecastPayload(
 	analyzer := analysis.NewAnalyzer(graphIssues)
 	analyzer.SetNow(now)
 	analyzer.SetReadinessScope(readiness, visible)
+	if ctx.unblock != nil {
+		analyzer.SetUnblockScope(ctx.unblock)
+	}
 	if w := s.feedbackWeights(); w != nil {
 		analyzer.SetWeights(*w)
 	}
@@ -260,11 +295,11 @@ func (s *Session) exportForecastPayload(
 	if dataHash == "" {
 		dataHash = analysis.ComputeDataHash(issues)
 	}
-	return s.sortedEnvelope(exportForecastDocument{
+	return s.sortedEnvelopeIn(exportForecastDocument{
 		GeneratedAt:             now,
 		GlobalCapacity:          global,
 		PriorityRecommendations: recs,
-	}, dataHash)
+	}, dataHash, ctx.scope)
 }
 
 // exportDriftPayload is bv's buildExportDriftPayload: the drift against the
@@ -404,7 +439,7 @@ type exportSprintsDocument struct {
 // its burndown, scope changes, at-risk beads, capacity and beads, absent
 // without a sprint that holds a bead.
 func (s *Session) exportSprintsPayload(
-	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, now time.Time,
+	ctx exportScope, issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, now time.Time,
 ) ([]byte, error) {
 	sprints, err := s.loadSprints()
 	if err != nil || len(sprints) == 0 {
@@ -426,7 +461,8 @@ func (s *Session) exportSprintsPayload(
 	for _, iss := range graphIssues {
 		graphByID[iss.ID] = iss
 	}
-	scopeFiltered := len(issues) < len(graphIssues)
+	velocityIssues := ctx.velocityIssues(graphIssues)
+	scopeFiltered := ctx.candidates != nil || len(issues) < len(graphIssues)
 	inactive := func(iss model.Issue) bool {
 		return iss.Status.IsClosed() || iss.Status.IsTombstone() || iss.IsTemplate ||
 			iss.Pinned || iss.Status == model.StatusPinned || iss.Ephemeral
@@ -475,6 +511,9 @@ func (s *Session) exportSprintsPayload(
 		var changes []scopeChange
 		if found, err := sprintScopeChanges(s.workspaceRoot(), &sp, graphByID, now); err == nil && len(found) > 0 {
 			for _, change := range found {
+				if ctx.candidates != nil && !ctx.candidates[change.IssueID] {
+					continue
+				}
 				if _, visible := byID[change.IssueID]; visible || !scopeFiltered {
 					changes = append(changes, change)
 				}
@@ -495,10 +534,10 @@ func (s *Session) exportSprintsPayload(
 		}
 		var capacity *exportSprintCapacity
 		if len(openIssues) > 0 && stats != nil {
-			g1 := analysis.ComputeGrahamBounds(openIssues, graphIssues, stats, 1, now)
+			g1 := analysis.ComputeGrahamBounds(openIssues, velocityIssues, stats, 1, now)
 			if g1.TotalMinutes > 0 {
-				g2 := analysis.ComputeGrahamBounds(openIssues, graphIssues, stats, 2, now)
-				g4 := analysis.ComputeGrahamBounds(openIssues, graphIssues, stats, 4, now)
+				g2 := analysis.ComputeGrahamBounds(openIssues, velocityIssues, stats, 2, now)
+				g4 := analysis.ComputeGrahamBounds(openIssues, velocityIssues, stats, 4, now)
 				capacity = &exportSprintCapacity{
 					TotalMinutes:        g1.TotalMinutes,
 					CriticalPathMinutes: g1.CriticalPathMinutes,
@@ -510,7 +549,7 @@ func (s *Session) exportSprintsPayload(
 				}
 			}
 			if etaCtx == nil {
-				etaCtx = analysis.NewETAContext(graphIssues, stats, now)
+				etaCtx = analysis.NewETAContext(velocityIssues, stats, now)
 				risks = analysis.ComputeAllRiskSignalsWithReadiness(graphByID, stats, readiness, now)
 			}
 			for j := range beads {
@@ -544,10 +583,10 @@ func (s *Session) exportSprintsPayload(
 	if activeID == "" {
 		activeID = entries[0].ID
 	}
-	return s.sortedEnvelope(exportSprintsDocument{
+	return s.sortedEnvelopeIn(exportSprintsDocument{
 		GeneratedAt:    now.UTC(),
 		ActiveSprintID: activeID,
 		SprintCount:    len(entries),
 		Sprints:        entries,
-	}, dataHash)
+	}, dataHash, ctx.scope)
 }

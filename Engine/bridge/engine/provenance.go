@@ -128,22 +128,21 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 	}
 	// bv's RobotScope: each flag only when it was given.
 	if scope.label != "" || scope.recipe != "" || scope.graphRoot != "" || len(scope.unsupported) > 0 {
-		named := map[string]any{}
-		if scope.label != "" {
-			named["label"] = scope.label
+		envelope["scope"] = robotScope{
+			Label: scope.label, Recipe: scope.recipe, GraphRoot: scope.graphRoot, Unsupported: scope.unsupported,
 		}
-		if scope.recipe != "" {
-			named["recipe"] = scope.recipe
-		}
-		if scope.graphRoot != "" {
-			named["graph_root"] = scope.graphRoot
-		}
-		if len(scope.unsupported) > 0 {
-			named["unsupported"] = scope.unsupported
-		}
-		envelope["scope"] = named
 	}
 	return envelope
+}
+
+// robotScope is bv's RobotScope. A struct rather than a map, so its keys
+// come out in bv's order — label before graph_root — and not sorted: the
+// agent brief's files are compared byte for byte (vbx-i8ak).
+type robotScope struct {
+	Label       string   `json:"label,omitempty"`
+	Recipe      string   `json:"recipe,omitempty"`
+	GraphRoot   string   `json:"graph_root,omitempty"`
+	Unsupported []string `json:"unsupported,omitempty"`
 }
 
 // envelopeMode says how envelope treats a key the payload already has.
@@ -322,20 +321,10 @@ func asOfProvenance(dataHash string, scope provenanceScope) map[string]any {
 		"as_of":         scope.asOf.ref,
 		"as_of_commit":  scope.asOf.commit,
 	}
-	named := map[string]any{}
-	if scope.label != "" {
-		named["label"] = scope.label
+	named := robotScope{
+		Label: scope.label, Recipe: scope.recipe, GraphRoot: scope.graphRoot, Unsupported: scope.asOf.unsupported,
 	}
-	if scope.recipe != "" {
-		named["recipe"] = scope.recipe
-	}
-	if scope.graphRoot != "" {
-		named["graph_root"] = scope.graphRoot
-	}
-	if len(scope.asOf.unsupported) > 0 {
-		named["unsupported"] = scope.asOf.unsupported
-	}
-	if len(named) > 0 {
+	if named.Label != "" || named.Recipe != "" || named.GraphRoot != "" || len(named.Unsupported) > 0 {
 		envelope["scope"] = named
 	}
 	return envelope

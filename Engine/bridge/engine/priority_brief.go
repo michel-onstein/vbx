@@ -179,6 +179,19 @@ func (s *Session) briefTriageResult(
 	if groups {
 		weights = s.feedbackWeights()
 	}
+	if groups && plan.root != "" {
+		// --agent-brief measures its drift over its dispatch context, which
+		// under a --graph-root is the subgraph itself, not the whole graph
+		// with the candidates narrowed to it (vbx-i8ak).
+		sc := r.scopeRequest
+		sc.GraphRoot = plan.root
+		run, err := s.computeDriftNarrowed(sc, false, nil, weights)
+		if err != nil || run == nil || run.result == nil {
+			return triage, nil
+		}
+		mergeDriftAlerts(&triage, run.result.Alerts)
+		return triage, run
+	}
 	drifted := s.attachDriftAlerts(&triage, r.triageRequest, plan, weights)
 	return triage, drifted
 }

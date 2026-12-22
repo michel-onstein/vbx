@@ -20,11 +20,9 @@ import (
 // priority brief, jq helpers, the execution plan, the drift, and the data
 // companions --export-pages writes (site_companions.go) — with a meta.json
 // listing what was written. Each file is bv's bytes: the robot envelope
-// around its payload, indented where bv indents it.
-//
-// Not yet ported: history.json (--pages-include-history), which waits on
-// the time-travel history of vbx-88l0. The bundle is written without it, and
-// so without the hotspots and orphan count brief.md takes from it.
+// around its payload, indented where bv indents it. history.json is the
+// time-travel history (site_history.go), whose file hotspots and orphan
+// count brief.md reports.
 
 // agentBriefRequest is --agent-brief with the flags it reads: everything the
 // priority brief reads, and the directory to write.
@@ -32,6 +30,8 @@ type agentBriefRequest struct {
 	priorityBriefRequest
 	// OutputDir is the directory the bundle is written into. Required.
 	OutputDir string `json:"output_dir"`
+	// IncludeHistory is bv's --pages-include-history, true when absent.
+	IncludeHistory *bool `json:"include_history"`
 }
 
 // agentBriefPayload is what the CLI prints: bv's progress lines and the
@@ -85,6 +85,21 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	now := robotNow()
 	all := s.issuesForBrief()
 
+	// Everything but the triage reads bv's dispatch context, whose scope
+	// carries the --graph-root too: the subgraph, its candidates and its
+	// envelope (vbx-i8ak). The triage takes the root through its own plan.
+	ctxScope := r.scopeRequest
+	ctxScope.GraphRoot = strings.TrimSpace(r.GraphRoot)
+	cv, cg := v, g
+	if ctxScope.rooted() {
+		if cv, err = s.view(ctxScope); err != nil {
+			return nil, err
+		}
+		if cg, err = s.graphScopeFor(ctxScope); err != nil {
+			return nil, err
+		}
+	}
+
 	executor, err := s.briefHooks(r.priorityBriefRequest, r.OutputDir, "bundle", len(all), &payload)
 	if err != nil {
 		return nil, err
@@ -129,15 +144,20 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	}
 	payload.Written = append(payload.Written, "triage.json")
 
-	// insights.json: vbx's --robot-insights payload, indented. Its maps keep
-	// bv's limit of 200 whatever --robot-max-results says. bv's own payload
-	// has another shape (Insights' fields inlined, analysis_config, what-ifs),
-	// which vbx's robot-insights does not port yet.
-	insightsReq, _ := json.Marshal(struct {
-		scopeRequest
-		IncludeInactive bool `json:"include_inactive"`
-	}{r.scopeRequest, r.IncludeInactive})
-	insights, err := s.insights(insightsReq)
+	// insights.json: the --robot-insights payload, indented, as bv's brief
+	// builds it — with --robot-max-results and --force-full-analysis, and
+	// the source's readiness: bv's brief adds no not-ready label-class here.
+	// Its maps keep bv's limit of 200 whatever --robot-max-results says.
+	insightsData, insightsView, err := s.insightsPayload(insightsRequest{
+		IncludeInactive:   r.IncludeInactive,
+		MaxResults:        r.MaxResults,
+		ForceFullAnalysis: r.ForceFullAnalysis,
+		scopeRequest:      ctxScope,
+	})
+	if err != nil {
+		return fail("Error generating insights: %v", err)
+	}
+	insights, err := s.insightsEnvelope(insightsData, insightsView)
 	if err != nil {
 		return fail("Error generating insights: %v", err)
 	}
@@ -151,10 +171,10 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 
 	files := []string{"triage.json", "insights.json", "brief.md", "helpers.md"}
 	scoped := all
-	if g.candidates != nil {
-		scoped = make([]model.Issue, 0, len(g.candidates))
+	if cg.candidates != nil {
+		scoped = make([]model.Issue, 0, len(cg.candidates))
 		for _, iss := range all {
-			if g.candidates[iss.ID] {
+			if cg.candidates[iss.ID] {
 				scoped = append(scoped, iss)
 			}
 		}
@@ -162,7 +182,7 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 
 	// The execution plan, for plan.json and the brief's parallel tracks.
 	execPlan, _, planErr := s.executionPlan(planRequest{
-		scopeRequest: r.scopeRequest, NotReadyLabels: r.NotReadyLabels, MaxResults: r.MaxResults,
+		scopeRequest: ctxScope, NotReadyLabels: r.NotReadyLabels, MaxResults: r.MaxResults,
 	})
 	var planJSON []byte
 	var tracks []export.PriorityBriefTrackSummary
@@ -180,15 +200,39 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 		}
 		raw, err := s.envelope(struct {
 			Plan analysis.ExecutionPlan `json:"plan"`
-		}{execPlan}, v.dataHash, v.scope, envelopeFull)
+		}{execPlan}, cv.dataHash, cv.scope, envelopeFull)
 		if err == nil {
 			planJSON, _ = indentJSON(raw)
 		}
 	}
 
+	// The time-travel history, for history.json and the brief's hotspots.
+	var history *TimeTravelHistory
+	if r.IncludeHistory == nil || *r.IncludeHistory {
+		history, _ = s.timeTravelHistory(scoped, all)
+	}
+
 	// brief.md
 	config := s.briefConfig(r.priorityBriefRequest, v, g, plan, drifted, now)
 	config.ExecutionTracks = tracks
+	if history != nil {
+		config.OrphanCommitCount = len(history.Orphans)
+		limit := 5
+		if r.MaxResults > 0 {
+			limit = r.MaxResults
+		}
+		for _, fh := range history.FileHotspots {
+			if fh.TotalBeads < 2 {
+				continue
+			}
+			config.FileHotspots = append(config.FileHotspots, export.PriorityBriefHotspotSummary{
+				Path: fh.Path, TotalBeads: fh.TotalBeads, OpenBeads: fh.OpenBeads,
+			})
+			if len(config.FileHotspots) >= limit {
+				break
+			}
+		}
+	}
 	if scopedDiff != nil {
 		config.Diff = scopedDiff.diff
 		config.DiffSince = r.DiffSince
@@ -233,16 +277,23 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	}
 	companion("drift.json", driftJSON, fmt.Sprintf("(%d alerts)", driftCount))
 
-	stats := s.agentBriefStats(g, plan, r.ForceFullAnalysis, now)
-	suggestions, _ := s.exportSuggestionsPayload(scoped, g.issues, v.dataHash, now)
+	stats := s.agentBriefStats(cg, r.ForceFullAnalysis, now)
+	ctx := agentExportScope(cg, cv)
+	suggestions, _ := s.exportSuggestionsPayload(ctx, scoped, cg.issues, cv.dataHash, now)
 	companion("suggestions.json", suggestions, fmt.Sprintf("(%d suggestions)", jsonArrayLen(suggestions, "suggestions")))
-	labels, _ := s.exportLabelsPayload(scoped, g.issues, stats, v.dataHash, now)
+	labels, _ := s.exportLabelsPayload(ctx, scoped, cg.issues, stats, cv.dataHash, now)
 	companion("labels.json", labels, fmt.Sprintf("(%d labels)", jsonArrayLen(labels, "labels")))
-	forecast, _ := s.exportForecastPayload(scoped, g.issues, stats, v.dataHash, r.IncludeInactive, now)
+	forecast, _ := s.exportForecastPayload(ctx, scoped, cg.issues, stats, cv.dataHash, r.IncludeInactive, now)
 	companion("forecast.json", forecast, "")
-	sprints, _ := s.exportSprintsPayload(scoped, g.issues, stats, v.dataHash, now)
+	sprints, _ := s.exportSprintsPayload(ctx, scoped, cg.issues, stats, cv.dataHash, now)
 	companion("sprints.json", sprints, fmt.Sprintf("(%d sprints)", jsonArrayLen(sprints, "sprints")))
-	pruneBundleFile(r.OutputDir, "history.json")
+	var historyJSON []byte
+	historyCount := 0
+	if history != nil {
+		historyJSON, _ = json.Marshal(history)
+		historyCount = len(history.Commits)
+	}
+	companion("history.json", historyJSON, fmt.Sprintf("(%d commits)", historyCount))
 	if len(diffJSON) > 0 {
 		if err := write("diff.json", diffJSON); err != nil {
 			return fail("Error writing diff.json: %v", err)
@@ -255,13 +306,13 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	files = append(files, "meta.json")
 
 	count := len(all)
-	if g.candidates != nil {
-		count = len(g.candidates)
+	if cg.candidates != nil {
+		count = len(cg.candidates)
 	}
 	meta, err := s.envelope(struct {
 		IssueCount int      `json:"issue_count"`
 		Files      []string `json:"files"`
-	}{count, files}, v.dataHash, v.scope, envelopeFull)
+	}{count, files}, cv.dataHash, cv.scope, envelopeFull)
 	if err == nil {
 		meta, err = indentJSON(meta)
 	}
@@ -277,14 +328,11 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-// agentBriefStats is bv's agentFullStats: the scope's graph analysed with
-// the feedback weights, under the full configuration when asked.
-func (s *Session) agentBriefStats(g graphScope, plan triageRun, forceFull bool, now time.Time) *analysis.GraphStats {
-	exec := g
-	if plan.root != "" {
-		exec.issues = plan.historyIssues
-	}
-	analyzer := exec.analyzer(s.readinessIndex())
+// agentBriefStats is bv's agentFullStats: the scope's graph — the subgraph,
+// under a --graph-root — analysed with the feedback weights, under the full
+// configuration when asked.
+func (s *Session) agentBriefStats(g graphScope, forceFull bool, now time.Time) *analysis.GraphStats {
+	analyzer := g.analyzer(s.readinessIndex())
 	analyzer.SetNow(now)
 	if w := s.feedbackWeights(); w != nil {
 		analyzer.SetWeights(*w)

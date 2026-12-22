@@ -298,10 +298,9 @@ there — and the clean fixtures prove it absent. <code>Fixtures/dropped-workspa
 puts a malformed line in one member of a two-repository workspace, where
 <code>--robot-next</code> and <code>--robot-triage</code> are compared on bv's claim gate: no claim
 and <code>source_authority_incomplete</code> when any member dropped a record.</p>
-<p>Two known non-comparisons are declared in the harness rather than hidden:
-<code>--robot-insights</code>, because bv inlines <code>analysis.Insights</code>' untagged PascalCase
-fields at the top level, and <code>--robot-label-attention</code>, because bv projects a
-ranked subset where vbx returns the full result.</p>
+<p><code>--robot-insights</code> is compared whole since vbx-t3b2: vbx writes bv v0.30.0's
+payload, <code>analysis.Insights</code>' untagged PascalCase fields inlined at the top
+level beside <code>analysis_config</code>, the what-ifs and the watchlist's readiness.</p>
 <p>No difference is declared. Until bv 0.26 there were ADR-024's, on the
 <code>beads.db</code> fixtures: bv 0.25.2 read a <code>br</code> database through a lossy fallback
 that dropped <code>closed_at</code>, notes and design, so <code>data_hash</code> and the closed-time
@@ -1288,7 +1287,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-insights</code>, <code>--robot-metrics</code></td>
-<td>✓ (bv 0.29's operational risk: <code>full_stats.risk_score</code> and <code>high_risk</code> — vbx-987b.3)</td>
+<td>✓ (bv 0.29's operational risk: <code>full_stats.risk_score</code> and <code>high_risk</code> — vbx-987b.3; bv 0.30's whole payload — <code>Insights</code> inlined, <code>analysis_config</code>, <code>top_what_ifs</code>, <code>cross_repo_flow</code>, <code>label_context</code>, readiness and actions on <code>high_risk</code>, <code>--robot-max-results</code> and <code>--robot-not-ready-labels</code> — vbx-t3b2)</td>
 <td>Insights dashboard</td>
 <td>6</td>
 </tr>
@@ -1548,7 +1547,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Agent brief bundle (<code>--agent-brief</code>)</td>
-<td><code>vbx-cli --agent-brief DIR</code> and the engine's <code>agent_brief</code> (vbx-glz9) write bv's bundle — <code>triage.json</code>, <code>insights.json</code>, <code>brief.md</code>, <code>helpers.md</code>, <code>plan.json</code>, <code>drift.json</code>, <code>suggestions.json</code>, <code>labels.json</code>, <code>forecast.json</code>, <code>sprints.json</code>, <code>diff.json</code> and <code>meta.json</code> — with <code>--diff-since</code>, <code>--robot-max-results</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--robot-not-ready-labels</code> and the export hooks, and every file but <code>insights.json</code> is byte-identical to bv's in <code>parity-check.py</code> once the envelope keys vbx does not carry are cut out. <strong>Not built:</strong> <code>history.json</code> (vbx-88l0's time-travel history; <code>--pages-include-history</code> is accepted and writes none, so the default bundle lacks it and <code>brief.md</code> its hotspots); <code>insights.json</code> in bv's shape (it is vbx's <code>--robot-insights</code> payload, compared on <code>full_stats</code>); <code>--label</code>, <code>--recipe</code> and <code>--graph-root</code>, which are refused because the data companions are not scoped; no Export submenu in the app</td>
+<td><code>vbx-cli --agent-brief DIR</code> and the engine's <code>agent_brief</code> (vbx-glz9) write bv's bundle — <code>triage.json</code>, <code>insights.json</code>, <code>brief.md</code>, <code>helpers.md</code>, <code>plan.json</code>, <code>drift.json</code>, <code>suggestions.json</code>, <code>labels.json</code>, <code>forecast.json</code>, <code>sprints.json</code>, <code>history.json</code>, <code>diff.json</code> and <code>meta.json</code> — with <code>--diff-since</code>, <code>--robot-max-results</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--robot-not-ready-labels</code>, <code>--pages-include-history</code> and the export hooks, and every file is byte-identical to bv's in <code>parity-check.py</code> once the envelope keys vbx does not carry are cut out — <code>insights.json</code> too, since vbx-t3b2 gave <code>--robot-insights</code> bv's shape. <code>history.json</code> is bv's time-travel history and <code>brief.md</code> reports its file hotspots and orphan commits (vbx-t1x1). <code>--label</code>, <code>--recipe</code> and <code>--graph-root</code> scope the bundle as bv's do (vbx-i8ak): every file carries the scoped envelope, and the plan, insights, history and data companions describe the scope's beads — under a <code>--graph-root</code>, the subgraph's. <strong>Not built:</strong> <code>--graph-root</code> beside <code>--recipe</code> still differs, as <code>--robot-triage</code> does there; no Export submenu in the app</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>
@@ -1560,7 +1559,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Static site export wizard</td>
-<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds the wizard's bundle (<code>export_site</code>) with <code>--pages-title</code>; it is <strong>not</strong> bv's bundle byte for byte. Its <code>data/*.json</code> companions <code>sprints</code>, <code>suggestions</code>, <code>labels</code> (vbx-88l0), <code>forecast</code>, <code>drift</code> and <code>diff</code> (with <code>--diff-since</code>) are ported from bv's <code>buildExport*Payload</code> builders and compared byte for byte in the parity check, and recorded in the bundle's <code>has_*</code> flags (vbx-xkm6); <code>history</code> is not yet built. <code>--pages-include-closed=false</code> exports the open beads alone, with the companions reading the whole graph as bv's do, and <code>--pages-include-history</code> is accepted (vbx-88l0) — <code>=false</code> matches bv, while the default still writes no <code>data/history.json</code>. <code>README.md</code> and <code>--pages-subtitle</code> are built (vbx-v5vg)</td>
+<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds the wizard's bundle (<code>export_site</code>) with <code>--pages-title</code>; it is <strong>not</strong> bv's bundle byte for byte. Its <code>data/*.json</code> companions <code>sprints</code>, <code>suggestions</code>, <code>labels</code> (vbx-88l0), <code>forecast</code>, <code>drift</code> and <code>diff</code> (with <code>--diff-since</code>) are ported from bv's <code>buildExport*Payload</code> builders and compared byte for byte in the parity check, and recorded in the bundle's <code>has_*</code> flags (vbx-xkm6). <code>data/history.json</code> is bv's time-travel history (<code>generateHistoryForExportContext</code>, vbx-t1x1): the timeline in git's topological order, each bead's commits, related work, cycle time and milestones, the file hotspots, impact clusters and orphan commits, written by default in a git repository and compared byte for byte; <code>--pages-include-history=false</code> leaves it out. A multi-repository workspace writes none yet, where bv writes one from each member's history. <code>--pages-include-closed=false</code> exports the open beads alone, with the companions reading the whole graph as bv's do (vbx-88l0). <code>README.md</code> and <code>--pages-subtitle</code> are built (vbx-v5vg)</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>

@@ -18,6 +18,7 @@ type walkOptions struct {
 	noMerges    bool
 	since       *time.Time // --since: stop descending past an older commit
 	until       *time.Time // --until: skip newer commits, keep descending
+	topoOrder   bool       // --topo-order: no parent before its children
 }
 
 // walk visits commits in git log's default order and calls visit for each
@@ -34,6 +35,9 @@ type walkOptions struct {
 // which is why `--since` is not a filter (git has --since-as-filter for that).
 // --until and --no-merges skip a commit but keep walking past it.
 func (r *repo) walk(ctx context.Context, opts walkOptions, visit func(*object.Commit) (more bool, err error)) error {
+	if opts.topoOrder {
+		return r.topoWalk(ctx, opts, visit)
+	}
 	if opts.noWalk {
 		seen := map[plumbing.Hash]bool{}
 		var commits []*object.Commit
@@ -127,6 +131,71 @@ func (r *repo) walk(ctx context.Context, opts walkOptions, visit func(*object.Co
 		}
 		more, err := visit(c)
 		if err != nil || !more {
+			return err
+		}
+	}
+	return nil
+}
+
+// topoWalk is --topo-order: git's sort_in_topological_order in graph order
+// over the list the date-ordered walk produces. Every commit's in-degree
+// counts its children in the list; the tips go on a stack in list order,
+// reversed so the first is emitted first; and a parent is pushed once its
+// last child is emitted — so after a merge, the line of its last-listed
+// parent comes out first, as git prints it. git's incremental topo walk,
+// used where a commit-graph exists, is specified to print the same order.
+//
+// Only the plain form is emulated: parseLog refuses --topo-order beside any
+// option that limits or simplifies the walk.
+func (r *repo) topoWalk(ctx context.Context, opts walkOptions, visit func(*object.Commit) (bool, error)) error {
+	plain := opts
+	plain.topoOrder = false
+	var list []*object.Commit
+	if err := r.walk(ctx, plain, func(c *object.Commit) (bool, error) {
+		list = append(list, c)
+		return true, nil
+	}); err != nil {
+		return err
+	}
+	indegree := make(map[plumbing.Hash]int, len(list))
+	for _, c := range list {
+		indegree[c.Hash] = 1
+	}
+	for _, c := range list {
+		for _, p := range c.ParentHashes {
+			if indegree[p] > 0 {
+				indegree[p]++
+			}
+		}
+	}
+	byHash := make(map[plumbing.Hash]*object.Commit, len(list))
+	var stack []*object.Commit
+	for _, c := range list {
+		byHash[c.Hash] = c
+		if indegree[c.Hash] == 1 {
+			stack = append(stack, c)
+		}
+	}
+	for i, j := 0, len(stack)-1; i < j; i, j = i+1, j-1 {
+		stack[i], stack[j] = stack[j], stack[i]
+	}
+	for len(stack) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, p := range c.ParentHashes {
+			if indegree[p] == 0 {
+				continue
+			}
+			indegree[p]--
+			if indegree[p] == 1 {
+				stack = append(stack, byHash[p])
+			}
+		}
+		indegree[c.Hash] = 0
+		if more, err := visit(c); err != nil || !more {
 			return err
 		}
 	}

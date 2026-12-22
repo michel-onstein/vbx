@@ -1335,6 +1335,22 @@ def test_unhonoured_refusals(parity) -> None:
     check("each refused comparison names a flag the CLI's table holds",
           all(f'"{flag}"' in cli for flag in ("as-of", "diff-since")))
 
+def test_robot_insights(parity) -> None:
+    print("\n--robot-insights is compared whole (vbx-t3b2)")
+    runs = [entry for entry in parity.COMPARISONS if entry["vbx"] == "robot-insights"
+            and "vbx_refuses" not in entry]
+    check("no robot-insights run is left uncompared",
+          all(entry.get("compare", True) for entry in runs), str(runs))
+    check("no robot-insights run compares a subtree alone",
+          not any(entry.get("bv_path") or entry.get("vbx_path") for entry in runs), str(runs))
+    names = {entry.get("name", entry["vbx"]) for entry in runs}
+    check("--robot-max-results beside --robot-insights is compared",
+          "robot-insights --robot-max-results 2" in names, str(names))
+    check("--robot-not-ready-labels beside --robot-insights is compared",
+          any(name.startswith("robot-insights --robot-not-ready-labels") for name in names),
+          str(names))
+
+
 def test_agent_brief(parity) -> None:
     print("\n--agent-brief's bundle is compared (vbx-glz9)")
     briefs = [entry for entry in parity.EXPORT_COMPARISONS
@@ -1345,14 +1361,32 @@ def test_agent_brief(parity) -> None:
           {"demo", "readiness", "sprints", "feedback", "history"} <= covered, str(covered))
     check("--diff-since beside --agent-brief is compared",
           any("--diff-since" in entry["args"] for entry in compared), str(compared))
-    check("every scope flag beside --agent-brief is refused, not silently unscoped",
-          {entry["args"][0] for entry in briefs if "vbx_refuses" in entry}
-          == {"--label", "--recipe", "--graph-root"}, str(briefs))
-    check("every bundle file vbx writes is compared",
-          set(parity.BRIEF_FILES) == {"triage.json", "brief.md", "helpers.md", "plan.json",
+    # vbx-i8ak: the scope flags are compared, not refused — each alone, and
+    # a --graph-root beside a label, whose envelope names both.
+    check("no flag beside --agent-brief is refused",
+          not any("vbx_refuses" in entry for entry in briefs), str(briefs))
+    for flag in ("--label", "--recipe", "--graph-root"):
+        check(f"{flag} beside --agent-brief is compared",
+              any(flag in entry["args"] for entry in compared), str(compared))
+    check("--graph-root beside --label is compared in the bundle",
+          any({"--graph-root", "--label"} <= set(entry["args"]) for entry in compared), str(compared))
+    # vbx-t3b2: insights.json is bv's --robot-insights payload, byte for byte.
+    check("every bundle file vbx writes is compared, insights.json included",
+          set(parity.BRIEF_FILES) == {"triage.json", "insights.json", "brief.md", "helpers.md",
+                                      "plan.json",
                                       "drift.json", "suggestions.json", "labels.json",
-                                      "forecast.json", "sprints.json", "diff.json", "meta.json"},
+                                      "forecast.json", "sprints.json", "history.json",
+                                      "diff.json", "meta.json"},
           str(parity.BRIEF_FILES))
+    # vbx-t1x1: history.json and brief.md's hotspots are on by default, so the
+    # bundle is compared with the history over the history fixture, and once
+    # with it switched off.
+    check("the default bundle, history included, is compared over the history fixture",
+          any("history" in entry["only"] and not any(a.startswith("--pages-include-history")
+                                                      for a in entry["args"])
+              for entry in compared), str(compared))
+    check("--pages-include-history=false beside --agent-brief is compared",
+          any("--pages-include-history=false" in entry["args"] for entry in compared), str(compared))
     indented = ('{\n  "generated_at": "t",\n  "source_authority": {\n    "a": [\n      1\n    ]\n  },\n'
                 '  "authority_hash": "x",\n  "files": [\n    "a"\n  ],\n  "version": "v0.30.0"\n}')
     stripped = indented
@@ -1383,7 +1417,8 @@ def test_pages_companions(parity) -> None:
                       for entry in parity.EXPORT_COMPARISONS), str(pages))
     check("every companion vbx builds is compared",
           set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "labels.json",
-                                           "forecast.json", "diff.json", "drift.json"},
+                                           "forecast.json", "history.json", "diff.json",
+                                           "drift.json"},
           str(parity.PAGES_COMPANIONS))
     # vbx-88l0: the site flags are compared, not refused.
     for flag in ("--pages-include-closed=false", "--pages-include-history=false"):
@@ -1594,6 +1629,7 @@ def main() -> int:
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)
     test_pages_companions(parity)
+    test_robot_insights(parity)
     test_agent_brief(parity)
     test_bv_failure_is_a_difference(parity)
     test_report_is_independent_of_concurrency(parity)

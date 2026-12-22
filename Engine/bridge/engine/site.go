@@ -51,6 +51,9 @@ type siteRequest struct {
 	// describe them alone, while the data companions keep the whole graph's
 	// statistics, as bv's fullStats does.
 	IncludeClosed *bool `json:"include_closed"`
+	// IncludeHistory is bv's --pages-include-history, true when absent:
+	// data/history.json, the time-travel history (site_history.go).
+	IncludeHistory *bool `json:"include_history"`
 }
 
 // exportSite builds a deployable static bundle.
@@ -124,7 +127,8 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	// The data/*.json companions, built first so the database and
 	// data/meta.json record which of them the viewer may fetch.
-	companions, err := s.buildSiteCompanions(issues, graphIssues, fullStats, analyzer.DataHash(), r.DiffSince, robotNow())
+	companions, err := s.buildSiteCompanions(issues, graphIssues, fullStats, analyzer.DataHash(), r.DiffSince,
+		r.IncludeHistory == nil || *r.IncludeHistory, robotNow())
 	if err != nil {
 		return nil, fmt.Errorf("computing diff since %s: %w", r.DiffSince, err)
 	}
@@ -132,6 +136,7 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	config.HasSuggestions = len(companions.suggestions.data) > 0
 	config.HasLabels = len(companions.labels.data) > 0
 	config.HasForecast = len(companions.forecast.data) > 0
+	config.HasHistory = len(companions.history.data) > 0
 	config.HasDiff = len(companions.diff.data) > 0
 	config.HasDrift = len(companions.drift.data) > 0
 	exporter.Config = config

@@ -5,6 +5,66 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `vbx-cli --agent-brief` takes `--label`, `--recipe` and `--graph-root` (vbx-i8ak)
+
+`vbx-cli` stops refusing the three scope flags beside `--agent-brief`. bv's bundle reads one dispatch context whose
+scope carries the `--graph-root` too, so `agent_brief` now builds that context (`ctxScope`, with the triage's root)
+for everything but the triage: insights, the plan, the history (scoped beads, correlated against the whole analysis
+set), the full-graph statistics and the four data companions. The companions take an `exportScope` — bv's
+`CandidateIDs`, `RecipeUnblockIDs`, `VelocityIssues` and the envelope's scope — which the site export passes empty:
+suggestions keep to the candidates, label health, flow, attention and cascades are scoped, forecast and sprints
+measure capacity and ETAs over the velocity set, and every file is enveloped with the scope. Under a `--graph-root`
+the brief's drift is measured over the subgraph, as bv's agent-brief analyzer measures it. The envelope's `scope` is
+now a struct in bv's field order (label, recipe, graph_root, unsupported) rather than a sorted map, which the byte
+comparison exposed. `parity-check.py` compares the scoped bundle byte for byte over demo (label, unknown label,
+recipe, recipe with label, root, root with label), sprints (label) and history (label, recipe, root), replacing the
+three refused entries. **Left open:** `--graph-root` beside `--recipe` differs from bv, as it already does for
+`--robot-triage` (bv answers `history --graph-root hist-1 --recipe actionable` where vbx says the root is not found,
+and the demo's scope_hash differs).
+Tests: `TestAgentBriefScopesEveryFile`, `TestAgentBriefUnderAGraphRootPlansTheSubgraph`, `test_agent_brief` in
+`test-parity-check.py`.
+
+---
+
+## 2026-12-22 — `--robot-insights` and the agent brief's `insights.json` take bv's payload shape (vbx-t3b2)
+
+`Engine/bridge/engine/insights.go` ports bv v0.30.0's `buildRobotInsightsPayload`: `analysis.Insights`' PascalCase
+fields inlined at the top level (the project velocity and, under a scope, the candidates' `Stats`),
+`analysis_config`, the metric status with its timings zeroed under SOURCE_DATE_EPOCH, `label_scope` and
+`label_context` under `--label`, `top_what_ifs`, `cross_repo_flow`, and `claimable`, `not_ready` and `actions` on
+`high_risk`, the what-ifs and the handoff blockers; a cycle cut's command is withheld while claims are unproven, as
+bv's `gateCycleBreakActions` does. `full_stats` is a struct in bv's field order, and the payload is encoded with
+goccy/go-json as bv's is, because the encoders write a tiny float differently (`1e-09` against `1e-9`).
+`vbx-cli --robot-insights` now takes `--robot-max-results` (the lists, what-ifs and watchlist, never the maps) and
+`--robot-not-ready-labels`, and the agent brief passes its `--robot-max-results` and `--force-full-analysis`.
+`parity-check.py` compares `--robot-insights` whole on every fixture and scope — no `compare: False`, no
+`full_stats` subtree — plus `--robot-max-results 2` and `--robot-not-ready-labels control`, and compares
+`insights.json` byte for byte with the rest of the bundle.
+Tests: `insights_test.go`, `test_robot_insights` and `test_agent_brief` in `test-parity-check.py`.
+
+---
+
+## 2026-12-22 — `--export-pages` and `--agent-brief` write bv's time-travel history (vbx-t1x1)
+
+`Engine/bridge/engine/site_history.go` ports bv v0.30.0's `generateHistoryForExportContext` for a single repository:
+the commits that changed a bead's record, each bead's correlated commits (compacted against a commit catalog), related
+work, cycle time with time blocked, and milestones, the file hotspots, the impact clusters and the suspicious orphan
+commits with their confirm commands — over the session's cached correlation report, with git read through objgit.
+bv orders the timeline with `git log --format=%H --topo-order`, so objgit learned `--topo-order`: git's
+`sort_in_topological_order` in graph order over the date-ordered walk, refused beside any option that limits or
+simplifies the walk, and compared with real git over three branches, an octopus and a commit-graph
+(`TestTopoOrderMatchesGit`) and over this repository's own history. bv writes the file with goccy/go-json, which
+ignores `omitzero`, so a sprint's unset dates are written as Go's zero time, as bv writes them. `--export-pages` writes
+`data/history.json` and records `has_history`; `--agent-brief` writes `history.json`, announces its commit count, and
+puts the hotspots and orphan count in `brief.md`; `--pages-include-history=false` leaves it out of both.
+`parity-check.py` now compares the file in both bundles on every fixture, history included, by default.
+**Left open, not done:** a multi-repository workspace writes no history (bv builds one from each member's report;
+vbx's history commands do not read a workspace).
+Tests: `site_history_test.go`, `TestTopoOrderMatchesGit`, `test_agent_brief` and `test_pages_companions` in
+`test-parity-check.py`.
+
+---
+
 ## 2026-12-22 — `vbx-cli --agent-brief` writes bv's agent brief bundle (vbx-glz9)
 
 The engine's `agent_brief` (`Engine/bridge/engine/agent_brief.go`) ports bv v0.30.0's `--agent-brief` block of
