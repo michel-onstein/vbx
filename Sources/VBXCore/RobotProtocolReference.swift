@@ -46,7 +46,7 @@ public enum RobotProtocolReference {
             }),
             Section(title: "Common options", lines: FlagSpecs.helpLines(
                 ["path", "workspace", "format", "pretty", "list-commands"])),
-            Section(title: "Scope", lines: FlagSpecs.helpLines(["label", "recipe"])),
+            Section(title: "Scope", lines: FlagSpecs.helpLines(["label", "recipe", "repo"])),
             Section(title: "Reports (--export)", lines:
                 FlagSpecs.helpLines(["export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages", "emit-script"]) + modifiers(.export)
                 + FlagSpecs.helpLines(["no-hooks", "diff-since"])),

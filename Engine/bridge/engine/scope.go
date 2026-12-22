@@ -46,10 +46,23 @@ type scopeRequest struct {
 	// to the descendant subgraph of one bead. triage, next and graph take it
 	// through their own request fields, as they did before it was global.
 	GraphRoot string `json:"graph_root"`
+	// Repo is bv's --repo: before any label, root or recipe, the issues are
+	// narrowed to those filterByRepo keeps — an id prefix, or a source_repo —
+	// and the envelope's data hash becomes that set's own.
+	Repo string `json:"repo"`
 }
 
 // rooted reports whether the request names a --graph-root.
 func (sc scopeRequest) rooted() bool { return strings.TrimSpace(sc.GraphRoot) != "" }
+
+// repo is the request's --repo, trimmed as bv trims it where it reaches the
+// robot context.
+func (sc scopeRequest) repo() string { return strings.TrimSpace(sc.Repo) }
+
+// scopes reports whether the request names any scope at all.
+func (sc scopeRequest) scopes() bool {
+	return sc.Label != "" || sc.Recipe != "" || sc.rooted() || sc.repo() != ""
+}
 
 // robotView is the issue set a robot method answers over.
 type robotView struct {
@@ -73,9 +86,10 @@ type robotView struct {
 	asOf *asOfInfo
 }
 
-// scoped reports whether a label, a recipe or a --graph-root narrowed the view.
+// scoped reports whether a label, a recipe, a --graph-root or a --repo
+// narrowed the view.
 func (v robotView) scoped() bool {
-	return v.scope.label != "" || v.scope.recipe != "" || v.scope.graphRoot != ""
+	return v.scope.label != "" || v.scope.recipe != "" || v.scope.graphRoot != "" || v.scope.repo != ""
 }
 
 // wholeView is the session's whole analysis set, unscoped.
@@ -93,7 +107,7 @@ func (s *Session) view(sc scopeRequest) (robotView, error) {
 	if analyzer != nil {
 		v.dataHash = analyzer.DataHash()
 	}
-	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
+	if !sc.scopes() {
 		return v, nil
 	}
 
@@ -101,9 +115,7 @@ func (s *Session) view(sc scopeRequest) (robotView, error) {
 	if err != nil {
 		return robotView{}, err
 	}
-	if sc.rooted() {
-		v.dataHash = rootedDataHash(issues, sc)
-	}
+	v.dataHash = scopedDataHash(issues, sc, v.dataHash)
 
 	// The scoped analyzer is this call's alone; the methods that read its
 	// clock pin it through pinClock exactly as they pin the session's.
@@ -120,7 +132,8 @@ func (s *Session) view(sc scopeRequest) (robotView, error) {
 		}
 	}
 	v.scope = provenanceScope{
-		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), candidates: selected,
+		label: sc.Label, recipe: sc.Recipe, graphRoot: strings.TrimSpace(sc.GraphRoot), repo: sc.repo(),
+		candidates: selected,
 	}
 	return v, nil
 }
@@ -138,8 +151,17 @@ func (s *Session) scopeSelection(
 ) ([]model.Issue, map[string]bool, error) {
 	scoped := source
 	var candidates map[string]bool
+	if repo := sc.repo(); repo != "" {
+		// bv's --repo comes first, and its beads are the candidates until a
+		// label or root narrows them.
+		scoped = filterByRepo(source, repo)
+		candidates = make(map[string]bool, len(scoped))
+		for _, issue := range scoped {
+			candidates[issue.ID] = true
+		}
+	}
 	if sc.Label != "" {
-		subgraph := analysis.ComputeLabelSubgraph(source, sc.Label)
+		subgraph := analysis.ComputeLabelSubgraph(scoped, sc.Label)
 		scoped = make([]model.Issue, 0, len(subgraph.AllIssues))
 		for _, id := range subgraph.AllIssues {
 			if issue, ok := subgraph.IssueMap[id]; ok {
@@ -274,9 +296,73 @@ func rootedSubgraph(issues []model.Issue, candidates map[string]bool, root strin
 // rootedDataHash is the data hash bv's envelope carries under a --graph-root:
 // the rooted subgraph's own, taken before any recipe narrows it further.
 func rootedDataHash(source []model.Issue, sc scopeRequest) string {
-	subgraph, _ := rootedSubgraph(
-		scopedLabelIssues(source, sc.Label), candidatesAfterLabel(source, sc.Label), sc.GraphRoot)
+	source, candidates := repoIssues(source, sc.repo())
+	if sc.Label != "" {
+		candidates = candidatesAfterLabel(source, sc.Label)
+	}
+	subgraph, _ := rootedSubgraph(scopedLabelIssues(source, sc.Label), candidates, sc.GraphRoot)
 	return analysis.ComputeDataHash(subgraph)
+}
+
+// scopedDataHash is the data hash bv's envelope carries under a scope:
+// the rooted subgraph's under a --graph-root, the repo-filtered source's
+// under a --repo, and otherwise whole, the source's own — given, since the
+// session's analyzer already holds it.
+func scopedDataHash(source []model.Issue, sc scopeRequest, whole string) string {
+	switch {
+	case sc.rooted():
+		return rootedDataHash(source, sc)
+	case sc.repo() != "":
+		return analysis.ComputeDataHash(filterByRepo(source, sc.repo()))
+	}
+	return whole
+}
+
+// repoIssues is the source after bv's --repo, with the candidates it makes:
+// the source itself and nil without one.
+func repoIssues(source []model.Issue, repo string) ([]model.Issue, map[string]bool) {
+	if repo == "" {
+		return source, nil
+	}
+	kept := filterByRepo(source, repo)
+	candidates := make(map[string]bool, len(kept))
+	for _, issue := range kept {
+		candidates[issue.ID] = true
+	}
+	return kept, candidates
+}
+
+// filterByRepo is bv's filterByRepo (cmd/bv/main.go): the issues whose id
+// starts with the filter, case-insensitively — or, for a filter that does not
+// end in a separator, with the filter and a "-", ":" or "_" — plus those
+// whose source_repo starts with it. bv does not export it.
+func filterByRepo(issues []model.Issue, repoFilter string) []model.Issue {
+	if repoFilter == "" {
+		return issues
+	}
+	filterLower := strings.ToLower(repoFilter)
+	flexible := !strings.HasSuffix(repoFilter, "-") &&
+		!strings.HasSuffix(repoFilter, ":") &&
+		!strings.HasSuffix(repoFilter, "_")
+	var result []model.Issue
+	for _, issue := range issues {
+		idLower := strings.ToLower(issue.ID)
+		if strings.HasPrefix(idLower, filterLower) {
+			result = append(result, issue)
+			continue
+		}
+		if flexible && (strings.HasPrefix(idLower, filterLower+"-") ||
+			strings.HasPrefix(idLower, filterLower+":") ||
+			strings.HasPrefix(idLower, filterLower+"_")) {
+			result = append(result, issue)
+			continue
+		}
+		if issue.SourceRepo != "" && issue.SourceRepo != "." &&
+			strings.HasPrefix(strings.ToLower(issue.SourceRepo), filterLower) {
+			result = append(result, issue)
+		}
+	}
+	return result
 }
 
 // isRootNotFound reports whether err is bv's "Root issue not found".

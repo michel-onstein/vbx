@@ -1743,11 +1743,11 @@ func labelHealthExtras(
 
 // labelAnalysisIssues is bv v0.27.0's labelAnalysisIssuesForContext: the
 // issues the label commands analyse. Under a scope that is the whole set,
-// which the scope's candidates then narrow (ctx.FullIssues); unscoped it is
-// the view's own.
+// which the scope's candidates then narrow (ctx.FullIssues) — the repo's
+// beads of it under --repo; unscoped it is the view's own.
 func (s *Session) labelAnalysisIssues(v robotView) []model.Issue {
 	if v.scoped() {
-		return s.wholeView().issues
+		return filterByRepo(s.wholeView().issues, v.scope.repo)
 	}
 	return v.issues
 }

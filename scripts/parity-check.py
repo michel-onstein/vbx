@@ -107,6 +107,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, NamedTuple
 
+# The compact twin of the `history (workspace)` fixture (FIXTURES says why).
+COMPACT_WORKSPACE = "history (workspace, compact)"
+
 # The workspaces every default run covers. A `sqlite` entry is the named
 # fixture's JSONL rebuilt as a beads.db in a temporary directory, so the run
 # reaches the SQLite loader too: vbx carries its own (Engine/bridge/engine/
@@ -182,6 +185,15 @@ FIXTURES = [
     # bundles' history.json, which bv merges from each member's report, and
     # the history-correlation commands, which read the same report (vbx-njl2).
     {"name": "history (workspace)", "workspace_history": True, "only_named": True},
+    # The same workspace with its beads written compactly, `"id":"x"`, as br
+    # writes them (vbx-3q2e): bv's --bead-history finds a bead's commits on a
+    # small beads file with `git log -G'"id":\s*"<id>"'`, and the macOS regex
+    # git uses reads `\s` as a literal s, which the `"id": "x"` of the other
+    # fixtures never matches — bv's events there are empty. Compact, `\s*`
+    # matches nothing and bv finds them. Its own fixture, because the bytes
+    # change every commit's sha and the workspace's --robot-commit runs name
+    # shas. `only_named`: just the --bead-history runs.
+    {"name": COMPACT_WORKSPACE, "workspace_history": True, "compact": True, "only_named": True},
     # The dropped fixtures again, each copied out of this repository and
     # reached through a symlink (vbx-9g1): both binaries run with the link as
     # their working directory and $PWD spelled through it, as from a shell
@@ -457,11 +469,12 @@ HISTORY_SCOPES = (
 # own correlator on both sides, vbx's answering its git calls from the object
 # store (ADR-027). bv takes the bead, path or files as the flag's value;
 # vbx-cli takes --id, --file and --files. Each is (command, vbx args, bv
-# args). bv's --bead-history is not compared: on a beads file under 64 KB bv
-# filters with `git log -G'"id":\s*"<id>"'`, and the macOS regex git uses
-# reads `\s` as a literal s, so a record written `"id": "x"` — as this
+# args). bv's --bead-history is not compared here: on a beads file under
+# 64 KB bv filters with `git log -G'"id":\s*"<id>"'`, and the macOS regex git
+# uses reads `\s` as a literal s, so a record written `"id": "x"` — as this
 # fixture's Python writer writes it — is never found and the history is
-# empty; vbx always takes the snapshot extraction bv uses above 64 KB.
+# empty; vbx always takes the snapshot extraction bv uses above 64 KB. It is
+# compared over COMPACT_WORKSPACE, whose records bv's filter does find.
 # Commits in the history fixture (HISTORY_COMMITS, asserted where it is built).
 HISTORY_COMMIT_COUNT = 15
 HISTORY_RUNS = (
@@ -546,6 +559,17 @@ def workspace_ids(args: list[str]) -> list[str]:
 
 # The scopes of HISTORY_SCOPES over the workspace, for the export bundles.
 WORKSPACE_HISTORY_SCOPES = tuple(workspace_ids(scope) for scope in HISTORY_SCOPES if scope)
+
+# bv's --repo over the workspace (vbx-3q2e): each member by its prefix, one
+# spelled with its separator and in capitals, a filter matching no member,
+# and one beside a label. bv narrows the beads to the repo's before anything
+# else, hashes them into data_hash, and walks only the members it matches.
+WORKSPACE_REPO_SCOPES = (
+    ["--repo", "api"],
+    ["--repo", "WEB-"],
+    ["--repo", "nope"],
+    ["--repo", "api", "--label", "parser"],
+)
 
 
 # --as-of on the nine history commands (vbx-nvs7): bv reads the beads as they
@@ -859,6 +883,23 @@ COMPARISONS = [
      **paths}
     for command, paths in SCOPED_RUNS
     for label in ("engine", "no-such-label")
+] + [
+    # bv's --repo (vbx-3q2e), a scope on every command: the beads whose id or
+    # source_repo starts with the filter, before the label. The demo's ids all
+    # start vbx, so `vbx` keeps every bead under a scope of its own, `xyz`
+    # none; the workspace's members split them.
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": only, **paths}
+    for command, paths in SCOPED_RUNS
+    for only, args in (
+        ({"demo"}, ["--repo", "vbx"]),
+        ({"demo"}, ["--repo", "xyz"]),
+        ({"demo"}, ["--repo", "vbx", "--label", "engine"]),
+        ({"history (workspace)"}, ["--repo", "api"]),
+        ({"history (workspace)"}, ["--repo", "web", "--graph-root", "web-hist-1"]),
+    )
+    # bv's metrics take no --graph-root, as in the rooted runs above.
+    if not (command == "robot-metrics" and "--graph-root" in args)
 ] + [
     # --graph-root scopes every robot command in bv v0.30.0 (vbx-987b.4.3):
     # the answer is over the descendant subgraph of the root, through the same
@@ -1393,6 +1434,37 @@ COMPARISONS = [
         *[(c, v, b, []) for c, v, b in WORKSPACE_HISTORY_RUNS],
     )
 ] + [
+    # And under --repo (vbx-3q2e): only the members the filter matches are
+    # walked. api-hist-5 is outside `WEB-` and `nope`, where the bead
+    # commands are bv's "not found".
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(workspace_ids([*bv_args, *scope]))} (workspace)".replace("  ", " "),
+     "vbx_args": workspace_ids([*vbx_args, *scope]), "bv_args": workspace_ids([*bv_args, *scope]),
+     "only": {"history (workspace)"},
+     **({"rejects": True} if command in HISTORY_BEAD_COMMANDS | {"robot-impact-network"}
+        and "--id" in vbx_args and vbx_args[1] != "all" and scope[1] in ("WEB-", "nope") else {})}
+    for command, vbx_args, bv_args in HISTORY_SCOPED_RUNS
+    for scope in WORKSPACE_REPO_SCOPES
+] + [
+    # bv's --bead-history over the workspace (vbx-3q2e), which vbx-cli spells
+    # --robot-history --id: a bead of each member, with each of its modifiers,
+    # under a scope and under --repo — a bead outside the repo is bv's empty
+    # history, not an error. Over the compact twin, whose beads bv's -G
+    # filter can find (FIXTURES). Not under --history-limit: bv's -G walk
+    # takes the last N commits that touched the bead, vbx's snapshot walk —
+    # bv's own above 64 KB — the last N commits, so the events differ.
+    {"vbx": "robot-history", "bv": "bead-history",
+     "name": f"bead-history {bead} {' '.join(args)} (workspace)".replace("  ", " "),
+     "vbx_args": ["--id", bead, *args], "bv_args": [bead, *args], "only": {COMPACT_WORKSPACE}}
+    for bead, args in (
+        ("api-hist-1", []),
+        ("api-hist-3", ["--history-since", "2026-08-06"]),
+        ("api-hist-5", ["--min-confidence", "0.8"]),
+        ("web-hist-3", []),
+        ("web-hist-1", ["--label", "parser"]),
+        ("api-hist-5", ["--repo", "api"]),
+        ("api-hist-5", ["--repo", "web"]),
+    )
+] + [
     # bv v0.30.0's --robot-commit (vbx-x857): the beads a commit is linked to,
     # each with reject_command and ignore_command, an orphan's candidates
     # with only a confirm_command, and a commit outside the walked window
@@ -1477,11 +1549,16 @@ COMPARISONS = [
      "vbx_args": workspace_ids([*vbx_args, "--as-of", revision, *scope]),
      "bv_args": workspace_ids([*bv_args, "--as-of", revision, *scope]), "only": {"history (workspace)"},
      **({"rejects": True} if command in HISTORY_BEAD_COMMANDS | {"robot-impact-network"}
-        and "--id" in vbx_args and vbx_args[1] != "all" and "no-such-label" in scope else {})}
+        and "--id" in vbx_args and vbx_args[1] != "all"
+        and ("no-such-label" in scope or "web" in scope) else {})}
     for command, vbx_args, bv_args in HISTORY_SCOPED_RUNS
     for revision, scope in (
         [(revision, []) for revision in HISTORY_AS_OF_REVISIONS]
-        + [(HISTORY_AS_OF_REVISIONS[0], workspace_ids(scope)) for scope in HISTORY_AS_OF_SCOPES])
+        + [(HISTORY_AS_OF_REVISIONS[0], workspace_ids(scope)) for scope in HISTORY_AS_OF_SCOPES]
+        # Under --repo only the members it matches name the as_of_commit
+        # (vbx-3q2e), and only they must resolve the revision: HEAD~12 is
+        # past web's nine commits, which fails the load without the filter.
+        + [("HEAD~7", ["--repo", "web"]), ("HEAD~12", ["--repo", "api"])])
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"history"}}
@@ -2812,9 +2889,12 @@ def history_stamp(day: int, hour: int = 10) -> str:
     return f"2026-08-{day:02d}T{hour:02d}:00:00Z"
 
 
-def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]], hour: int = 10) -> str:
+def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]], hour: int = 10,
+                        compact: bool = False) -> str:
     """The beads file as it stands on `day`; statuses maps an id to its
-    status and the day it last changed. `hour` is the hour of every stamp."""
+    status and the day it last changed. `hour` is the hour of every stamp.
+    `compact` writes no space after a colon, as br itself does — see
+    COMPACT_WORKSPACE."""
     lines = []
     for bead_id, title, labels, priority, since, blockers in HISTORY_BEADS:
         if since > day:
@@ -2833,7 +2913,7 @@ def history_beads_jsonl(day: int, statuses: dict[str, tuple[str, int]], hour: in
                         for blocker, start in blockers if start <= day]
         if dependencies:
             record["dependencies"] = dependencies
-        lines.append(json.dumps(record))
+        lines.append(json.dumps(record, separators=(",", ":")) if compact else json.dumps(record))
     return "\n".join(lines) + "\n"
 
 
@@ -2866,7 +2946,8 @@ def build_history_workspace(destination: Path, saver: str | None) -> Path:
     return destination
 
 
-def build_history_repository(destination: Path, commits: list, hour: int = 10) -> str | None:
+def build_history_repository(destination: Path, commits: list, hour: int = 10,
+                             compact: bool = False) -> str | None:
     """Creates a git repository at `destination` whose history is `commits`
     (HISTORY_COMMITS' shape), each at `hour` on its day. Returns the beads as
     they stood on HISTORY_BASELINE_DAY, or None when no commit fell on it."""
@@ -2883,7 +2964,7 @@ def build_history_repository(destination: Path, commits: list, hour: int = 10) -
     for day, author, message, changes, files in commits:
         for bead_id, status in changes.items():
             statuses[bead_id] = (status, day)
-        beads = history_beads_jsonl(day, statuses, hour)
+        beads = history_beads_jsonl(day, statuses, hour, compact)
         (destination / ".beads").mkdir(exist_ok=True)
         (destination / ".beads" / "issues.jsonl").write_text(beads)
         if day == HISTORY_BASELINE_DAY:
@@ -2925,7 +3006,7 @@ WORKSPACE_HISTORY_SPRINTS = {
 }
 
 
-def build_workspace_history(destination: Path) -> Path:
+def build_workspace_history(destination: Path, compact: bool = False) -> Path:
     """Builds the multi-repository history workspace at `destination`: a
     `.bv/workspace.yaml` over two members, each its own git repository with
     its own history. The root is no repository. Returns the root."""
@@ -2933,8 +3014,8 @@ def build_workspace_history(destination: Path) -> Path:
         shutil.rmtree(destination)
     (destination / ".bv").mkdir(parents=True)
     (destination / ".bv" / "workspace.yaml").write_text(WORKSPACE_HISTORY_YAML)
-    build_history_repository(destination / "api", HISTORY_COMMITS)
-    build_history_repository(destination / "web", HISTORY_COMMITS[:WORKSPACE_HISTORY_WEB_COMMITS], 14)
+    build_history_repository(destination / "api", HISTORY_COMMITS, compact=compact)
+    build_history_repository(destination / "web", HISTORY_COMMITS[:WORKSPACE_HISTORY_WEB_COMMITS], 14, compact)
     for member, sprints in WORKSPACE_HISTORY_SPRINTS.items():
         (destination / member / ".beads" / "sprints.jsonl").write_text(
             "".join(json.dumps(sprint) + "\n" for sprint in sprints))
@@ -3840,7 +3921,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vbx-parity-") as scratch:
         for fixture in fixtures:
             if fixture.get("workspace_history"):
-                workspace = build_workspace_history(Path(scratch) / "history-workspace")
+                compact = fixture.get("compact", False)
+                workspace = build_workspace_history(
+                    Path(scratch) / ("history-workspace-compact" if compact else "history-workspace"), compact)
                 d, m = compare_workspace(vbx, bv_path or args.bv, bv_skip, workspace,
                                          fixture["name"], args.verbose,
                                          fixture.get("only_named", False), args.jobs)

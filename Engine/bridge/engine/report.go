@@ -42,6 +42,9 @@ type reportRequest struct {
 	// GraphRoot is bv v0.30.0's global --graph-root: the report covers the
 	// root's descendant subgraph, within the label or recipe if one is given.
 	GraphRoot string `json:"graph_root"`
+	// Repo is bv's global --repo: the report covers the beads filterByRepo
+	// keeps, before any label, root or recipe narrows them.
+	Repo string `json:"repo"`
 	// Title replaces bv's fixed "Beads Export". bv has no flag for it, so
 	// vbx-cli never sends one; the app names the report after the workspace.
 	Title string `json:"title"`
@@ -64,7 +67,7 @@ type reportRequest struct {
 
 // scopeRequest is the report's scope as bv's global flags give it.
 func (r reportRequest) scopeRequest() scopeRequest {
-	return scopeRequest{Label: r.Label, Recipe: r.Recipe, GraphRoot: r.GraphRoot}
+	return scopeRequest{Label: r.Label, Recipe: r.Recipe, GraphRoot: r.GraphRoot, Repo: r.Repo}
 }
 
 // reportPayload is what the engine returns. The content always comes back,
@@ -188,10 +191,9 @@ func (s *Session) exportReport(req []byte) ([]byte, error) {
 	if analyzer != nil {
 		options.DataHash = analyzer.DataHash()
 	}
-	// Under a --graph-root bv hashes the subgraph instead (scopeLoadedIssues).
-	if r.scopeRequest().rooted() {
-		options.DataHash = rootedDataHash(issues, r.scopeRequest())
-	}
+	// Under a --graph-root bv hashes the subgraph instead, under a --repo the
+	// repo's beads (scopeLoadedIssues).
+	options.DataHash = scopedDataHash(issues, r.scopeRequest(), options.DataHash)
 	options.SourcePath = source
 	options.SourceKind = sourceKindForEnvelope(kind)
 
@@ -273,9 +275,10 @@ func (s *Session) reportSelection(
 	issues []model.Issue, stats *analysis.GraphStats, sc scopeRequest, active *recipe.Recipe,
 ) (selected []model.Issue, labelMatches *int, err error) {
 	label := sc.Label
-	if sc.rooted() {
-		// bv's scopeLoadedIssues narrows to the root's descendants after the
-		// label and before the recipe, and a report renders its candidates.
+	if sc.rooted() || sc.repo() != "" {
+		// bv's scopeLoadedIssues narrows to the repo's beads first, then to the
+		// root's descendants after the label and before the recipe, and a
+		// report renders its candidates.
 		scoped, candidates, err := s.scopeSelection(issues, s.readinessIndex(), stats, sc)
 		if err != nil {
 			return nil, nil, err
@@ -284,7 +287,7 @@ func (s *Session) reportSelection(
 			scoped = onlyCandidates(scoped, candidates)
 		}
 		if label != "" {
-			matches := len(analysis.ComputeLabelSubgraph(issues, label).CoreIssues)
+			matches := len(analysis.ComputeLabelSubgraph(filterByRepo(issues, sc.repo()), label).CoreIssues)
 			labelMatches = &matches
 		}
 		return scoped, labelMatches, nil

@@ -49,13 +49,14 @@ func (s *Session) graphScopeOf(
 	source []model.Issue, readiness *model.ReadinessIndex, stats *analysis.GraphStats,
 	sc scopeRequest,
 ) (graphScope, error) {
-	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
+	if !sc.scopes() {
 		return graphScope{issues: source}, nil
 	}
 
-	// Label first, then the --graph-root: the subgraph and its core, with no
-	// recipe applied.
-	pre, labelCandidates, err := s.scopeSelection(source, readiness, stats, scopeRequest{Label: sc.Label, GraphRoot: sc.GraphRoot})
+	// The repo, the label, then the --graph-root: the subgraph and its core,
+	// with no recipe applied.
+	pre, labelCandidates, err := s.scopeSelection(source, readiness, stats,
+		scopeRequest{Label: sc.Label, GraphRoot: sc.GraphRoot, Repo: sc.Repo})
 	if err != nil {
 		return graphScope{}, err
 	}

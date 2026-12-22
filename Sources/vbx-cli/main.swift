@@ -136,6 +136,8 @@ struct RobotCommand {
         var scope: [String: Any] = [:]
         if let label = options.label, !label.isEmpty { scope["label"] = label }
         if let recipe = options.recipe, !recipe.isEmpty { scope["recipe"] = recipe }
+        // bv's --repo narrows the beads before the label does.
+        scope.merge(options.fields(["repo"])) { _, repo in repo }
         // bv v0.30.0's --graph-root scopes every command alongside the label.
         // The graph, triage and next carry it in their own request.
         if let root = options.graphRoot, !root.isEmpty, payload?["graph_root"] == nil,
@@ -184,6 +186,7 @@ func triageRequest(_ options: Options) -> [String: Any]? {
         "robot-not-ready-labels", "brief", "robot-include-inactive", "robot-history-timeout-ms",
     ])
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    request.merge(options.fields(["repo"])) { _, repo in repo }
     return request.isEmpty ? nil : request
 }
 
@@ -660,6 +663,7 @@ func exportRequest(_ options: Options, path: String) -> [String: Any] {
     if let value = options.label, !value.isEmpty { request["label"] = value }
     // bv v0.30.0's --graph-root scopes the report to the root's descendants.
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    request.merge(options.fields(["repo"])) { _, repo in repo }
     return request
 }
 
@@ -743,6 +747,7 @@ func priorityBriefRequest(_ options: Options, path: String) -> [String: Any] {
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    request.merge(options.fields(["repo"])) { _, repo in repo }
     return request
 }
 
@@ -911,6 +916,7 @@ func exportGraphRequest(_ options: Options, path: String) -> [String: Any] {
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    request.merge(options.fields(["repo"])) { _, repo in repo }
     return request
 }
 
@@ -1016,6 +1022,7 @@ func exportPagesRequest(_ options: Options, path: String) -> [String: Any] {
     if let value = options.recipe { request["recipe"] = value }
     if let value = options.label, !value.isEmpty { request["label"] = value }
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
+    request.merge(options.fields(["repo"])) { _, repo in repo }
     if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
     if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
     if let since = options.string("diff-since"), !since.isEmpty { request["diff_since"] = since }
@@ -1437,7 +1444,7 @@ func parseArguments() throws -> Options {
     {
         // bv would answer over the scope; answering over every bead instead
         // would look like a scoped answer and not be one.
-        for (flag, value) in [("label", options.label), ("recipe", options.recipe)] {
+        for (flag, value) in [("label", options.label), ("recipe", options.recipe), ("repo", options.string("repo"))] {
             if let value, !value.isEmpty {
                 throw UsageError(
                     message: "--\(flag) does not scope --\(name) in vbx-cli yet")

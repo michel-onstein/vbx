@@ -28,8 +28,10 @@ import (
 // one commit, which a workspace does not have.
 
 // workspaceAsOf is bv's loadWorkspaceHistoricalFromAuthority over the
-// session's members, with no repository filter.
-func (s *Session) workspaceAsOf(ref string) (*asOfInfo, error) {
+// session's members. Under a --repo filter every member still loads, but only
+// one the filter matches fails the load, names the as_of_commit or dates it,
+// and one of them has to resolve.
+func (s *Session) workspaceAsOf(ref, repo string) (*asOfInfo, error) {
 	s.mu.RLock()
 	members := s.sourceLoads
 	s.mu.RUnlock()
@@ -43,7 +45,7 @@ func (s *Session) workspaceAsOf(ref string) (*asOfInfo, error) {
 
 	info := &asOfInfo{ref: ref, issues: []model.Issue{}, members: make([]sourceLoad, 0, len(members))}
 	owner := map[string]string{}
-	loaded := 0
+	loaded, matched := 0, 0
 	for _, m := range members {
 		if m.disabled {
 			info.members = append(info.members, m)
@@ -61,18 +63,27 @@ func (s *Session) workspaceAsOf(ref string) (*asOfInfo, error) {
 		if name == "" {
 			name = repoPath
 		}
+		matches := m.matchesRepoFilter(repo)
 		records, commit, when, err := memberIssuesAsOf(filepath.Join(beadsDir, "issues.jsonl"), ref)
 		if err != nil {
-			return nil, fmt.Errorf("resolving %s in workspace repo %s: %w", ref, name, err)
+			if matches {
+				return nil, fmt.Errorf("resolving %s in workspace repo %s: %w", ref, name, err)
+			}
+			m.failed = true
+			info.members = append(info.members, m)
+			continue
 		}
 		m.asOfCommit = commit
 		info.members = append(info.members, m)
 		loaded++
-		if info.commit == "" {
-			info.commit = commit
-		}
-		if when.After(info.committed) {
-			info.committed = when
+		if matches {
+			matched++
+			if info.commit == "" {
+				info.commit = commit
+			}
+			if when.After(info.committed) {
+				info.committed = when
+			}
 		}
 
 		localIDs := make(map[string]bool, len(records))
@@ -96,8 +107,17 @@ func (s *Session) workspaceAsOf(ref string) (*asOfInfo, error) {
 			}
 		}
 	}
-	if loaded == 0 {
+	if loaded == 0 || (repo != "" && matched == 0) {
 		return nil, fmt.Errorf("no workspace repositories resolved %s", ref)
+	}
+	if info.commit == "" {
+		// bv's firstRev falls back to the first member that resolved at all.
+		for _, m := range info.members {
+			if m.asOfCommit != "" {
+				info.commit = m.asOfCommit
+				break
+			}
+		}
 	}
 	return info, nil
 }
@@ -149,4 +169,30 @@ func (a *asOfInfo) commitOrEmpty() string {
 		return ""
 	}
 	return a.commit
+}
+
+// matchesRepoFilter is bv's sourceMatchesRepoFilter for a member: the filter,
+// lowercased and trimmed, against the member's name, source_repo and id
+// prefix — equal, equal once trailing separators are dropped, or a prefix of
+// either. An empty filter matches every member.
+func (m sourceLoad) matchesRepoFilter(repoFilter string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(repoFilter))
+	if trimmed == "" {
+		return true
+	}
+	trimmedBase := strings.TrimRight(trimmed, "-:_")
+	for _, raw := range []string{m.name, m.sourceRepo(), m.prefix} {
+		candidate := strings.ToLower(strings.TrimSpace(raw))
+		if candidate == "" {
+			continue
+		}
+		candidateBase := strings.TrimRight(candidate, "-:_")
+		if candidate == trimmed || candidateBase == trimmedBase {
+			return true
+		}
+		if strings.HasPrefix(candidate, trimmed) || (trimmedBase != "" && strings.HasPrefix(candidateBase, trimmedBase)) {
+			return true
+		}
+	}
+	return false
 }
