@@ -1725,14 +1725,33 @@ EXPORT_COMPARISONS = [
         ({"demo"}, ["--graph-preset", "roomy"]),
     )
 ] + [
-    # --diff-since beside the two exports that do not read it (vbx-qajc): bv
+    # --diff-since beside the export that does not read it (vbx-qajc): bv
     # accepts it silently; vbx-cli refuses rather than answer for the present
     # with exit 0 (vbx-xthd), so only its side is compared.
-    {"name": f"{flag.removeprefix('--')} --diff-since HEAD~1 (refused)", "flag": flag,
-     "args": ["--diff-since", "HEAD~1"], "vbx_refuses": f"--diff-since is not supported with {flag}",
-     "only": {"demo"}}
-    for flag in ("--emit-script", "--export-pages")
+    {"name": "emit-script --diff-since HEAD~1 (refused)", "flag": "--emit-script",
+     "args": ["--diff-since", "HEAD~1"],
+     "vbx_refuses": "--diff-since is not supported with --emit-script", "only": {"demo"}}
+] + [
+    # bv's --export-pages data companions (vbx-xkm6): each data/<name>.json in
+    # PAGES_COMPANIONS, byte for byte once the envelope keys vbx does not
+    # carry are removed, and present on both sides or on neither. The sprints
+    # fixture has sprints, the history fixture a drift baseline and the
+    # commits --diff-since compares.
+    {"name": f"export-pages {' '.join(args)}".strip() + f" ({'+'.join(sorted(only))})",
+     "args": args, "flag": "--export-pages", "pages": True, "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"sprints"}, []),
+        ({"feedback"}, []),
+        ({"history"}, []),
+        ({"history"}, ["--diff-since", "HEAD~5"]),
+        ({"history"}, ["--diff-since", "HEAD~12"]),
+    )
 ]
+
+# The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6).
+# bv also writes labels.json and history.json, which vbx does not yet build.
+PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "forecast.json", "diff.json", "drift.json")
 
 SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
 GRAPH_VOLATILE = [
@@ -3012,12 +3031,107 @@ def compare_export(entry: dict, vbx: str, bv: str, workspace: Path,
             return ([f"expected vbx-cli to refuse with {entry['vbx_refuses']!r}: "
                      f"exit {status}, {first!r}"], [])
         return [], []
+    if entry.get("pages"):
+        return compare_pages(entry, vbx, bv, workspace), []
     with tempfile.TemporaryDirectory(prefix="vbx-parity-export-") as scratch:
         places = write_export_inputs(Path(scratch))
         ext = entry.get("ext", "")
         vbx_run = run_export(vbx, flag, entry["args"], places, workspace, ext)
         bv_run = run_export(bv, flag, entry["args"], places, workspace, ext)
     return export_differences(vbx_run, bv_run), []
+
+
+def top_level_members(text: str) -> list[tuple[str, int, int]]:
+    """The members of a compact JSON object: (key, start, end), where
+    text[start:end] is `"key":value` without the comma after it."""
+    members: list[tuple[str, int, int]] = []
+    depth, in_string, escaped = 0, False, False
+    start = key_end = None
+    for i, c in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                in_string = False
+                if depth == 1 and key_end is None and start is not None:
+                    key_end = i + 1
+            continue
+        if c == '"':
+            in_string = True
+            if depth == 1 and start is None:
+                start = i
+        elif c in "{[":
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+            if depth == 0 and start is not None:
+                members.append((json.loads(text[start:key_end]), start, i))
+        elif c == "," and depth == 1:
+            members.append((json.loads(text[start:key_end]), start, i))
+            start = key_end = None
+    return members
+
+
+def strip_top_level_member(text: str, key: str) -> str:
+    """Removes one member from the top level of a compact JSON object, with
+    the comma that joined it, leaving every other byte as it was. A nested
+    member of the same name is data, and stays."""
+    members = top_level_members(text)
+    for index, (name, start, end) in enumerate(members):
+        if name != key:
+            continue
+        if index + 1 < len(members):
+            return text[:start] + text[members[index + 1][1]:]
+        if index > 0:
+            return text[:members[index - 1][2]] + text[end:]
+        return text[:start] + text[end:]
+    return text
+
+
+def pages_companion_bytes(path: Path) -> str | None:
+    """One data companion with the envelope keys vbx does not carry removed."""
+    if not path.exists():
+        return None
+    text = path.read_text()
+    for key in (*ENVELOPE_ONLY_KEYS, "version"):
+        text = strip_top_level_member(text, key)
+    return text
+
+
+def compare_pages(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
+    """Every difference between the two sites' data companions."""
+    found: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-pages-") as scratch:
+        runs = {}
+        for side, binary in (("vbx", vbx), ("bv", bv)):
+            out = Path(scratch) / side
+            status, _, stderr = run(binary, ["--export-pages", str(out), *entry["args"]], workspace)
+            runs[side] = (status, stderr.strip(), out / "data")
+        (vs, ve, vdata), (bs, be, bdata) = runs["vbx"], runs["bv"]
+        if vs != bs:
+            found.append(f"exit {vs} vs {bs}: {ve!r} vs {be!r}")
+            return found
+        for name in PAGES_COMPANIONS:
+            left = pages_companion_bytes(vdata / name)
+            right = pages_companion_bytes(bdata / name)
+            if (left is None) != (right is None):
+                found.append(f"data/{name}: " + ("absent" if left is None else "written")
+                             + " on the vbx side, " + ("absent" if right is None else "written")
+                             + " on the bv side")
+            elif left != right:
+                try:
+                    differences = describe_differences(json.loads(left), json.loads(right))
+                except json.JSONDecodeError:
+                    differences = []
+                found.extend(f"data/{name}{d}" for d in differences)
+                if not differences:
+                    column = next((i for i, (x, y) in enumerate(zip(left, right)) if x != y),
+                                  min(len(left), len(right)))
+                    found.append(f"data/{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
+                                 f" vs {right[max(0, column - 60):column + 80]!r}")
+    return found
 
 
 def compare_hook(entry: dict, vbx: str, bv: str, workspace: Path,

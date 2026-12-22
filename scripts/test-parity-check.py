@@ -1335,6 +1335,34 @@ def test_unhonoured_refusals(parity) -> None:
     check("each refused comparison names a flag the CLI's table holds",
           all(f'"{flag}"' in cli for flag in ("as-of", "diff-since")))
 
+def test_pages_companions(parity) -> None:
+    print("\n--export-pages' data companions are compared (vbx-xkm6)")
+    pages = [entry for entry in parity.EXPORT_COMPARISONS if entry.get("pages")]
+    covered = set().union(*(entry["only"] for entry in pages)) if pages else set()
+    check("the site is compared over the fixtures that fill each companion",
+          {"demo", "sprints", "history"} <= covered, str(covered))
+    check("--diff-since beside --export-pages is compared, not refused",
+          any("--diff-since" in entry["args"] for entry in pages)
+          and not any(entry.get("flag") == "--export-pages" and "vbx_refuses" in entry
+                      for entry in parity.EXPORT_COMPARISONS), str(pages))
+    check("every companion vbx builds is compared",
+          set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "forecast.json",
+                                           "diff.json", "drift.json"}, str(parity.PAGES_COMPANIONS))
+    text = ('{"authority_hash":"ab","data_hash":"x","source_authority":{"a":[1,{"b":"}"}]},'
+            '"stats":{"n":1},"version":"v0.30.0"}')
+    stripped = text
+    for key in ("source_authority", "authority_hash", "version"):
+        stripped = parity.strip_top_level_member(stripped, key)
+    check("the envelope keys vbx does not carry are cut out byte for byte",
+          stripped == '{"data_hash":"x","stats":{"n":1}}', stripped)
+    nested = '{"a":{"version":"v1"},"b":"x\\"y","version":"v2"}'
+    check("a nested key of the same name is data and stays",
+          parity.strip_top_level_member(nested, "version") == '{"a":{"version":"v1"},"b":"x\\"y"}',
+          parity.strip_top_level_member(nested, "version"))
+    check("an object holding only the key is left empty",
+          parity.strip_top_level_member('{"version":"v"}', "version") == "{}")
+
+
 def test_bv_failure_is_a_difference(parity) -> None:
     print("\nA bv that refuses or moves its subtree fails the run (vbx-7vuc)")
     import contextlib
@@ -1524,6 +1552,7 @@ def main() -> int:
     test_baseline_save(parity)
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)
+    test_pages_companions(parity)
     test_bv_failure_is_a_difference(parity)
     test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)

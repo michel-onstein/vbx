@@ -904,6 +904,7 @@ func runExportPages(_ options: Options, path: String, engine: BeadsEngine) async
     var request: [String: Any] = ["output_dir": path]
     if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
     if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
+    if let since = options.string("diff-since"), !since.isEmpty { request["diff_since"] = since }
     request["include_robot_outputs"] = true
     request["interactive_graph"] = true
     emit("Exporting static site...")
@@ -1295,11 +1296,11 @@ func parseArguments() throws -> Options {
     {
         throw UsageError(message: message)
     }
-    // bv takes --diff-since beside the script and the site and the site's
-    // diff.json is not built here; refuse rather than answer without it.
-    if options.given.contains("diff-since"), options.emitScript || options.exportPagesPath != nil {
-        throw UsageError(
-            message: "--diff-since is not supported with --\(options.emitScript ? "emit-script" : "export-pages")")
+    // bv takes --diff-since beside the script, which does not read it;
+    // refuse rather than answer for the present. The site writes it to
+    // data/diff.json.
+    if options.given.contains("diff-since"), options.emitScript {
+        throw UsageError(message: "--diff-since is not supported with --emit-script")
     }
     // Checked only beside a query, as bv checks it: without --search the flag
     // means nothing, and bv ignores it rather than failing.
