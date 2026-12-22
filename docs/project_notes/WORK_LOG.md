@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — The pinned bv version is checked under Go 1.26 again (vbx-nwdu)
+
+`TestBVVersionIsThePinnedModules` skipped under Go 1.26 — go.mod's toolchain and CI's — because a 1.26 test binary
+records no dependencies, so CI checked nothing about the bv version stamped on `--export-pages` asset URLs. It now
+builds `engine/testdata/bvversion`, a main importing the engine that prints `version.Version`, and reads
+`go version -m` on the result: go.mod's pin must be tagged, the build must record bv's module at it, and the engine
+must report it. Confirmed running, not skipping, under `GOTOOLCHAIN=go1.26.11`. `TestCheckBVVersion` holds the
+check to failing on a `-dev` pin, a mismatched or missing module record, and a leaked `-dev+<rev>` version.
+
 ## 2026-12-22 — Correlation feedback and `--robot-commit` over a multi-repository workspace (vbx-0o1z)
 
 `--robot-confirm-correlation`, `--robot-reject-correlation`, `--robot-ignore-correlation`,
