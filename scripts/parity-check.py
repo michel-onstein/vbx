@@ -1754,6 +1754,34 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--pages-include-closed=false"]),
         ({"history"}, ["--pages-include-history=false"]),
     )
+] + [
+    # bv's --agent-brief (vbx-glz9): every file of the bundle, byte for byte
+    # once the envelope keys vbx does not carry and the metric timings are
+    # removed, and present on both sides or on neither; the progress lines
+    # too. history.json waits on vbx-88l0's time-travel history, so every
+    # run passes --pages-include-history=false; insights.json is vbx's own
+    # --robot-insights payload and compares its full_stats only, as
+    # robot-insights does.
+    {"name": f"agent-brief {' '.join(args)}".strip() + f" ({'+'.join(sorted(only))})",
+     "args": ["--pages-include-history=false", *args], "flag": "--agent-brief", "brief": True,
+     "only": only}
+    for only, args in (
+        (EXPORT_ONLY, []),
+        ({"demo"}, ["--robot-max-results", "2"]),
+        ({"demo"}, ["--robot-include-inactive"]),
+        ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
+        ({"sprints"}, []),
+        ({"feedback"}, []),
+        ({"feedback-few"}, []),
+        ({"history"}, []),
+        ({"history"}, ["--diff-since", "HEAD~5"]),
+    )
+] + [
+    # vbx's data companions are not scoped yet, so a scoped bundle is
+    # refused rather than written half-scoped.
+    {"name": f"agent-brief --{flag} (refused)", "flag": "--agent-brief", "args": [f"--{flag}", value],
+     "vbx_refuses": f"--{flag} is not supported with --agent-brief", "only": {"demo"}}
+    for flag, value in (("label", "engine"), ("recipe", "actionable"), ("graph-root", "vbx-3"))
 ]
 
 # The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6,
@@ -3041,6 +3069,8 @@ def compare_export(entry: dict, vbx: str, bv: str, workspace: Path,
         return [], []
     if entry.get("pages"):
         return compare_pages(entry, vbx, bv, workspace), []
+    if entry.get("brief"):
+        return compare_brief(entry, vbx, bv, workspace), []
     with tempfile.TemporaryDirectory(prefix="vbx-parity-export-") as scratch:
         places = write_export_inputs(Path(scratch))
         ext = entry.get("ext", "")
@@ -3139,6 +3169,87 @@ def compare_pages(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
                                   min(len(left), len(right)))
                     found.append(f"data/{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
                                  f" vs {right[max(0, column - 60):column + 80]!r}")
+    return found
+
+
+# The files of bv's --agent-brief bundle vbx compares byte for byte;
+# insights.json is compared on full_stats alone.
+BRIEF_FILES = ("triage.json", "brief.md", "helpers.md", "plan.json", "drift.json",
+               "suggestions.json", "labels.json", "forecast.json", "sprints.json", "diff.json",
+               "meta.json")
+BRIEF_TIMING = re.compile(r'("(?:duration_ms|compute_time_ms)": )[0-9.e+-]+')
+# A metric's "ms" is omitted when it measured zero, so it goes, comma and all.
+BRIEF_MS = re.compile(r',\s*"ms": ?[0-9.e+-]+')
+
+
+def strip_indented_member(text: str, key: str) -> str:
+    """Removes one member from the top level of an indented JSON object —
+    json.MarshalIndent's layout, two spaces — with the comma that joined it,
+    leaving every other byte as it was."""
+    lines = text.split("\n")
+    start = next((i for i, line in enumerate(lines) if line.startswith(f'  "{key}": ')), None)
+    if start is None:
+        return text
+    end = start + 1
+    while end < len(lines) and not (lines[end].startswith('  "') or lines[end].startswith("}")):
+        end += 1
+    kept = lines[:start] + lines[end:]
+    if kept[start].startswith("}"):
+        kept[start - 1] = kept[start - 1].removesuffix(",")
+    return "\n".join(kept)
+
+
+def brief_file_bytes(path: Path) -> str | None:
+    """One bundle file with the envelope keys vbx does not carry and the
+    measured timings removed: durations zeroed, and a metric's "ms" dropped,
+    since it is absent wherever the clock measured nothing."""
+    if not path.exists():
+        return None
+    text = path.read_text()
+    if path.suffix != ".json":
+        return text
+    strip = strip_indented_member if text.startswith("{\n") else strip_top_level_member
+    for key in (*ENVELOPE_ONLY_KEYS, "version"):
+        text = strip(text, key)
+    return BRIEF_MS.sub("", BRIEF_TIMING.sub(r"\g<1>0", text))
+
+
+def compare_brief(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
+    """Every difference between the two agent brief bundles."""
+    found: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="vbx-parity-brief-") as scratch:
+        runs = {}
+        out = Path(scratch) / "brief"
+        # Both write to the same path, moved aside after each run, so the
+        # progress lines naming it compare as they are.
+        for side, binary in (("vbx", vbx), ("bv", bv)):
+            target = Path(scratch) / side
+            status, stdout, stderr = run(binary, ["--agent-brief", str(out), *entry["args"]], workspace)
+            if out.exists():
+                out.rename(target)
+            runs[side] = (status, stderr.strip(), stdout, target)
+        (vs, ve, vout, vdir), (bs, be, bout, bdir) = runs["vbx"], runs["bv"]
+        if vs != bs:
+            return [f"exit {vs} vs {bs}: {ve!r} vs {be!r}"]
+        if vout != bout:
+            found.append(f"stdout: {vout!r} vs {bout!r}")
+        for name in BRIEF_FILES:
+            left, right = brief_file_bytes(vdir / name), brief_file_bytes(bdir / name)
+            if (left is None) != (right is None):
+                found.append(f"{name}: " + ("absent" if left is None else "written")
+                             + " on the vbx side, " + ("absent" if right is None else "written")
+                             + " on the bv side")
+            elif left != right:
+                column = next((i for i, (x, y) in enumerate(zip(left, right)) if x != y),
+                              min(len(left), len(right)))
+                found.append(f"{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
+                             f" vs {right[max(0, column - 60):column + 80]!r}")
+        if (vdir / "insights.json").exists() != (bdir / "insights.json").exists():
+            found.append("insights.json: written on one side only")
+        elif (vdir / "insights.json").exists():
+            left = json.loads((vdir / "insights.json").read_text()).get("full_stats")
+            right = json.loads((bdir / "insights.json").read_text()).get("full_stats")
+            found.extend(f"insights.json full_stats{d}" for d in describe_differences(left, right))
     return found
 
 

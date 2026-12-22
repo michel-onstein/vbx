@@ -1335,6 +1335,42 @@ def test_unhonoured_refusals(parity) -> None:
     check("each refused comparison names a flag the CLI's table holds",
           all(f'"{flag}"' in cli for flag in ("as-of", "diff-since")))
 
+def test_agent_brief(parity) -> None:
+    print("\n--agent-brief's bundle is compared (vbx-glz9)")
+    briefs = [entry for entry in parity.EXPORT_COMPARISONS
+              if entry.get("brief") or entry.get("flag") == "--agent-brief"]
+    compared = [entry for entry in briefs if entry.get("brief")]
+    covered = set().union(*(entry["only"] for entry in compared)) if compared else set()
+    check("the bundle is compared over the fixtures that fill each file",
+          {"demo", "readiness", "sprints", "feedback", "history"} <= covered, str(covered))
+    check("--diff-since beside --agent-brief is compared",
+          any("--diff-since" in entry["args"] for entry in compared), str(compared))
+    check("every scope flag beside --agent-brief is refused, not silently unscoped",
+          {entry["args"][0] for entry in briefs if "vbx_refuses" in entry}
+          == {"--label", "--recipe", "--graph-root"}, str(briefs))
+    check("every bundle file vbx writes is compared",
+          set(parity.BRIEF_FILES) == {"triage.json", "brief.md", "helpers.md", "plan.json",
+                                      "drift.json", "suggestions.json", "labels.json",
+                                      "forecast.json", "sprints.json", "diff.json", "meta.json"},
+          str(parity.BRIEF_FILES))
+    indented = ('{\n  "generated_at": "t",\n  "source_authority": {\n    "a": [\n      1\n    ]\n  },\n'
+                '  "authority_hash": "x",\n  "files": [\n    "a"\n  ],\n  "version": "v0.30.0"\n}')
+    stripped = indented
+    for key in ("source_authority", "authority_hash", "version"):
+        stripped = parity.strip_indented_member(stripped, key)
+    check("an indented file loses the envelope keys vbx does not carry, last one included",
+          stripped == '{\n  "generated_at": "t",\n  "files": [\n    "a"\n  ]\n}', repr(stripped))
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = Path(scratch) / "left.json", Path(scratch) / "right.json"
+        left.write_text('{\n  "status": {\n    "PageRank": {\n      "state": "computed"\n    }\n  }\n}')
+        right.write_text('{\n  "status": {\n    "PageRank": {\n      "state": "computed",\n'
+                         '      "ms": 0.0125\n    }\n  }\n}')
+        check("a metric's measured ms is no difference, present or absent",
+              parity.brief_file_bytes(left) == parity.brief_file_bytes(right),
+              repr(parity.brief_file_bytes(right)))
+        check("a missing file is None", parity.brief_file_bytes(Path(scratch) / "none.json") is None)
+
+
 def test_pages_companions(parity) -> None:
     print("\n--export-pages' data companions are compared (vbx-xkm6)")
     pages = [entry for entry in parity.EXPORT_COMPARISONS if entry.get("pages")]
@@ -1558,6 +1594,7 @@ def main() -> int:
     test_bv_zero_times_are_dropped_only_when_zero(parity)
     test_unhonoured_refusals(parity)
     test_pages_companions(parity)
+    test_agent_brief(parity)
     test_bv_failure_is_a_difference(parity)
     test_report_is_independent_of_concurrency(parity)
     test_byte_stability(parity)

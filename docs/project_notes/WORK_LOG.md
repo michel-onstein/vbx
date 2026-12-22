@@ -5,6 +5,26 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `vbx-cli --agent-brief` writes bv's agent brief bundle (vbx-glz9)
+
+The engine's `agent_brief` (`Engine/bridge/engine/agent_brief.go`) ports bv v0.30.0's `--agent-brief` block of
+`cmd/bv/main.go`: the full-config triage grouped by track and label with the feedback beside it (`triage.json`), the
+insights, the priority brief with the plan's parallel tracks (`brief.md`), bv's jq helpers verbatim
+(`agent_brief_helpers.go`), the enveloped execution plan (`plan.json`), the drift (`drift.json`), the
+suggestions/labels/forecast/sprints companions `--export-pages` already builds, `diff.json` under `--diff-since`, and a
+`meta.json` listing what was written; a companion with nothing in it is pruned. JSON is indented where bv indents it and
+sorted where bv's `withEnvelope` sorts it. The priority brief's triage and configuration became shared helpers
+(`briefTriageResult`, `briefConfig`), `plan` shares `executionPlan`, and the drift takes the feedback weights bv's
+agent-brief analyzer carries. `parity-check.py` compares every file byte for byte (`compare_brief`), and the progress
+lines, over the demo, readiness, sprints, feedback and history fixtures and four modifiers.
+**Left open, not done:** `history.json` (waits on vbx-88l0), so every compared run passes
+`--pages-include-history=false`; `insights.json` in bv's shape (bv's `buildRobotInsightsPayload` inlines `Insights`
+and adds `analysis_config`, what-ifs and usage hints, which vbx's `--robot-insights` has never ported), compared on
+`full_stats` only; `--label`, `--recipe` and `--graph-root`, refused because the companions are not scoped.
+Tests: `agent_brief_test.go`, `test_agent_brief` in `test-parity-check.py`.
+
+---
+
 ## 2026-12-22 — `--export-pages` writes `data/labels.json` and takes `--pages-include-closed`, `--pages-include-history` and `--watch-export` (vbx-88l0, second slice)
 
 `site_labels.go` ports bv v0.30.0's `buildExportLabelsPayload`: each exported label's health, attention, velocity and

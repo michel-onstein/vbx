@@ -17,7 +17,7 @@ public enum RobotProtocolReference {
     /// `--export`, `--search` and the other flags that are not `--robot-*`
     /// commands but are named as what a modifier needs.
     private static let namedFlags: Set<String> = [
-        "export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script", "search",
+        "export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages", "emit-script", "search",
         "diff-since",
     ]
 
@@ -48,7 +48,7 @@ public enum RobotProtocolReference {
                 ["path", "workspace", "format", "pretty", "list-commands"])),
             Section(title: "Scope", lines: FlagSpecs.helpLines(["label", "recipe"])),
             Section(title: "Reports (--export)", lines:
-                FlagSpecs.helpLines(["export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script"]) + modifiers(.export)
+                FlagSpecs.helpLines(["export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages", "emit-script"]) + modifiers(.export)
                 + FlagSpecs.helpLines(["no-hooks", "diff-since"])),
             Section(title: "AGENTS.md (vbx-cli only)", lines: [
                 "  --agents-add / --agents-update / --agents-remove / --agents-check / --agents-reset",

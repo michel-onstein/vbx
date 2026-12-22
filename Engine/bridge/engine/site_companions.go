@@ -84,9 +84,9 @@ func (s *Session) buildSiteCompanions(
 	c.sprints.data, _ = s.exportSprintsPayload(issues, graphIssues, stats, dataHash, now)
 	c.suggestions.data, _ = s.exportSuggestionsPayload(issues, graphIssues, dataHash, now)
 	c.labels.data, _ = s.exportLabelsPayload(issues, graphIssues, stats, dataHash, now)
-	c.forecast.data, _ = s.exportForecastPayload(issues, graphIssues, stats, dataHash, now)
+	c.forecast.data, _ = s.exportForecastPayload(issues, graphIssues, stats, dataHash, false, now)
 	if diffSince != "" {
-		data, err := s.exportDiffPayload(diffSince, dataHash, now)
+		data, err := s.exportDiffPayload(diffSince, scopeRequest{}, dataHash, now)
 		if err != nil {
 			return c, err
 		}
@@ -173,7 +173,8 @@ type exportForecastDocument struct {
 // the open work and up to twenty priority recommendations, absent when there
 // is neither.
 func (s *Session) exportForecastPayload(
-	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, now time.Time,
+	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, includeInactive bool,
+	now time.Time,
 ) ([]byte, error) {
 	if len(issues) == 0 || stats == nil {
 		return nil, nil
@@ -234,8 +235,12 @@ func (s *Session) exportForecastPayload(
 		analyzer.SetWeights(*w)
 	}
 	// bv's selection follows --robot-include-inactive, which the site export
-	// does not take: ready leaves.
-	eligible := analyzer.CandidateIssueSet(analysis.SelectionReadyLeaf)
+	// does not take: ready leaves, unless --agent-brief was given it.
+	mode := analysis.SelectionReadyLeaf
+	if includeInactive {
+		mode = analysis.SelectionAllScopedCandidates
+	}
+	eligible := analyzer.CandidateIssueSet(mode)
 	claimsProven := s.claimsProven()
 	recs := make([]analysis.PriorityRecommendation, 0, 20)
 	for _, rec := range analyzer.GenerateRecommendationsFromStats(stats, analysis.DefaultThresholds()) {
@@ -314,8 +319,8 @@ func (s *Session) exportDriftPayload(dataHash string) ([]byte, error) {
 
 // exportDiffPayload is bv's buildExportDiffPayload: --robot-diff's scoped
 // diff against the revision, stamped with the export's clock.
-func (s *Session) exportDiffPayload(diffSince, dataHash string, now time.Time) ([]byte, error) {
-	scoped, err := s.scopedDiff(diffSince, scopeRequest{})
+func (s *Session) exportDiffPayload(diffSince string, scope scopeRequest, dataHash string, now time.Time) ([]byte, error) {
+	scoped, err := s.scopedDiff(diffSince, scope)
 	if err != nil {
 		return nil, err
 	}

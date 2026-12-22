@@ -200,7 +200,7 @@ func (s *Session) exportGraph(req []byte) ([]byte, error) {
 		if !s.claimsProven() {
 			suppressUnprovenTriageClaims(&triage)
 		}
-		s.attachDriftAlerts(&triage, r.triageRequest, triageRun{view: v, graph: issues, historyIssues: issues, scope: g})
+		s.attachDriftAlerts(&triage, r.triageRequest, triageRun{view: v, graph: issues, historyIssues: issues, scope: g}, nil)
 
 		var suggestions []analysis.Suggestion
 		visible := make(map[string]bool, len(issues))

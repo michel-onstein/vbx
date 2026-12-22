@@ -174,14 +174,18 @@ var noBaselineScopeSkip = drift.SkippedCheck{
 // dependent module cannot import, and vbx reads exactly one source; the alert
 // is therefore never raised. See BUGS.md, 2026-12-19.
 func (s *Session) computeDrift(sc scopeRequest, strict bool) (*driftRun, error) {
-	return s.computeDriftNarrowed(sc, strict, nil)
+	return s.computeDriftNarrowed(sc, strict, nil, nil)
 }
 
 // computeDriftNarrowed is computeDrift with one more step: narrow, when
 // non-nil, adjusts the graph scope before the drift is measured. Triage's
 // --graph-root uses it to narrow the candidates to the root's subtree, as
 // bv's handleRobotTriage narrows ctx.CandidateIDs before it attaches alerts.
-func (s *Session) computeDriftNarrowed(sc scopeRequest, strict bool, narrow func(graphScope) graphScope) (*driftRun, error) {
+// weights, when non-nil, are the factor weights the analyzer ranks with:
+// --agent-brief hands bv's drift an analyzer that carries the feedback's.
+func (s *Session) computeDriftNarrowed(
+	sc scopeRequest, strict bool, narrow func(graphScope) graphScope, weights *analysis.Weights,
+) (*driftRun, error) {
 	dir := s.projectDir()
 	if dir == "" {
 		return nil, errNoProjectDir
@@ -203,6 +207,9 @@ func (s *Session) computeDriftNarrowed(sc scopeRequest, strict bool, narrow func
 		g = narrow(g)
 	}
 	analyzer := g.analyzer(readiness)
+	if weights != nil {
+		analyzer.SetWeights(*weights)
+	}
 	graphStats := analyzer.Analyze()
 	measures := measureScope(g, analyzer, &graphStats)
 

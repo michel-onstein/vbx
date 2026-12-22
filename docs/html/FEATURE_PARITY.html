@@ -261,7 +261,8 @@ agent brief, graph export, script
 emission, AGENTS.md file management and Sparkle self-update. <code>--priority-brief</code> and the
 AGENTS.md blurb were built afterwards (vbx-rw1x), and <code>--export-graph</code>, <code>--emit-script</code>
 and a first <code>--export-pages</code>, with the app's graph export and script emission, after
-that (vbx-qajc).</p>
+that (vbx-qajc), and <code>vbx-cli --agent-brief</code> after that (vbx-glz9); the app's agent
+brief is still not built.</p>
 <p><strong>Except the bv 0.21–0.25 additions.</strong> The engine runs on bv v0.30.0, and the
 capabilities bv gained between 0.21 and 0.25 are mapped below with their real
 state. Built: the six new alert types with <code>suggested_action</code> and <code>labels</code>
@@ -1467,7 +1468,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--diff-since</code> beside <code>--export</code> / <code>--export-md</code> (bv 0.29's "Changes since" summary; bv 0.30 also on <code>--export-graph</code> and the briefs)</td>
-<td>✓ (vbx-axvt) the report renders <code>--robot-diff</code>'s scoped diff, unannotated, under the export's label, recipe and <code>--graph-root</code> (vbx-8051, which also scopes the report itself), in markdown, html and json (<code>diff_since</code> / <code>diff</code>); refused beside csv, mermaid or a custom template with bv's text. <code>--export-graph</code> takes it too (vbx-qajc: an overlay on the interactive page, refused beside a <code>.svg</code> or <code>.png</code> target with bv's text); <code>--export-pages</code> writes it to <code>data/diff.json</code> (vbx-xkm6); <code>--emit-script</code> is refused it, since the script has no diff; the agent brief is not a <code>vbx-cli</code> command yet, so there is nothing for it to modify there</td>
+<td>✓ (vbx-axvt) the report renders <code>--robot-diff</code>'s scoped diff, unannotated, under the export's label, recipe and <code>--graph-root</code> (vbx-8051, which also scopes the report itself), in markdown, html and json (<code>diff_since</code> / <code>diff</code>); refused beside csv, mermaid or a custom template with bv's text. <code>--export-graph</code> takes it too (vbx-qajc: an overlay on the interactive page, refused beside a <code>.svg</code> or <code>.png</code> target with bv's text); <code>--export-pages</code> writes it to <code>data/diff.json</code> (vbx-xkm6); <code>--emit-script</code> is refused it, since the script has no diff; <code>--agent-brief</code> writes it to <code>diff.json</code> and renders it in <code>brief.md</code> (vbx-glz9)</td>
 <td><code>vbx-cli</code></td>
 <td>6</td>
 </tr>
@@ -1547,7 +1548,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Agent brief bundle (<code>--agent-brief</code>)</td>
-<td><strong>Not built</strong>: no engine call, no <code>vbx-cli</code> command, no Export submenu</td>
+<td><code>vbx-cli --agent-brief DIR</code> and the engine's <code>agent_brief</code> (vbx-glz9) write bv's bundle — <code>triage.json</code>, <code>insights.json</code>, <code>brief.md</code>, <code>helpers.md</code>, <code>plan.json</code>, <code>drift.json</code>, <code>suggestions.json</code>, <code>labels.json</code>, <code>forecast.json</code>, <code>sprints.json</code>, <code>diff.json</code> and <code>meta.json</code> — with <code>--diff-since</code>, <code>--robot-max-results</code>, <code>--robot-include-inactive</code>, <code>--robot-history-timeout-ms</code>, <code>--robot-not-ready-labels</code> and the export hooks, and every file but <code>insights.json</code> is byte-identical to bv's in <code>parity-check.py</code> once the envelope keys vbx does not carry are cut out. <strong>Not built:</strong> <code>history.json</code> (vbx-88l0's time-travel history; <code>--pages-include-history</code> is accepted and writes none, so the default bundle lacks it and <code>brief.md</code> its hotspots); <code>insights.json</code> in bv's shape (it is vbx's <code>--robot-insights</code> payload, compared on <code>full_stats</code>); <code>--label</code>, <code>--recipe</code> and <code>--graph-root</code>, which are refused because the data companions are not scoped; no Export submenu in the app</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>
