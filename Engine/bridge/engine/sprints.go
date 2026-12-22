@@ -26,12 +26,28 @@ func (s *Session) workspaceRoot() string {
 	return s.projectDir()
 }
 
+// loadSprints is bv's loadSprintsForContext: the sprint file beside the
+// beads, or — in a multi-repository workspace — every loaded member's, their
+// bead ids qualified to the workspace's (workspaceSprints). Every sprint
+// reader goes through it, as every one of bv's goes through
+// loadSprintsForContext.
 func (s *Session) loadSprints() ([]model.Sprint, error) {
 	root := s.workspaceRoot()
 	if root == "" {
 		return nil, errNoProjectDir
 	}
-	sprints, err := loader.LoadSprints(root)
+	s.mu.RLock()
+	kind, members, issues := s.kind, s.sourceLoads, s.issues
+	s.mu.RUnlock()
+	var (
+		sprints []model.Sprint
+		err     error
+	)
+	if kind == "workspace" {
+		sprints, err = s.workspaceSprints(members, issues, root)
+	} else {
+		sprints, err = loader.LoadSprints(root)
+	}
 	if err != nil {
 		return nil, err
 	}

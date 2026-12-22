@@ -61,7 +61,8 @@ baseline bv saves into it, for the diff and drift comparisons (vbx-9gl), and
 `history (vbx baseline)`, the same with the baseline vbx-cli saves (vbx-6s8),
 `history (workspace)`, two members each with its own git history under one
 `.bv/workspace.yaml`, for the export bundles' merged history (vbx-ym8e),
-and the dropped records and dropped workspace again, reached through a symlink
+and for the members' sprints, which the sprint commands and `sprints.json`
+read from every member (vbx-4o5u), and the dropped records and dropped workspace again, reached through a symlink
 with PWD spelled through it, so a path either binary prints from the working
 directory is compared as spelled (vbx-9g1). Every binary runs with PWD set to
 its working directory, as a shell would set it.
@@ -783,6 +784,20 @@ COMPARISONS = [
      "bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO},
     {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"sprints"},
      "vbx_args": ["--id", "spr-sprint-2"], "bv_args": ["spr-sprint-2"]},
+    # A multi-repository workspace's sprints are every member's (vbx-4o5u):
+    # a sprint id two members share is written `<member>:<id>`, and each
+    # sprint's beads are qualified to the workspace's ids.
+    {"vbx": "robot-sprint-list", "bv": "robot-sprint-list", "only": {"history (workspace)"},
+     "name": "robot-sprint-list (workspace)", "bv_path": "sprints", "vbx_path": "sprints",
+     "bv_omitzero": SPRINT_OMITZERO},
+    *({"vbx": "robot-sprint-show", "bv": "robot-sprint-show", "only": {"history (workspace)"},
+       "name": f"robot-sprint-show {sprint} (workspace)", "vbx_args": ["--id", sprint],
+       "bv_args": [sprint], "bv_path": "sprint", "vbx_path": "sprint",
+       "bv_omitzero": SPRINT_OMITZERO}
+      for sprint in ("api:ws-sprint-1", "web:ws-sprint-1", "ws-sprint-2")),
+    {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"history (workspace)"},
+     "name": "robot-burndown web:ws-sprint-1 (workspace)",
+     "vbx_args": ["--id", "web:ws-sprint-1"], "bv_args": ["web:ws-sprint-1"]},
     # bv v0.30.0's payload whole (vbx-t3b2): Insights' PascalCase fields
     # inlined, analysis_config, the what-ifs, and readiness on high_risk.
     {"vbx": "robot-insights", "bv": "robot-insights"},
@@ -2752,6 +2767,18 @@ WORKSPACE_HISTORY_YAML = (
     "  - name: api\n    path: api\n    prefix: \"api-\"\n"
     "  - name: web\n    path: web\n    prefix: \"web-\"\n")
 WORKSPACE_HISTORY_WEB_COMMITS = 9
+# Each member's sprints (vbx-4o5u), written after its history so no commit
+# carries them. Both members have a `ws-sprint-1`, which the workspace writes
+# `api:ws-sprint-1` and `web:ws-sprint-1`; each names its member's local ids,
+# which the workspace qualifies — and `web`'s names a bead only `api` holds.
+WORKSPACE_HISTORY_SPRINTS = {
+    "api": [{"id": "ws-sprint-1", "name": "Parser sprint", "start_date": "2026-08-03T00:00:00Z",
+             "end_date": "2026-08-16T23:59:59Z", "bead_ids": ["hist-1", "hist-2", "hist-5"]},
+            {"id": "ws-sprint-2", "name": "Build sprint", "start_date": "2026-08-17T00:00:00Z",
+             "end_date": "2026-08-30T23:59:59Z", "bead_ids": ["hist-6", "hist-7", "hist-q7x"]}],
+    "web": [{"id": "ws-sprint-1", "name": "View sprint", "start_date": "2026-08-03T00:00:00Z",
+             "end_date": "2026-08-16T23:59:59Z", "bead_ids": ["hist-3", "hist-4", "hist-q7x"]}],
+}
 
 
 def build_workspace_history(destination: Path) -> Path:
@@ -2764,6 +2791,9 @@ def build_workspace_history(destination: Path) -> Path:
     (destination / ".bv" / "workspace.yaml").write_text(WORKSPACE_HISTORY_YAML)
     build_history_repository(destination / "api", HISTORY_COMMITS)
     build_history_repository(destination / "web", HISTORY_COMMITS[:WORKSPACE_HISTORY_WEB_COMMITS], 14)
+    for member, sprints in WORKSPACE_HISTORY_SPRINTS.items():
+        (destination / member / ".beads" / "sprints.jsonl").write_text(
+            "".join(json.dumps(sprint) + "\n" for sprint in sprints))
     return destination
 
 

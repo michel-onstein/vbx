@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — A multi-repository workspace's sprints are every member's (vbx-4o5u)
+
+`loadSprints` is now bv v0.30.0's `loadSprintsForContext` throughout: over a `.bv/workspace.yaml` workspace it reads
+each loaded member's `sprints.jsonl` through `workspaceSprints`, bead ids qualified to the workspace's and a sprint id
+two members share written `<member>:<id>`, rather than the workspace root's `.beads` alone. So `--robot-sprint-list`,
+`--robot-sprint-show`, `--robot-burndown`, `--forecast-sprint`, the report's active sprint and the export bundles'
+`data/sprints.json` all see them. The `history (workspace)` parity fixture now gives both members sprints, one id
+shared, and compares the sprint list, show and burndown over it; they match, and all eight comparisons over the
+fixture differed before the change.
+Test: `TestWorkspaceSprintsComeFromEveryMember`.
+
 ## 2026-12-22 — The engine's unpinned clock is UTC, as bv's is (vbx-izvu)
 
 `robotNow()` returns `time.Now().UTC()` when `SOURCE_DATE_EPOCH` is unset, matching bv v0.30.0, so a `generated_at`
