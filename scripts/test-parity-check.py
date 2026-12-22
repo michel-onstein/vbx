@@ -1405,6 +1405,70 @@ def test_agent_brief(parity) -> None:
         check("a missing file is None", parity.brief_file_bytes(Path(scratch) / "none.json") is None)
 
 
+def write_pages_bundle(root: Path, source_authority: str) -> None:
+    """A miniature --export-pages bundle: a database whose export_meta holds a
+    source_authority, its config and a service worker hashing both, as bv's
+    bindOfflineAssets writes them."""
+    import hashlib
+    import sqlite3
+    root.mkdir(parents=True)
+    database = root / "beads.sqlite3"
+    connection = sqlite3.connect(database)
+    connection.execute("CREATE TABLE export_meta (key TEXT PRIMARY KEY, value TEXT)")
+    connection.execute("CREATE TABLE issues (id TEXT PRIMARY KEY, title TEXT)")
+    connection.executemany("INSERT INTO export_meta VALUES (?, ?)",
+                           [("title", "Demo"), ("source_authority", source_authority)])
+    connection.execute("INSERT INTO issues VALUES ('a', 'Alpha')")
+    connection.commit()
+    connection.close()
+    digest = hashlib.sha256(database.read_bytes()).hexdigest()
+    (root / "beads.sqlite3.config.json").write_text(json.dumps(
+        {"chunked": False, "chunk_count": 0, "chunk_size": 0,
+         "total_size": database.stat().st_size, "hash": digest}, separators=(",", ":")))
+    (root / "index.html").write_text("<title>Beads Viewer</title>\n")
+    assets = [{"path": name, "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+              for name in ("beads.sqlite3", "beads.sqlite3.config.json", "index.html")]
+    manifest = json.dumps(assets, separators=(",", ":"))
+    template = "const OFFLINE_ASSETS = [];\nconst CACHE_REVISION = 'development';\n"
+    revision = hashlib.sha256(template.encode() + manifest.encode()).hexdigest()
+    (root / "coi-serviceworker.js").write_text(
+        template.replace("[]", manifest).replace("'development'", f"'{revision}'"))
+
+
+def test_pages_bundle_files(parity) -> None:
+    """compare_pages' normalisation: the database by content without the
+    envelope keys vbx does not carry, and the files of hashes over it checked
+    against their own bundle — so a source_authority is no difference, while
+    a changed row, a wrong hash or a different asset list still is."""
+    with tempfile.TemporaryDirectory() as scratch:
+        vbx, bv = Path(scratch) / "vbx", Path(scratch) / "bv"
+        write_pages_bundle(vbx, '{"claim_safe":true}')
+        write_pages_bundle(bv, '{"state":"complete","claim_safe":true}')
+        check("the two databases' bytes differ, as the envelope's do",
+              (vbx / "beads.sqlite3").read_bytes() != (bv / "beads.sqlite3").read_bytes())
+        check("a database differing only in source_authority has the same content",
+              parity.sqlite_differences(vbx / "beads.sqlite3", bv / "beads.sqlite3") == [])
+        for name in ("beads.sqlite3.config.json", "coi-serviceworker.js"):
+            left, right = (parity.pages_derived_text(name, vbx), parity.pages_derived_text(name, bv))
+            check(f"{name} is bv's once its own bundle's hashes are checked",
+                  left == right and not left[1], f"{left!r} vs {right!r}")
+        connection = __import__("sqlite3").connect(vbx / "beads.sqlite3")
+        connection.execute("UPDATE issues SET title = 'Beta'")
+        connection.commit()
+        connection.close()
+        check("a changed row is a difference",
+              any("issues" in d for d in parity.sqlite_differences(vbx / "beads.sqlite3",
+                                                                    bv / "beads.sqlite3")))
+        _, wrong = parity.pages_derived_text("beads.sqlite3.config.json", vbx)
+        check("a config whose hash is not its database's is reported", bool(wrong), repr(wrong))
+        _, wrong = parity.pages_derived_text("coi-serviceworker.js", vbx)
+        check("a worker whose manifest hash is not the file's is reported", bool(wrong), repr(wrong))
+        (vbx / "graph.html").write_text("<html></html>")
+        check("every file of the bundle is listed, so one on one side only shows",
+              parity.pages_files(vbx) - parity.pages_files(bv) == {"graph.html"},
+              str(parity.pages_files(vbx)))
+
+
 def test_pages_companions(parity) -> None:
     print("\n--export-pages' data companions are compared (vbx-xkm6)")
     pages = [entry for entry in parity.EXPORT_COMPARISONS if entry.get("pages")]
@@ -1415,11 +1479,9 @@ def test_pages_companions(parity) -> None:
           any("--diff-since" in entry["args"] for entry in pages)
           and not any(entry.get("flag") == "--export-pages" and "vbx_refuses" in entry
                       for entry in parity.EXPORT_COMPARISONS), str(pages))
-    check("every companion vbx builds is compared",
-          set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "labels.json",
-                                           "forecast.json", "history.json", "diff.json",
-                                           "drift.json"},
-          str(parity.PAGES_COMPANIONS))
+    check("every file of the bundle is compared, not a list of companions (vbx-zf0r)",
+          not hasattr(parity, "PAGES_COMPANIONS"))
+    test_pages_bundle_files(parity)
     # vbx-88l0: the site flags are compared, not refused.
     for flag in ("--pages-include-closed=false", "--pages-include-history=false"):
         check(f"{flag} beside --export-pages is compared",

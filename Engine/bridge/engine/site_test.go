@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -396,5 +397,78 @@ func TestSiteREADMEHelpers(t *testing.T) {
 	}
 	if got := siteREADME("", nil, nil); !strings.HasPrefix(got, "# Project Dashboard\n") {
 		t.Errorf("an empty title should read Project Dashboard: %q", got)
+	}
+}
+
+// vbx-zf0r: export_site without the interactive graph writes no graph.html,
+// as bv's --export-pages writes none — and its triage still reads the git
+// history, which was once tied to the graph. The database records HEAD's
+// commit and the envelope, as bv's does.
+func TestExportSiteTriageHistoryWithoutTheGraph(t *testing.T) {
+	b := newRepo(t)
+	b.write(".beads/issues.jsonl", staleBeads)
+	head := b.commit("Add beads", "ada")
+	s, err := Open(OpenConfig{Path: b.dir, SkipPhase2: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(s.Close)
+	out := filepath.Join(t.TempDir(), "site")
+	result := call[siteShape](t, s, "export_site", map[string]any{
+		"output_dir": out, "include_robot_outputs": true,
+	})
+	if _, err := os.Stat(filepath.Join(out, "graph.html")); !os.IsNotExist(err) {
+		t.Errorf("graph.html written without the interactive graph: %v", err)
+	}
+	if result.Title != "Beads Viewer" {
+		t.Errorf("an untitled bundle reports %q, want the viewer's own heading", result.Title)
+	}
+
+	var triage struct {
+		DataHash string `json:"data_hash"`
+		Meta     struct {
+			HistoryStatus string `json:"history_status"`
+		} `json:"meta"`
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "data", "triage.json"))
+	if err != nil {
+		t.Fatalf("reading triage.json: %v", err)
+	}
+	if err := json.Unmarshal(raw, &triage); err != nil {
+		t.Fatalf("decoding triage.json: %v", err)
+	}
+	if triage.DataHash == "" {
+		t.Error("triage.json carries no robot envelope")
+	}
+	if triage.Meta.HistoryStatus != "ok" {
+		t.Errorf("triage's history_status is %q without the graph, want ok", triage.Meta.HistoryStatus)
+	}
+
+	db, err := sql.Open("sqlite", filepath.Join(out, "beads.sqlite3"))
+	if err != nil {
+		t.Fatalf("opening the database: %v", err)
+	}
+	defer db.Close()
+	meta := map[string]string{}
+	rows, err := db.Query(`SELECT key, value FROM export_meta`)
+	if err != nil {
+		t.Fatalf("reading export_meta: %v", err)
+	}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			t.Fatal(err)
+		}
+		meta[key] = value
+	}
+	rows.Close()
+	if meta["git_commit"] != head {
+		t.Errorf("export_meta git_commit = %q, want HEAD %q", meta["git_commit"], head)
+	}
+	if _, titled := meta["title"]; titled {
+		t.Errorf("an untitled bundle records a title: %q", meta["title"])
+	}
+	if meta["source_kind"] == "" || meta["claims_proven"] == "false" {
+		t.Errorf("export_meta does not carry the envelope of a complete load: %v", meta)
 	}
 }

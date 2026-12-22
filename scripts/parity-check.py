@@ -88,6 +88,7 @@ easy half is worse than none.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -1756,9 +1757,9 @@ EXPORT_COMPARISONS = [
      "args": ["--diff-since", "HEAD~1"],
      "vbx_refuses": "--diff-since is not supported with --emit-script", "only": {"demo"}}
 ] + [
-    # bv's --export-pages data companions (vbx-xkm6): each data/<name>.json in
-    # PAGES_COMPANIONS, byte for byte once the envelope keys vbx does not
-    # carry are removed, and present on both sides or on neither. The sprints
+    # bv's --export-pages bundle (vbx-xkm6, vbx-zf0r): every file, present on
+    # both sides or on neither, byte for byte once the envelope keys vbx does
+    # not carry are removed (compare_pages says how). The sprints
     # fixture has sprints, the history fixture a drift baseline and the
     # commits --diff-since compares.
     {"name": f"export-pages {' '.join(args)}".strip() + f" ({'+'.join(sorted(only))})",
@@ -1818,11 +1819,6 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
     )
 ]
-
-# The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6,
-# vbx-88l0, and the time-travel history of vbx-t1x1).
-PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "labels.json", "forecast.json",
-                    "history.json", "diff.json", "drift.json")
 
 SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
 GRAPH_VOLATILE = [
@@ -3173,37 +3169,154 @@ def pages_companion_bytes(path: Path) -> str | None:
     return text
 
 
+def pages_files(root: Path) -> set[str]:
+    """Every file of a bundle, as a path relative to it."""
+    return {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+
+
+def sqlite_rows(path: Path) -> dict[str, list[tuple]]:
+    """A database's content, table by table, without the export_meta rows
+    holding the envelope keys vbx does not carry. The statistics tables are
+    content too: ANALYZE counts the rows, so a missing row shows there."""
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        tables = [name for (name,) in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        content = {"sqlite_master": sorted(connection.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall(), key=repr)}
+        for table in tables:
+            rows = connection.execute(f'SELECT * FROM "{table}"').fetchall()
+            if table == "export_meta":
+                rows = [row for row in rows if row[0] not in ENVELOPE_ONLY_KEYS]
+            content[table] = sorted(rows, key=repr)
+        return content
+    finally:
+        connection.close()
+
+
+def sqlite_differences(left: Path, right: Path) -> list[str]:
+    """What separates two exported databases, compared by content."""
+    a, b = sqlite_rows(left), sqlite_rows(right)
+    found = []
+    for table in sorted(set(a) | set(b)):
+        if table not in a or table not in b:
+            found.append(f"table {table}: only on the {'bv' if table not in a else 'vbx'} side")
+            continue
+        only_vbx = [row for row in a[table] if row not in b[table]]
+        only_bv = [row for row in b[table] if row not in a[table]]
+        if only_vbx or only_bv:
+            found.append(f"table {table}: {len(only_vbx)} row(s) only on the vbx side"
+                         f" ({repr(only_vbx[:1])[:200]}), {len(only_bv)} only on bv's"
+                         f" ({repr(only_bv[:1])[:200]})")
+    return found
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# The service worker's offline manifest: each asset's path and the SHA-256 of
+# its bytes, and a cache revision hashed over the template and the manifest.
+WORKER_MANIFEST = re.compile(r"const OFFLINE_ASSETS = (\[.*?\]);")
+WORKER_REVISION = re.compile(r"const CACHE_REVISION = '([0-9a-f]+)';")
+
+
+def pages_derived_text(name: str, root: Path) -> tuple[str, list[str]]:
+    """A bundle file whose bytes are hashes of other files, with each hash
+    checked against the files of its own bundle and then masked.
+
+    The database carries the envelope's source_authority, which vbx does not
+    port (ENVELOPE_ONLY_KEYS), so its bytes — and every hash taken of them —
+    differ from bv's however equal its content is. What is compared instead
+    is that each hash is the right one for the bundle it is in, and that the
+    rest of the file is bv's byte for byte."""
+    path = root / name
+    text = path.read_text()
+    wrong: list[str] = []
+    if name.endswith(".sqlite3.config.json"):
+        config = json.loads(text)
+        database = root / name.removesuffix(".config.json")
+        if not config.get("chunked") and database.exists():
+            if config.get("hash") != sha256_file(database):
+                wrong.append(f"{name}: hash is not the SHA-256 of {database.name}")
+            if config.get("total_size") != database.stat().st_size:
+                wrong.append(f"{name}: total_size is not the size of {database.name}")
+        config["hash"] = config["total_size"] = "<checked>"
+        return json.dumps(config, sort_keys=True), wrong
+    if name == "coi-serviceworker.js":
+        manifest = WORKER_MANIFEST.search(text)
+        revision = WORKER_REVISION.search(text)
+        if not manifest or not revision:
+            return text, [f"{name}: no offline manifest"]
+        assets = json.loads(manifest.group(1))
+        for asset in assets:
+            target = root / asset["path"]
+            if not target.exists() or asset["sha256"] != sha256_file(target):
+                wrong.append(f"{name}: the manifest's hash of {asset['path']} is not that file's")
+            asset["sha256"] = "<checked>"
+        template = (text[:manifest.start(1)] + "[]" + text[manifest.end(1):]).replace(
+            revision.group(0), "const CACHE_REVISION = 'development';")
+        expected = hashlib.sha256(template.encode() + manifest.group(1).encode()).hexdigest()
+        if revision.group(1) != expected:
+            wrong.append(f"{name}: CACHE_REVISION is not the hash of the worker and its manifest")
+        return (text[:manifest.start(1)] + json.dumps(assets) + text[manifest.end(1):]).replace(
+            revision.group(1), "<checked>"), wrong
+    return text, wrong
+
+
 def compare_pages(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
-    """Every difference between the two sites' data companions."""
+    """Every difference between the two sites: every file of the bundle,
+    present on both sides or on neither, and byte for byte — but for the
+    envelope keys vbx does not carry (ENVELOPE_ONLY_KEYS) and what they move.
+    data/*.json drop those keys; the database is compared by content without
+    them; the two files of hashes over it are checked for each side's own
+    bundle and the rest compared byte for byte (pages_derived_text)."""
     found: list[str] = []
     with tempfile.TemporaryDirectory(prefix="vbx-parity-pages-") as scratch:
         runs = {}
         for side, binary in (("vbx", vbx), ("bv", bv)):
             out = Path(scratch) / side
             status, _, stderr = run(binary, ["--export-pages", str(out), *entry["args"]], workspace)
-            runs[side] = (status, stderr.strip(), out / "data")
-        (vs, ve, vdata), (bs, be, bdata) = runs["vbx"], runs["bv"]
+            runs[side] = (status, stderr.strip(), out)
+        (vs, ve, vroot), (bs, be, broot) = runs["vbx"], runs["bv"]
         if vs != bs:
             found.append(f"exit {vs} vs {bs}: {ve!r} vs {be!r}")
             return found
-        for name in PAGES_COMPANIONS:
-            left = pages_companion_bytes(vdata / name)
-            right = pages_companion_bytes(bdata / name)
-            if (left is None) != (right is None):
-                found.append(f"data/{name}: " + ("absent" if left is None else "written")
-                             + " on the vbx side, " + ("absent" if right is None else "written")
-                             + " on the bv side")
-            elif left != right:
-                try:
-                    differences = describe_differences(json.loads(left), json.loads(right))
-                except json.JSONDecodeError:
-                    differences = []
-                found.extend(f"data/{name}{d}" for d in differences)
-                if not differences:
-                    column = next((i for i, (x, y) in enumerate(zip(left, right)) if x != y),
-                                  min(len(left), len(right)))
-                    found.append(f"data/{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
-                                 f" vs {right[max(0, column - 60):column + 80]!r}")
+        vfiles, bfiles = pages_files(vroot), pages_files(broot)
+        found.extend(f"{name}: written on the vbx side, absent on the bv side"
+                     for name in sorted(vfiles - bfiles))
+        found.extend(f"{name}: absent on the vbx side, written on the bv side"
+                     for name in sorted(bfiles - vfiles))
+        for name in sorted(vfiles & bfiles):
+            if (vroot / name).read_bytes() == (broot / name).read_bytes():
+                continue
+            if name.endswith(".sqlite3"):
+                found.extend(f"{name} {d}" for d in sqlite_differences(vroot / name, broot / name))
+                continue
+            if name.endswith(".sqlite3.config.json") or name == "coi-serviceworker.js":
+                (left, wrong_left), (right, wrong_right) = (
+                    pages_derived_text(name, vroot), pages_derived_text(name, broot))
+                found.extend(f"vbx side: {w}" for w in wrong_left)
+                found.extend(f"bv side: {w}" for w in wrong_right)
+            elif name.startswith("data/") and name.endswith(".json"):
+                left = pages_companion_bytes(vroot / name)
+                right = pages_companion_bytes(broot / name)
+                if left != right:
+                    try:
+                        differences = describe_differences(json.loads(left), json.loads(right))
+                    except json.JSONDecodeError:
+                        differences = []
+                    found.extend(f"{name}{d}" for d in differences)
+                    if differences:
+                        continue
+            else:
+                left = (vroot / name).read_bytes().decode(errors="replace")
+                right = (broot / name).read_bytes().decode(errors="replace")
+            if left != right:
+                column = next((i for i, (x, y) in enumerate(zip(left, right)) if x != y),
+                              min(len(left), len(right)))
+                found.append(f"{name} byte {column}: {left[max(0, column - 60):column + 80]!r}"
+                             f" vs {right[max(0, column - 60):column + 80]!r}")
     return found
 
 

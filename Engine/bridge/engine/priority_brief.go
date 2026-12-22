@@ -150,6 +150,23 @@ func (s *Session) priorityBrief(req []byte) ([]byte, error) {
 func (s *Session) briefTriageResult(
 	r priorityBriefRequest, g graphScope, plan triageRun, groups bool, now time.Time,
 ) (analysis.TriageResult, *driftRun) {
+	// --agent-brief's drift is measured by an analyzer carrying the
+	// feedback weights; the priority brief's by one without.
+	var weights *analysis.Weights
+	if groups {
+		weights = s.feedbackWeights()
+	}
+	return s.fullTriageResult(r, g, plan, plan.graph, groups, weights, now)
+}
+
+// fullTriageResult is briefTriageResult over a given set of beads, with the
+// drift measured under the given weights: --export-pages ranks only the
+// beads it exports (the open ones, under --pages-include-closed=false), and
+// measures its drift with an analyzer carrying no weights.
+func (s *Session) fullTriageResult(
+	r priorityBriefRequest, g graphScope, plan triageRun, issues []model.Issue, groups bool,
+	driftWeights *analysis.Weights, now time.Time,
+) (analysis.TriageResult, *driftRun) {
 	opts := plan.options(s, r.triageRequest)
 	opts.UseFastConfig = false
 	opts.SeedDataHash = ""
@@ -171,18 +188,12 @@ func (s *Session) briefTriageResult(
 			historyStatus = status
 		}
 	}
-	triage := analysis.ComputeTriageWithOptionsAndTime(plan.graph, opts, now)
+	triage := analysis.ComputeTriageWithOptionsAndTime(issues, opts, now)
 	triage.Meta.HistoryStatus = historyStatus
 	if !s.claimsProven() {
 		suppressUnprovenTriageClaims(&triage)
 	}
-	// --agent-brief's drift is measured by an analyzer carrying the
-	// feedback weights; the priority brief's by one without.
-	var weights *analysis.Weights
-	if groups {
-		weights = s.feedbackWeights()
-	}
-	drifted := s.attachDriftAlerts(&triage, r.triageRequest, plan, weights)
+	drifted := s.attachDriftAlerts(&triage, r.triageRequest, plan, driftWeights)
 	return triage, drifted
 }
 

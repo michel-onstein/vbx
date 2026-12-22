@@ -5,6 +5,21 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `vbx-cli --export-pages` writes bv's bundle, and every file of it is compared (vbx-zf0r)
+
+`export_site` now builds the bundle as bv v0.30.0's `--export-pages` does. Its triage is bv's export triage
+(`fullTriageResult`, factored out of the briefs' `briefTriageResult`): actionable only, grouped by track and label,
+ranked over the exported beads with the whole graph's velocity, the bounded git-history walk and the drift alerts —
+so the history no longer rides on `interactive_graph`, which `vbx-cli` stops asking for (bv writes no `graph.html`).
+The exporter is given bv's robot envelope, the full-source readiness and its clock, the feedback, HEAD's commit
+(`git_commit`, through go-git) and the whole graph's ETA context; an untitled bundle keeps the viewer's own heading
+rather than "Beads". bv's `version.Version` is set from the pinned module, not the engine's untagged build, so the
+viewer's asset URLs carry `v0.30.0` and not `v0.30.0-dev+<rev>`. `compare_pages` in `parity-check.py` compares every
+file of the bundle on every pages run: bytes, except where the envelope's `source_authority` moves them — the
+database by content, the config and service worker after checking each hash against its own bundle. All 17
+workspaces match.
+Tests: `TestExportSiteTriageHistoryWithoutTheGraph`, `TestBVVersionIsThePinnedModules`, `test_pages_bundle_files`.
+
 ## 2026-12-22 — `--graph-root` beside `--recipe` matches bv in triage, next and the briefs (vbx-amqi)
 
 `triagePlan` now roots the plan the way bv v0.30.0's dispatch context does — the root's descendants first, the recipe
