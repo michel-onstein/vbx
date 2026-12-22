@@ -296,6 +296,9 @@ public enum ModifierRules {
         ModifierRule(
             "pages-include-history", requires: ["export-pages", "agent-brief"], section: .export,
             usage: "--pages-include-history[=false]", help: "Git history for time travel (default true)"),
+        ModifierRule(
+            "watch-export", requires: ["export-pages"], section: .export,
+            usage: "--watch-export", help: "Re-export the site whenever the beads change"),
         // bv v0.30.0 appends this rule after the others, and only for a
         // non-TUI invocation: --graph-root scopes every robot command below.
         ModifierRule(

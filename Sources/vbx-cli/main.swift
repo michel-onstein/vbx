@@ -623,7 +623,9 @@ let robotCommands: [RobotCommand] = [
 /// actions, listed so the parity check can tell what vbx-cli implements.
 let agentsFlags = ["agents-add", "agents-update", "agents-remove", "agents-check", "agents-reset"]
 
-let exportFlags = ["export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script"]
+let exportFlags = [
+    "export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages", "emit-script",
+]
 
 /// bv's `parseSearchMinScore`: an empty value is no threshold; anything else
 /// must be a finite number from -1 to 1, or the invocation is wrong (exit 2)
@@ -740,6 +742,67 @@ func priorityBriefRequest(_ options: Options, path: String) -> [String: Any] {
     if let value = options.label, !value.isEmpty { request["label"] = value }
     if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     return request
+}
+
+/// Runs `--agent-brief`: writes bv's agent brief bundle into the directory
+/// and prints bv's progress — pre-export hooks, "Generating", a line per
+/// file, post-export hooks, "Done!". The request is `--priority-brief`'s, the
+/// same flags bv reads for both. `--pages-include-history` is accepted, as
+/// `--export-pages` accepts it, but history.json is not built yet (vbx-88l0).
+func runAgentBrief(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+    struct Reply: Decodable {
+        let written: [String]?
+        let announced: Bool
+        let error: String?
+        let hookPreOutput: String?
+        let hookPostOutput: String?
+        let hookError: String?
+        private enum CodingKeys: String, CodingKey {
+            case written, announced, error
+            case hookPreOutput = "hook_pre_output"
+            case hookPostOutput = "hook_post_output"
+            case hookError = "hook_error"
+        }
+    }
+    var request = priorityBriefRequest(options, path: "")
+    request["path"] = nil
+    request["output_dir"] = path
+    do {
+        let data = try await engine.rawJSON("agent_brief", request: request)
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        if let output = reply.hookPreOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        if let error = reply.hookError, !reply.announced {
+            complain(error)
+            return 1
+        }
+        if reply.announced {
+            emit("Generating agent brief bundle to \(path)/...")
+        }
+        for line in reply.written ?? [] {
+            emit("  → \(line)")
+        }
+        if let error = reply.error {
+            complain(error)
+            return 1
+        }
+        if let output = reply.hookPostOutput, !output.isEmpty {
+            print(output, terminator: "")
+        }
+        if let error = reply.hookError {
+            complain(error)
+            return 1
+        }
+        emit("\nDone! Agent brief bundle saved to \(path)/")
+        return 0
+    } catch EngineError.callFailed(_, let message) {
+        complain(isRootNotFound(message) ? "Error: \(message)" : message)
+        return 1
+    } catch {
+        complain("Error generating agent brief: \(error.localizedDescription)")
+        return 1
+    }
 }
 
 /// Runs `--priority-brief`: writes bv's priority brief and prints its two
@@ -900,29 +963,79 @@ func runExportGraph(_ options: Options, path: String, engine: BeadsEngine) async
 
 /// Runs `--export-pages`: builds the static site bundle the app's Export
 /// Static Site wizard builds, into the directory, and says how to look at it.
-func runExportPages(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
+/// With `--watch-export` it then re-exports whenever a file the workspace was
+/// read from changes, until interrupted, as bv does.
+func runExportPages(
+    _ options: Options, path: String, engine: BeadsEngine, watching watchPaths: [String]
+) async -> Int32 {
+    let request = exportPagesRequest(options, path: path)
+    emit("Exporting static site...")
+    guard await exportSite(request, engine: engine) else { return 1 }
+    guard options.isSet("watch-export") else {
+        emit("")
+        emit("✓ Static site exported to: \(path)")
+        emit("")
+        emit("Or open in browser:")
+        emit("  open \(path)/index.html")
+        return 0
+    }
+    // The loop only ends when it is killed, so a line buffered for a pipe or
+    // a file would never be written: flush each one, as bv's Printf does.
+    setvbuf(stdout, nil, _IOLBF, 0)
+    emit("")
+    emit("Watch mode enabled. Monitoring for changes...")
+    for watched in Set(watchPaths).sorted() { emit("  → Watching: \(watched)") }
+    emit("  → Press Ctrl+C to stop")
+    var watcher = ExportWatch(paths: watchPaths)
+    var changes = 0
+    while true {
+        try? await Task.sleep(for: .milliseconds(500))
+        guard watcher.changed() else { continue }
+        changes += 1
+        emit("")
+        emit("[\(clockTime())] Re-exporting (change #\(changes))...")
+        do {
+            _ = try await engine.reload()
+        } catch {
+            complain("  → Reload failed: \(error.localizedDescription)")
+            continue
+        }
+        if await exportSite(request, engine: engine) {
+            emit("✓ Export complete [\(clockTime())]")
+        }
+    }
+}
+
+/// The engine's `export_site` request for `--export-pages` and its modifiers.
+func exportPagesRequest(_ options: Options, path: String) -> [String: Any] {
     var request: [String: Any] = ["output_dir": path]
     if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
     if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
     if let since = options.string("diff-since"), !since.isEmpty { request["diff_since"] = since }
+    if case .bool(let include)? = options.values["pages-include-closed"] { request["include_closed"] = include }
     request["include_robot_outputs"] = true
     request["interactive_graph"] = true
-    emit("Exporting static site...")
+    return request
+}
+
+/// One `export_site` call, its failure reported on stderr.
+func exportSite(_ request: [String: Any], engine: BeadsEngine) async -> Bool {
     do {
         _ = try await engine.rawJSON("export_site", request: request)
+        return true
     } catch EngineError.callFailed(_, let message) {
         complain("Error: \(message)")
-        return 1
     } catch {
         complain("Error: \(error.localizedDescription)")
-        return 1
     }
-    emit("")
-    emit("✓ Static site exported to: \(path)")
-    emit("")
-    emit("Or open in browser:")
-    emit("  open \(path)/index.html")
-    return 0
+    return false
+}
+
+/// The wall clock as bv's watch lines print it.
+func clockTime() -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter.string(from: Date())
 }
 
 // MARK: - Options
@@ -975,6 +1088,7 @@ struct Options {
     var exportPath: String? { string("export") }
     var exportMarkdownPath: String? { string("export-md") }
     var priorityBriefPath: String? { string("priority-brief") }
+    var agentBriefPath: String? { string("agent-brief") }
     /// bv's `--export-graph`: an empty value is its auto-named HTML file.
     var exportGraphPath: String? {
         guard given.contains("export-graph") else { return nil }
@@ -992,7 +1106,7 @@ struct Options {
         !agentsActions.isEmpty || given.contains("agents-dry-run") || given.contains("agents-force")
     }
     var exportsAnything: Bool {
-        exportPath != nil || exportMarkdownPath != nil || priorityBriefPath != nil
+        exportPath != nil || exportMarkdownPath != nil || priorityBriefPath != nil || agentBriefPath != nil
             || exportGraphPath != nil || exportPagesPath != nil
     }
     /// The command a modifier is judged against: the robot command, or the
@@ -1001,6 +1115,7 @@ struct Options {
         if emitScript { return "emit-script" }
         if let command { return command }
         if priorityBriefPath != nil { return "priority-brief" }
+        if agentBriefPath != nil { return "agent-brief" }
         if exportGraphPath != nil { return "export-graph" }
         if exportPagesPath != nil { return "export-pages" }
         return nil
@@ -1058,6 +1173,7 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
     case "export": return present(options.exportPath)
     case "export-md": return present(options.exportMarkdownPath)
     case "priority-brief": return present(options.priorityBriefPath)
+    case "agent-brief": return present(options.agentBriefPath)
     case "export-graph": return options.exportGraphPath != nil
     case "export-pages": return present(options.exportPagesPath)
     case "emit-script": return options.emitScript
@@ -1072,7 +1188,7 @@ func isActive(_ flag: String, _ options: Options) -> Bool {
 /// for a bv command vbx-cli does not have.
 func helpSpelling(_ flag: String) -> String? {
     switch flag {
-    case "export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script",
+    case "export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages", "emit-script",
         "search", "diff-since":
         return "--" + flag
     case "bead-history": return nil  // --robot-history --id, already named
@@ -1239,13 +1355,20 @@ func parseArguments() throws -> Options {
                 status: 1)
         }
     }
+    if options.isSet("watch-export"), options.given.contains("as-of") {
+        // bv's own check, made before any other.
+        throw UsageError(
+            message: "--watch-export cannot be combined with --as-of; "
+                + "omit --watch-export to export a fixed historical snapshot.",
+            status: 1)
+    }
     if options.given.contains("workspace"), options.given.contains("path") {
         // --workspace names what to load and --path where to discover it
         // from; together one of them would be silently ignored.
         throw UsageError(message: "--workspace and --path cannot be used together")
     }
     // bv's non-empty check on the exports that name a destination.
-    for flag in ["export", "export-md", "export-pages", "priority-brief"]
+    for flag in ["export", "export-md", "export-pages", "priority-brief", "agent-brief"]
     where options.given.contains(flag) && (options.string(flag) ?? "").trimmingCharacters(in: .whitespaces).isEmpty
     {
         throw UsageError(message: "--\(flag) requires a non-empty value", status: 1)
@@ -1257,7 +1380,7 @@ func parseArguments() throws -> Options {
                 message: "--emit-script cannot be combined with --\(command) (use standalone or with --robot-triage)",
                 status: 1)
         }
-        for name in ["export", "export-md", "priority-brief", "export-graph", "export-pages"]
+        for name in ["export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages"]
         where options.given.contains(name) {
             throw UsageError(
                 message: "--emit-script cannot be combined with --\(name) (use standalone or with --robot-triage)",
@@ -1267,24 +1390,13 @@ func parseArguments() throws -> Options {
         if options.exportPath != nil, options.exportMarkdownPath != nil {
             throw UsageError(message: "--export and --export-md specify conflicting output paths")
         }
-        let named = ["export", "export-md", "priority-brief", "export-graph", "export-pages"]
+        let named = ["export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages"]
             .filter { options.given.contains($0) }
         if named.count > 1, !(named.count == 2 && named.contains("export") && named.contains("export-md")) {
             throw UsageError(message: "--\(named[0]) cannot be combined with --\(named[1])", status: 1)
         }
         if let command = options.command {
             throw UsageError(message: "--\(command) cannot be combined with an export")
-        }
-        for (flag, what) in [
-            ("pages-include-history", "history in the site"),
-        ] where options.given.contains(flag) && options.exportPagesPath != nil {
-            if flag == "pages-include-history", options.values[flag] == .bool(true) { continue }
-            throw UsageError(
-                message: "--\(flag) is not supported by vbx-cli --export-pages yet (\(what))")
-        }
-        if options.values["pages-include-closed"] == .bool(false) {
-            throw UsageError(
-                message: "--pages-include-closed=false is not supported by vbx-cli --export-pages yet")
         }
     }
     // bv honours --as-of and --diff-since on every command; vbx-cli reads
@@ -1301,6 +1413,14 @@ func parseArguments() throws -> Options {
     // data/diff.json.
     if options.given.contains("diff-since"), options.emitScript {
         throw UsageError(message: "--diff-since is not supported with --emit-script")
+    }
+    // bv scopes every file of the agent brief; vbx's data companions are
+    // not scoped yet, so a scoped bundle is refused rather than written with
+    // some files describing the whole workspace.
+    if options.agentBriefPath != nil {
+        for flag in ["label", "recipe", "graph-root"] where options.given.contains(flag) {
+            throw UsageError(message: "--\(flag) is not supported with --agent-brief")
+        }
     }
     // Checked only beside a query, as bv checks it: without --search the flag
     // means nothing, and bv ignores it rather than failing.
@@ -1425,7 +1545,7 @@ func usageText() -> String {
         "REPORTS (bv's --export):",
     ])
     lines.append(contentsOf: FlagSpecs.helpLines([
-        "export", "export-md", "priority-brief", "export-graph", "export-pages", "emit-script",
+        "export", "export-md", "priority-brief", "agent-brief", "export-graph", "export-pages", "emit-script",
     ]))
     lines.append(contentsOf: modifiers(.export))
     lines.append(contentsOf: FlagSpecs.helpLines(["no-hooks", "diff-since"]))
@@ -1761,6 +1881,7 @@ func run() async -> Int32 {
     }
 
     if let path = options.exportPath ?? options.exportMarkdownPath ?? options.priorityBriefPath
+        ?? options.agentBriefPath
         ?? options.exportGraphPath ?? options.exportPagesPath ?? (options.emitScript ? "" : nil)
     {
         let engine = BeadsEngine()
@@ -1792,11 +1913,14 @@ func run() async -> Int32 {
         if options.priorityBriefPath != nil {
             return await runPriorityBrief(options, path: path, engine: engine)
         }
+        if options.agentBriefPath != nil {
+            return await runAgentBrief(options, path: path, engine: engine)
+        }
         if options.exportGraphPath != nil {
             return await runExportGraph(options, path: path, engine: engine)
         }
         if options.exportPagesPath != nil {
-            return await runExportPages(options, path: path, engine: engine)
+            return await runExportPages(options, path: path, engine: engine, watching: info.watchPaths)
         }
         return await runExport(options, path: path, engine: engine)
     }

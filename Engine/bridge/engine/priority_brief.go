@@ -98,53 +98,12 @@ func (s *Session) priorityBrief(req []byte) ([]byte, error) {
 		}
 	}
 
-	opts := plan.options(s, r.triageRequest)
-	opts.UseFastConfig = false
-	opts.SeedDataHash = ""
-	opts.ActionableOnly = !r.IncludeInactive
-	opts.ForceFullAnalysis = r.ForceFullAnalysis
-	historyStatus := ""
-	if hasOpenIssues(plan.historyIssues, g.candidates) {
-		if gated, refused := s.triageHistoryGate(); refused {
-			historyStatus = gated
-		} else {
-			report, status := s.boundedHistoryWithin(
-				plan.historyIssues, triageHistoryLimit, historyTimeout(r.HistoryTimeoutMs))
-			opts.History = report
-			historyStatus = status
-		}
-	}
-	triage := analysis.ComputeTriageWithOptionsAndTime(plan.graph, opts, now)
-	triage.Meta.HistoryStatus = historyStatus
-	if !s.claimsProven() {
-		suppressUnprovenTriageClaims(&triage)
-	}
-	drifted := s.attachDriftAlerts(&triage, r.triageRequest, plan)
-
+	triage, drifted := s.briefTriageResult(r, g, plan, false, now)
 	triageJSON, err := json.Marshal(triage)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling triage data: %w", err)
 	}
-
-	config := export.DefaultPriorityBriefConfig()
-	config.DataHash = v.dataHash
-	if r.MaxResults > 0 {
-		config.MaxRecommendations = r.MaxResults
-		if r.MaxResults < config.MaxQuickWins {
-			config.MaxQuickWins = r.MaxResults
-		}
-		if r.MaxResults < config.MaxBlockers {
-			config.MaxBlockers = r.MaxResults
-		}
-	}
-	// Under a --graph-root bv's context holds the subgraph (unless a recipe
-	// kept its topology), and measures velocity over the root's descendants.
-	exec := g
-	if plan.root != "" {
-		exec.issues = plan.historyIssues
-		exec.velocity = plan.velocity
-	}
-	s.priorityBriefExecutiveData(&config, exec, drifted, r, now)
+	config := s.briefConfig(r, v, g, plan, drifted, now)
 	if r.DiffSince != "" {
 		scoped, err := s.scopedDiff(r.DiffSince, r.scopeRequest)
 		if err != nil {
@@ -182,6 +141,73 @@ func (s *Session) priorityBrief(req []byte) ([]byte, error) {
 		}
 	}
 	return json.Marshal(payload)
+}
+
+// briefTriageResult is the triage both briefs render from: bv's full-config
+// triage of the scope, with its git history, its unproven claims gated and
+// the drift alerts merged in. groups adds the by-track and by-label
+// groupings and the feedback weights, as --agent-brief asks for them.
+func (s *Session) briefTriageResult(
+	r priorityBriefRequest, g graphScope, plan triageRun, groups bool, now time.Time,
+) (analysis.TriageResult, *driftRun) {
+	opts := plan.options(s, r.triageRequest)
+	opts.UseFastConfig = false
+	opts.SeedDataHash = ""
+	opts.ActionableOnly = !r.IncludeInactive
+	opts.ForceFullAnalysis = r.ForceFullAnalysis
+	opts.GroupByTrack = groups
+	opts.GroupByLabel = groups
+	historyStatus := ""
+	if hasOpenIssues(plan.historyIssues, g.candidates) {
+		if gated, refused := s.triageHistoryGate(); refused {
+			historyStatus = gated
+		} else {
+			report, status := s.boundedHistoryWithin(
+				plan.historyIssues, triageHistoryLimit, historyTimeout(r.HistoryTimeoutMs))
+			opts.History = report
+			historyStatus = status
+		}
+	}
+	triage := analysis.ComputeTriageWithOptionsAndTime(plan.graph, opts, now)
+	triage.Meta.HistoryStatus = historyStatus
+	if !s.claimsProven() {
+		suppressUnprovenTriageClaims(&triage)
+	}
+	// --agent-brief's drift is measured by an analyzer carrying the
+	// feedback weights; the priority brief's by one without.
+	var weights *analysis.Weights
+	if groups {
+		weights = s.feedbackWeights()
+	}
+	drifted := s.attachDriftAlerts(&triage, r.triageRequest, plan, weights)
+	return triage, drifted
+}
+
+// briefConfig is the priority brief's configuration: the limits
+// --robot-max-results sets and bv's executive data over the scope.
+func (s *Session) briefConfig(
+	r priorityBriefRequest, v robotView, g graphScope, plan triageRun, drifted *driftRun, now time.Time,
+) export.PriorityBriefConfig {
+	config := export.DefaultPriorityBriefConfig()
+	config.DataHash = v.dataHash
+	if r.MaxResults > 0 {
+		config.MaxRecommendations = r.MaxResults
+		if r.MaxResults < config.MaxQuickWins {
+			config.MaxQuickWins = r.MaxResults
+		}
+		if r.MaxResults < config.MaxBlockers {
+			config.MaxBlockers = r.MaxResults
+		}
+	}
+	// Under a --graph-root bv's context holds the subgraph (unless a recipe
+	// kept its topology), and measures velocity over the root's descendants.
+	exec := g
+	if plan.root != "" {
+		exec.issues = plan.historyIssues
+		exec.velocity = plan.velocity
+	}
+	s.priorityBriefExecutiveData(&config, exec, drifted, r, now)
+	return config
 }
 
 func (s *Session) issuesForBrief() []model.Issue {

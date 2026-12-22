@@ -143,6 +143,8 @@ public enum FlagSpecs {
             help: ["The same, always Markdown"]),
         FlagSpec("priority-brief", .string, usage: "--priority-brief FILE",
             help: ["Write bv's priority brief: a triage and its decision intel as Markdown"]),
+        FlagSpec("agent-brief", .string, usage: "--agent-brief DIR",
+            help: ["Write bv's agent brief bundle: triage, insights, brief, plan and companions"]),
         FlagSpec("export-graph", .string, usage: "--export-graph FILE",
             help: [
                 "Write the dependency graph: .html is interactive,",
@@ -157,6 +159,7 @@ public enum FlagSpecs {
         FlagSpec("pages-subtitle", .string, request: "subtitle"),
         FlagSpec("pages-include-closed", .optionalBool, request: "include_closed"),
         FlagSpec("pages-include-history", .optionalBool, request: "include_history"),
+        FlagSpec("watch-export", .optionalBool),
         FlagSpec("emit-script", .flag, usage: "--emit-script",
             help: ["Print a shell script for the top ready beads"]),
         FlagSpec("script-limit", .int, request: "limit"),

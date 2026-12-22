@@ -16,7 +16,7 @@ func TestMalformedRequestIsAnErrorEverywhere(t *testing.T) {
 		"search", "recipe_apply", "recipe_resolve", "recipe_save", "recipe_delete",
 		"history", "causality", "commit_patch", "triage_feedback_record",
 		"correlation_confirm", "correlation_reject", "correlation_ignore", "probe", "toon",
-		"sprint_show", "snapshot_at", "diff", "priority_brief", "emit_script", "export_graph",
+		"sprint_show", "snapshot_at", "diff", "priority_brief", "agent_brief", "emit_script", "export_graph",
 	}
 	for _, m := range methods {
 		_, err := s.Call(m, []byte(`{"not json`))

@@ -560,6 +560,8 @@ func (s *Session) Call(method string, req []byte) ([]byte, error) {
 		return s.exportGraph(req)
 	case "priority_brief":
 		return s.priorityBrief(req)
+	case "agent_brief":
+		return s.agentBrief(req)
 	case "agents_blurb":
 		return s.agentsBlurb()
 	case "agents_action":
@@ -1114,7 +1116,7 @@ func (s *Session) triage(req []byte) ([]byte, error) {
 		return s.envelope(briefTriage(result), v.dataHash, v.scope, envelopeFull)
 	}
 	// bv v0.30.0 merges the full drift alerts into the triage's own.
-	s.attachDriftAlerts(&result, r, plan)
+	s.attachDriftAlerts(&result, r, plan, nil)
 	// bv reports the feedback beside the triage, not inside it; vbx's triage
 	// payload is the result itself, so the block sits at its top level, and
 	// so does bv's robot envelope, which bv puts beside `triage` (vbx-6su).
@@ -1345,15 +1347,26 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.view(r.scopeRequest)
+	plan, v, err := s.executionPlan(r)
 	if err != nil {
 		return nil, err
+	}
+	return s.envelope(plan, v.dataHash, v.scope, envelopeFull)
+}
+
+// executionPlan is plan's computation, which --agent-brief's plan.json
+// shares: the enriched plan and the view whose envelope describes it.
+func (s *Session) executionPlan(r planRequest) (analysis.ExecutionPlan, robotView, error) {
+	var none analysis.ExecutionPlan
+	v, err := s.view(r.scopeRequest)
+	if err != nil {
+		return none, v, err
 	}
 	// bv v0.29.0 annotates each item with its actions, read from the issues
 	// the plan was drawn from — the scope's graph, or every bead unscoped.
 	g, err := s.graphScopeFor(r.scopeRequest)
 	if err != nil {
-		return nil, err
+		return none, v, err
 	}
 	an := v.analyzer
 	if v.scoped() {
@@ -1362,7 +1375,7 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 		an = g.analyzer(s.readinessIndex())
 	}
 	if an == nil {
-		return nil, fmt.Errorf("session has no analyzer")
+		return none, v, fmt.Errorf("session has no analyzer")
 	}
 	defer s.pinClock(an)()
 	plan := an.GetExecutionPlanWithOptions(notReadyLabels(r.NotReadyLabels))
@@ -1374,7 +1387,7 @@ func (s *Session) plan(req []byte) ([]byte, error) {
 	enriched.SetNow(an.Now())
 	enrichExecutionPlan(&plan, enriched, planStats(enriched, g.issues),
 		g.issues, g.velocityOrIssues(), g.candidates, an.Now())
-	return s.envelope(plan, v.dataHash, v.scope, envelopeFull)
+	return plan, v, nil
 }
 
 // annotatePlanActions is bv's annotatePlanItemsWithActions: every item gets
@@ -1830,7 +1843,9 @@ func (s *Session) graph() ([]byte, error) {
 // in, join triage.alerts. A --graph-root narrows the candidates to the root's
 // subtree first, as bv narrows its context's. Drift that cannot be measured
 // (no project directory) leaves the alerts as triage built them, as bv does.
-func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageRequest, plan triageRun) *driftRun {
+func (s *Session) attachDriftAlerts(
+	result *analysis.TriageResult, r triageRequest, plan triageRun, weights *analysis.Weights,
+) *driftRun {
 	narrow := func(g graphScope) graphScope {
 		if plan.root == "" {
 			return g
@@ -1848,7 +1863,7 @@ func (s *Session) attachDriftAlerts(result *analysis.TriageResult, r triageReque
 		g.candidates = subset
 		return g
 	}
-	run, err := s.computeDriftNarrowed(r.scopeRequest, false, narrow)
+	run, err := s.computeDriftNarrowed(r.scopeRequest, false, narrow, weights)
 	if err != nil || run == nil || run.result == nil {
 		return nil
 	}
