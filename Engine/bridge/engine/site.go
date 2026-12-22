@@ -41,6 +41,9 @@ type siteRequest struct {
 	InteractiveGraph bool `json:"interactive_graph"`
 	// GitHubWorkflow adds the Actions workflow that redeploys on push.
 	GitHubWorkflow bool `json:"github_workflow"`
+	// DiffSince is bv's --diff-since: the revision data/diff.json compares
+	// the workspace against. Empty writes no diff.
+	DiffSince string `json:"diff_since"`
 }
 
 // exportSite builds a deployable static bundle.
@@ -107,10 +110,25 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	config.OutputDir = r.OutputDir
 	config.Title = r.Title
 	config.IncludeRobotOutputs = r.IncludeRobotOutputs
+
+	// The data/*.json companions, built first so the database and
+	// data/meta.json record which of them the viewer may fetch.
+	companions, err := s.buildSiteCompanions(issues, stats, analyzer.DataHash(), r.DiffSince, robotNow())
+	if err != nil {
+		return nil, fmt.Errorf("computing diff since %s: %w", r.DiffSince, err)
+	}
+	config.HasSprints = len(companions.sprints.data) > 0
+	config.HasSuggestions = len(companions.suggestions.data) > 0
+	config.HasForecast = len(companions.forecast.data) > 0
+	config.HasDiff = len(companions.diff.data) > 0
+	config.HasDrift = len(companions.drift.data) > 0
 	exporter.Config = config
 
 	if err := exporter.Export(r.OutputDir); err != nil {
 		return nil, fmt.Errorf("exporting the database: %w", err)
+	}
+	if err := companions.write(r.OutputDir); err != nil {
+		return nil, err
 	}
 
 	warnings := []string{}

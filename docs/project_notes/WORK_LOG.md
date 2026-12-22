@@ -5,6 +5,21 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--export-pages` writes bv's sprints, suggestions, forecast, drift and diff companions (vbx-xkm6, first slice)
+
+`export_site` builds five of bv's `data/*.json` companions (`Engine/bridge/engine/site_companions.go`), each a port of
+one of bv v0.30.0's `buildExport*Payload` builders, and records them in the database's and `data/meta.json`'s `has_*`
+flags; a companion with nothing in it is not written, and a stale one from an earlier export is removed. It takes a
+`diff_since`, so `vbx-cli --export-pages DIR --diff-since REV` writes `data/diff.json` and is no longer refused.
+`parity-check.py` compares the five byte for byte against bv's once the envelope keys vbx does not carry are cut out
+(`PAGES_COMPANIONS`), over the demo, readiness, sprints, feedback and history fixtures, with and without `--diff-since`.
+**Left open, not done:** `data/labels.json` (`buildExportLabelsPayload`, ~450 lines) and `data/history.json`;
+`--pages-include-closed=false`, `--pages-include-history=false` and `--watch-export`; the rest of the bundle byte for
+byte (bv writes no `graph.html`, and its `meta.json` carries the robot envelope); and `--agent-brief`'s whole bundle.
+Tests: `site_companions_test.go`, `test_pages_companions` in `test-parity-check.py`.
+
+---
+
 ## 2026-12-21 — vbx moved to Forgejo, with GitHub as its public mirror
 
 `qjam/vbx` on Q-Jam's Forgejo is primary and `michel-onstein/vbx` is a push mirror with Actions off (ADR-033).
