@@ -4,6 +4,16 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-22 — `--export-pages` ignored `--label`, `--recipe` and `--graph-root` (vbx-3faz)
+
+**Symptom:** `vbx-cli --export-pages DIR --label engine` on the demo fixture wrote all 18 beads where bv's bundle
+holds the label's 6, and likewise under a recipe or a `--graph-root`. **Cause:** `exportPagesRequest` sent no scope,
+and `export_site` read the unscoped view throughout; `parity-check.py` compared the bundle on no scoped run, so
+nothing saw it. Under a scope `data/diff.json` also carried the unscoped envelope, in the agent brief as well.
+**Fix:** the request carries the scope, and `export_site` builds bv's export context from it (see the work log).
+**Regression test:** `TestExportSiteCarriesOnlyTheScope` (`site_test.go`), which fails on the old code for every
+scope; `parity-check.py` compares the bundle under each scope, file by file.
+
 ## 2026-12-22 — `robotNow()` read the real clock in the local zone, where bv reads it in UTC (vbx-izvu)
 
 **Symptom:** with `SOURCE_DATE_EPOCH` unset, every `generated_at` vbx wrote — `history.json`'s included — carried

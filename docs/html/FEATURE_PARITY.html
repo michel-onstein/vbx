@@ -381,9 +381,19 @@ detected per repository. The harness runs every one of those runs again over
 <code>history (workspace)</code>, two members each with its own repository, ids qualified
 to the <code>api</code> member, plus a bead of the second member and paths given with and
 without the member's directory, and the agent brief's <code>history.json</code> under
-each history scope. <code>--as-of</code> stays refused over a workspace, and correlation
-feedback (confirm, reject, ignore, explain) is refused there until bv's
-per-member feedback store is ported.</p>
+each history scope. <code>--as-of</code> over a workspace is bv's too (vbx-jaek): the
+revision resolved in each member's own repository, each member's beads read at
+its own commit and walked from there, and the load failing when a member cannot
+resolve it; the harness runs every <code>--as-of</code> run above over <code>history
+(workspace)</code>. <code>--repo</code> is not ported. Correlation feedback is bv's per-member
+store (vbx-0o1z): a verdict is written to the store of the member holding the
+bead, keyed on the member's own id, an unlinked commit is resolved in that
+member's repository, and <code>--robot-correlation-stats</code> adds every member's up.
+<code>--robot-commit</code> resolves the revision in every member's repository, refuses
+one that names a commit in two, and looks the commit up over the members of
+the repository that holds it. The harness runs both over <code>history
+(workspace)</code>, the verdicts as a sequence on a scratch copy whose members'
+stores are compared afterwards.</p>
 <p>bv's <code>--id-pattern</code> is compared on the same workspace (vbx-znj). Its
 <code>hist-q7x</code> is a <code>br</code>-shaped id, and a commit names it without touching the
 beads. The harness runs history (unscoped and under <code>--label</code>), orphans
@@ -1334,7 +1344,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--robot-history</code> (+ <code>--history-limit</code>, <code>--history-since</code>, <code>--min-confidence</code>, label and recipe scope)</td>
-<td>✓ bv's correlator (vbx-k7j); bv's <code>--bead-history ID</code> is <code>vbx-cli --robot-history --id ID</code>. <code>--as-of</code> reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does; a multi-repository one merges each member's report (vbx-njl2)</td>
+<td>✓ bv's correlator (vbx-k7j); bv's <code>--bead-history ID</code> is <code>vbx-cli --robot-history --id ID</code>. <code>--as-of</code> reads the beads at the revision, or at a date as bv does, and walks from its commit (vbx-nvs7). A beads.db-only workspace walks as bv 0.26 does; a multi-repository one merges each member's report (vbx-njl2), under <code>--as-of</code> each from its own commit (vbx-jaek)</td>
 <td>History view</td>
 <td>6</td>
 </tr>
@@ -1570,7 +1580,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td>Static site export wizard</td>
-<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds bv's bundle (<code>export_site</code>) with <code>--pages-title</code>, and the parity check compares every file of it with bv's (vbx-zf0r): byte for byte but for the envelope's <code>source_authority</code> and <code>authority_hash</code>, which vbx does not port (ADR-023) — the database is compared by content without them, and <code>beads.sqlite3.config.json</code> and <code>coi-serviceworker.js</code>, whose hashes cover the database, are checked against their own bundle. The triage behind <code>data/triage.json</code>, the database and the README is bv's export triage — actionable, grouped, with the bounded history walk and the drift alerts — and no longer depends on the interactive graph, which only the app's wizard writes (<code>graph.html</code>; bv's writes none). Its <code>data/*.json</code> companions <code>sprints</code>, <code>suggestions</code>, <code>labels</code> (vbx-88l0), <code>forecast</code>, <code>drift</code> and <code>diff</code> (with <code>--diff-since</code>) are ported from bv's <code>buildExport*Payload</code> builders and compared byte for byte in the parity check, and recorded in the bundle's <code>has_*</code> flags (vbx-xkm6). <code>data/history.json</code> is bv's time-travel history (<code>generateHistoryForExportContext</code>, vbx-t1x1): the timeline in git's topological order, each bead's commits, related work, cycle time and milestones, the file hotspots, impact clusters and orphan commits, written by default in a git repository and compared byte for byte; <code>--pages-include-history=false</code> leaves it out. A multi-repository workspace writes one too, merged from each member's own repository as bv's is (vbx-ym8e), and the <code>history (workspace)</code> parity fixture compares it in both bundles; that workspace's <code>data/sprints.json</code> holds every member's sprints, as bv's does (vbx-4o5u). <code>--pages-include-closed=false</code> exports the open beads alone, with the companions reading the whole graph as bv's do (vbx-88l0). <code>README.md</code> and <code>--pages-subtitle</code> are built (vbx-v5vg)</td>
+<td>Native multi-step sheet. <code>vbx-cli --export-pages DIR</code> (vbx-qajc) builds bv's bundle (<code>export_site</code>) with <code>--pages-title</code>, and the parity check compares every file of it with bv's (vbx-zf0r): byte for byte but for the envelope's <code>source_authority</code> and <code>authority_hash</code>, which vbx does not port (ADR-023) — the database is compared by content without them, and <code>beads.sqlite3.config.json</code> and <code>coi-serviceworker.js</code>, whose hashes cover the database, are checked against their own bundle. The triage behind <code>data/triage.json</code>, the database and the README is bv's export triage — actionable, grouped, with the bounded history walk and the drift alerts — and no longer depends on the interactive graph, which only the app's wizard writes (<code>graph.html</code>; bv's writes none). Its <code>data/*.json</code> companions <code>sprints</code>, <code>suggestions</code>, <code>labels</code> (vbx-88l0), <code>forecast</code>, <code>drift</code> and <code>diff</code> (with <code>--diff-since</code>) are ported from bv's <code>buildExport*Payload</code> builders and compared byte for byte in the parity check, and recorded in the bundle's <code>has_*</code> flags (vbx-xkm6). <code>data/history.json</code> is bv's time-travel history (<code>generateHistoryForExportContext</code>, vbx-t1x1): the timeline in git's topological order, each bead's commits, related work, cycle time and milestones, the file hotspots, impact clusters and orphan commits, written by default in a git repository and compared byte for byte; <code>--pages-include-history=false</code> leaves it out. A multi-repository workspace writes one too, merged from each member's own repository as bv's is (vbx-ym8e), and the <code>history (workspace)</code> parity fixture compares it in both bundles; that workspace's <code>data/sprints.json</code> holds every member's sprints, as bv's does (vbx-4o5u). <code>--pages-include-closed=false</code> exports the open beads alone, with the companions reading the whole graph as bv's do (vbx-88l0). <code>README.md</code> and <code>--pages-subtitle</code> are built (vbx-v5vg). <code>--label</code>, <code>--recipe</code> and <code>--graph-root</code> scope the bundle as bv's: the database, triage and README carry the scope's beads, the companions read the scope's graph, and every file carries the scoped envelope (vbx-3faz)</td>
 <td>Engine + Native</td>
 <td>7</td>
 </tr>

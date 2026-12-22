@@ -31,6 +31,9 @@ import (
 // than a half-working reimplementation.
 
 type siteRequest struct {
+	// The scope is bv's --label, --recipe and --graph-root, which narrow the
+	// export to the scope's candidates as they narrow every robot command.
+	scopeRequest
 	// OutputDir is where the bundle is written. Required.
 	OutputDir string `json:"output_dir"`
 	Title     string `json:"title"`
@@ -69,27 +72,49 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	// --pages-title the viewer keeps its own heading.
 	title := r.Title
 
-	v, err := s.view(scopeRequest{})
+	sc := r.scopeRequest
+	v, err := s.view(sc)
 	if err != nil {
 		return nil, err
 	}
-	g, err := s.graphScopeFor(scopeRequest{})
+	g, err := s.graphScopeFor(sc)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := s.triagePlan(triageRequest{}, v, g)
+	plan, err := s.triagePlan(triageRequest{scopeRequest: sc}, v, g)
 	if err != nil {
 		return nil, err
 	}
-	graphIssues, analyzer, fullStats := s.snapshot()
+	allIssues, analyzer, fullStats := s.snapshot()
 	if analyzer == nil {
 		return nil, fmt.Errorf("session has no analyzer")
 	}
 	fullStats.WaitForPhase2()
 	now := robotNow()
-	issues, stats := graphIssues, fullStats
+	readiness := s.readinessIndex()
+
+	// bv's export context: the scope's beads, kept to its candidates, and
+	// the open ones of those under --pages-include-closed=false.
+	issues := v.issues
+	if v.candidates != nil {
+		issues = onlyCandidates(v.issues, v.candidates)
+	}
 	if r.IncludeClosed != nil && !*r.IncludeClosed {
-		issues, stats = openSiteIssues(graphIssues, s.readinessIndex(), now)
+		issues = openOnly(issues)
+	}
+	// The database and the README describe the exported beads, analysed
+	// under the source's readiness and the scope's candidates; the
+	// companions read bv's fullStats, the scope's whole graph. Unscoped and
+	// carrying every bead, both are the session's own statistics.
+	stats := fullStats
+	if v.scoped() || len(issues) < len(allIssues) {
+		stats = siteStats(issues, readiness, g.candidates, g.unblock, now)
+	}
+	if v.scoped() {
+		an := g.analyzer(readiness)
+		an.SetNow(now)
+		analysed := an.Analyze()
+		fullStats = &analysed
 	}
 
 	if err := os.MkdirAll(r.OutputDir, 0o755); err != nil {
@@ -116,8 +141,20 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 	// Its velocity is always the whole graph's, which bv's VelocityIssues
 	// names outright: left unset, the ranking would measure the closure
 	// rate of the open beads alone, and find none.
+	// A scoped export ranks the scope's graph, picking only from the beads
+	// it exports, as bv's triageCandidates do.
 	plan.velocity = g.velocityOrIssues()
-	triage, _ := s.fullTriageResult(priorityBriefRequest{}, g, plan, issues, true, nil, now)
+	triageIssues := issues
+	if g.candidates != nil && len(issues) > 0 {
+		triageIssues = g.issues
+		picks := make(map[string]bool, len(issues))
+		for _, issue := range issues {
+			picks[issue.ID] = true
+		}
+		plan.scope.candidates = picks
+	}
+	triage, _ := s.fullTriageResult(
+		priorityBriefRequest{triageRequest: triageRequest{scopeRequest: sc}}, g, plan, triageIssues, true, nil, now)
 
 	// The interactive graph is the app's addition — bv's --export-pages
 	// writes none. bv's --export-graph gives it the correlation history,
@@ -166,8 +203,8 @@ func (s *Session) exportSite(req []byte) ([]byte, error) {
 
 	// The data/*.json companions, built first so the database and
 	// data/meta.json record which of them the viewer may fetch.
-	companions, err := s.buildSiteCompanions(issues, graphIssues, fullStats, analyzer.DataHash(), r.DiffSince,
-		r.IncludeHistory == nil || *r.IncludeHistory, now)
+	companions, err := s.buildSiteCompanions(sc, agentExportScope(g, v), issues, g.issues, allIssues, fullStats,
+		v.dataHash, r.DiffSince, r.IncludeHistory == nil || *r.IncludeHistory, now)
 	if err != nil {
 		return nil, fmt.Errorf("computing diff since %s: %w", r.DiffSince, err)
 	}
@@ -254,24 +291,33 @@ func viewerTitle(title string) string {
 	return title
 }
 
-// openSiteIssues is bv's --pages-include-closed=false: the beads neither
-// closed nor tombstoned, and the graph statistics of those alone, analysed
-// under the full source's readiness as bv's export analyzer is.
-func openSiteIssues(
-	issues []model.Issue, readiness *model.ReadinessIndex, now time.Time,
-) ([]model.Issue, *analysis.GraphStats) {
+// openOnly is bv's --pages-include-closed=false: the beads neither closed
+// nor tombstoned.
+func openOnly(issues []model.Issue) []model.Issue {
 	open := make([]model.Issue, 0, len(issues))
 	for _, issue := range issues {
 		if !issue.Status.IsClosed() && !issue.Status.IsTombstone() {
 			open = append(open, issue)
 		}
 	}
-	analyzer := analysis.NewAnalyzer(open)
+	return open
+}
+
+// siteStats is bv's export analyzer: the exported beads' own graph
+// statistics, under the full source's readiness, the scope's candidates and
+// a recipe's unblock targets.
+func siteStats(
+	issues []model.Issue, readiness *model.ReadinessIndex, candidates, unblock map[string]bool, now time.Time,
+) *analysis.GraphStats {
+	analyzer := analysis.NewAnalyzer(issues)
 	analyzer.SetNow(now)
-	analyzer.SetReadinessScope(readiness, nil)
+	analyzer.SetReadinessScope(readiness, candidates)
+	if unblock != nil {
+		analyzer.SetUnblockScope(unblock)
+	}
 	stats := analyzer.AnalyzeAsync(context.Background())
 	stats.WaitForPhase2()
-	return open, stats
+	return stats
 }
 
 // bundleFile is one file in the built bundle.

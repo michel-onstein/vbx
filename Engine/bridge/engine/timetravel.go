@@ -45,8 +45,11 @@ func (s *Session) decodeRevision(req []byte) (revisionRequest, error) {
 // reads the yaml as the bead set: every bead "new". A member is normally a
 // repository of its own, so a revision names a commit in at most one of them,
 // and there is no single "the workspace at HEAD~3" to show. bv has none
-// either: its --as-of ignores --workspace, and its --diff-since reads the
-// working directory's repository whatever --workspace says.
+// either: its --diff-since reads the working directory's repository whatever
+// --workspace says. Its --as-of resolves the revision in each member and
+// reads each at its own commit; the robot commands do the same
+// (workspace_asof.go, vbx-jaek), but the app's scrubber and diff want one
+// bead set at one commit, which a workspace does not have.
 //
 // HEAD alone has a workspace meaning — each member at its own HEAD — and
 // `snapshot_at` answers it per member (workspace_head.go, vbx-d1c).

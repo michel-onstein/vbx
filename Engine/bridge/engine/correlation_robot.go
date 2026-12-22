@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/qjam/vbx/engine/objgit"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -50,9 +51,6 @@ func dispatchedError(flag string, err error) error {
 type reportedError struct{ error }
 
 func (s *Session) correlationVerdict(req []byte, verdict correlation.FeedbackType, flag string) ([]byte, error) {
-	if err := s.refuseWorkspaceCorrelationFeedback(); err != nil {
-		return nil, err
-	}
 	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("%s requires SHA:beadID", flag))
 	if err != nil {
 		return nil, err
@@ -63,14 +61,14 @@ func (s *Session) correlationVerdict(req []byte, verdict correlation.FeedbackTyp
 	}
 
 	v := s.wholeView()
-	if !s.hasBead(beadID) {
+	if !s.correlationTargetKnown(beadID) {
 		return nil, reportedError{fmt.Errorf("Bead not found: %s", beadID)}
 	}
-	store, err := s.feedbackStore()
+	store, storeID, repoPath, err := s.feedbackTarget(beadID)
 	if err != nil {
 		return nil, err
 	}
-	report, _, err := s.historyReport(v.issues,
+	report, _, err := s.viewHistoryReport(v, v.issues,
 		correlation.CorrelatorOptions{BeadID: beadID}, false, true)
 	if err != nil {
 		return nil, fmt.Errorf("generating report: %w", err)
@@ -91,7 +89,7 @@ func (s *Session) correlationVerdict(req []byte, verdict correlation.FeedbackTyp
 		if verdict != correlation.FeedbackConfirm {
 			return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations", sha, beadID)}
 		}
-		resolved, resolveErr := s.resolveRepositoryCommit(sha)
+		resolved, resolveErr := resolveRepositoryCommit(repoPath, sha)
 		if resolveErr != nil {
 			return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations or repository: %v", sha, beadID, resolveErr)}
 		}
@@ -104,11 +102,11 @@ func (s *Session) correlationVerdict(req []byte, verdict correlation.FeedbackTyp
 	}
 	switch verdict {
 	case correlation.FeedbackReject:
-		err = store.Reject(commit, beadID, by, original, r.Reason)
+		err = store.Reject(commit, storeID, by, original, r.Reason)
 	case correlation.FeedbackIgnore:
-		err = store.Ignore(commit, beadID, by, original, r.Reason)
+		err = store.Ignore(commit, storeID, by, original, r.Reason)
 	default:
-		err = store.Confirm(commit, beadID, by, original, r.Reason)
+		err = store.Confirm(commit, storeID, by, original, r.Reason)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("saving feedback: %w", err)
@@ -138,9 +136,6 @@ func (s *Session) robotCorrelationExplain(req []byte) ([]byte, error) {
 }
 
 func (s *Session) explainCorrelation(req []byte, flag string) ([]byte, error) {
-	if err := s.refuseWorkspaceCorrelationFeedback(); err != nil {
-		return nil, err
-	}
 	r, err := decodeRequired[robotCorrelationRequest](req, fmt.Errorf("%s requires SHA:beadID", flag))
 	if err != nil {
 		return nil, err
@@ -150,14 +145,14 @@ func (s *Session) explainCorrelation(req []byte, flag string) ([]byte, error) {
 		return nil, err
 	}
 	v := s.wholeView()
-	if !s.hasBead(beadID) {
+	if !s.correlationTargetKnown(beadID) {
 		return nil, reportedError{fmt.Errorf("Bead not found: %s", beadID)}
 	}
-	store, err := s.feedbackStore()
+	store, storeID, _, err := s.feedbackTarget(beadID)
 	if err != nil {
 		return nil, err
 	}
-	report, _, err := s.historyReport(v.issues,
+	report, _, err := s.viewHistoryReport(v, v.issues,
 		correlation.CorrelatorOptions{BeadID: beadID}, false, true)
 	if err != nil {
 		return nil, fmt.Errorf("generating report: %w", err)
@@ -174,7 +169,7 @@ func (s *Session) explainCorrelation(req []byte, flag string) ([]byte, error) {
 		return nil, reportedError{fmt.Errorf("Commit %s not found in bead %s correlations", sha, beadID)}
 	}
 	explanation := correlation.NewScorer().BuildExplanation(*target, beadID)
-	if fb, ok := store.Get(target.SHA, beadID); ok {
+	if fb, ok := store.Get(target.SHA, storeID); ok {
 		fb.BeadID = beadID
 		explanation.Feedback = &fb
 		explanation.Recommendation = describeCorrelationFeedback(fb)
@@ -206,20 +201,17 @@ func describeCorrelationFeedback(fb correlation.CorrelationFeedback) string {
 
 // resolveRepositoryCommit is bv's correlation.ResolveCommitInRepo for a
 // confirmation: the full hash of the one commit the revision names, read from
-// the object store (the sandbox cannot spawn git, and objgit does not answer
+// the object store of the repository holding path (the sandbox cannot spawn git, and objgit does not answer
 // that function's `rev-parse --verify` and `show --numstat` command line).
 // Only the hash is needed, since an unlinked commit is recorded at confidence
 // 0. A revision that is a range, tree or blob is refused, as git's
 // `--verify <rev>^{commit}` refuses it.
-func (s *Session) resolveRepositoryCommit(ref string) (string, error) {
+func resolveRepositoryCommit(path, ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
 	if strings.HasPrefix(ref, "-") {
 		return "", fmt.Errorf("invalid commit ref %q", ref)
 	}
-	s.mu.RLock()
-	source := s.source
-	s.mu.RUnlock()
-	extractor, err := openObjectStore(source)
+	extractor, err := openObjectStore(path)
 	if err != nil {
 		return "", err
 	}
@@ -229,6 +221,33 @@ func (s *Session) resolveRepositoryCommit(ref string) (string, error) {
 		return "", fmt.Errorf("commit %s not found in git repository: exit status 1", ref)
 	}
 	return h.String(), nil
+}
+
+// feedbackTarget is the correlation feedback store a verdict on a link to
+// beadID is read from and written to, the id the store keys it on, and a path
+// whose repository resolves a commit the report has not linked. Over a
+// workspace that is the bead's member: its own store, its local id and its
+// repository (workspaceFeedbackTarget); otherwise the session's.
+func (s *Session) feedbackTarget(beadID string) (*correlation.FeedbackStore, string, string, error) {
+	if s.isWorkspace() {
+		store, local, root, err := s.workspaceFeedbackTarget(beadID)
+		// openObjectStore opens the repository holding the path's directory.
+		return store, local, filepath.Join(root, ".git"), err
+	}
+	store, err := s.feedbackStore()
+	s.mu.RLock()
+	source := s.source
+	s.mu.RUnlock()
+	return store, beadID, source, err
+}
+
+// correlationTargetKnown is the check before a verdict or an explanation
+// looks for its bead. Outside a workspace a bead the analysis set lacks has no
+// history to find, so it is not found at once. Over a workspace bv goes on to
+// the member whose prefix begins the id — a deleted bead's commits still name
+// it there — and fails only when no member's does, so nothing is decided here.
+func (s *Session) correlationTargetKnown(beadID string) bool {
+	return s.isWorkspace() || s.hasBead(beadID)
 }
 
 // hasBead reports whether the analysis set holds the bead.

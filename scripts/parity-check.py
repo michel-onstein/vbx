@@ -62,6 +62,7 @@ baseline bv saves into it, for the diff and drift comparisons (vbx-9gl), and
 `history (workspace)`, two members each with its own git history under one
 `.bv/workspace.yaml`, for the export bundles' merged history (vbx-ym8e),
 for the history-correlation commands over a workspace (vbx-njl2),
+for `--robot-commit` and the correlation verdicts there (vbx-0o1z),
 and for the members' sprints, which the sprint commands and `sprints.json`
 read from every member (vbx-4o5u), and the dropped records and dropped workspace again, reached through a symlink
 with PWD spelled through it, so a path either binary prints from the working
@@ -1421,6 +1422,32 @@ COMPARISONS = [
         ("no-such-commit", [], {"rejects": True}),
     )
 ] + [
+    # --robot-commit over a multi-repository workspace (vbx-0o1z): bv resolves
+    # the revision in every member's repository and looks the commit up over
+    # the members of the one that holds it. HEAD names a commit in both, which
+    # bv refuses as ambiguous; HEAD~10 is only in api, whose history is
+    # longer. The fixture's dates are fixed, so a short sha names the same
+    # commit on every run: 161bdd0 and 7c819ce are api's, d656b8e, ec7d6f1
+    # and c45fb4f (which no bead accounts for) web's.
+    {"vbx": "robot-commit", "bv": "robot-commit",
+     "name": f"robot-commit {revision} {' '.join(args)} (workspace)".replace("  ", " "),
+     "vbx_args": ["--id", revision, *args], "bv_args": [revision, *args],
+     "only": {"history (workspace)"}, **how}
+    for revision, args, how in (
+        ("HEAD", [], {"rejects": True}),
+        ("HEAD~10", [], {}),
+        ("161bdd0", [], {}),
+        ("7c819ce", [], {}),
+        ("d656b8e", [], {}),
+        ("ec7d6f1", [], {}),
+        ("c45fb4f", [], {}),
+        ("c45fb4f", ["--robot-max-results", "1"], {}),
+        ("161bdd0", ["--history-limit", "3"], {}),
+        ("161bdd0", ["--label", "parser"], {}),
+        ("ec7d6f1", ["--recipe", "actionable"], {}),
+        ("no-such-commit", [], {"rejects": True}),
+    )
+] + [
     # And under every scope: the report is built from the scope's beads.
     {"vbx": command, "bv": command, "name": f"{command} {' '.join([*bv_args, *scope])}".strip(),
      "vbx_args": [*vbx_args, *scope], "bv_args": [*bv_args, *scope], "only": {"history"},
@@ -1440,6 +1467,21 @@ COMPARISONS = [
     for revision, scope in (
         [(revision, []) for revision in HISTORY_AS_OF_REVISIONS]
         + [(HISTORY_AS_OF_REVISIONS[0], scope) for scope in HISTORY_AS_OF_SCOPES])
+] + [
+    # --as-of over a multi-repository workspace (vbx-jaek): bv resolves the
+    # revision in each member's own repository, reads each member's beads at
+    # its own commit, and walks each from there. The same runs as above,
+    # with their bead ids qualified to the api member's.
+    {"vbx": command, "bv": command,
+     "name": f"{command} {' '.join(workspace_ids([*bv_args, '--as-of', revision, *scope]))} (workspace)".replace("  ", " "),
+     "vbx_args": workspace_ids([*vbx_args, "--as-of", revision, *scope]),
+     "bv_args": workspace_ids([*bv_args, "--as-of", revision, *scope]), "only": {"history (workspace)"},
+     **({"rejects": True} if command in HISTORY_BEAD_COMMANDS | {"robot-impact-network"}
+        and "--id" in vbx_args and vbx_args[1] != "all" and "no-such-label" in scope else {})}
+    for command, vbx_args, bv_args in HISTORY_SCOPED_RUNS
+    for revision, scope in (
+        [(revision, []) for revision in HISTORY_AS_OF_REVISIONS]
+        + [(HISTORY_AS_OF_REVISIONS[0], workspace_ids(scope)) for scope in HISTORY_AS_OF_SCOPES])
 ] + [
     {"vbx": command, "bv": command, "name": f"{command} {' '.join(bv_args)}",
      "vbx_args": vbx_args, "bv_args": bv_args, "rejects": True, "only": {"history"}}
@@ -1506,6 +1548,9 @@ CORRELATION_FEEDBACK_VOLATILE = {
     "orig_conf", "original_conf", "generated_at", "data_hash", "output_format", "source_path",
     "source_kind", "scope", "scope_hash", "load_stats", "version", "feedback_at",
     *ENVELOPE_ONLY_KEYS}
+# --robot-correlation-stats averages orig_conf over the confirmed and the
+# rejected links, so its averages carry the same host difference.
+CORRELATION_STATS_DERIVED = {"avg_confirm_conf", "avg_reject_conf"}
 # --robot-explain-correlation scores the commit from the same confidence, and
 # so from the same strategy match, as orig_conf above: on this fixture bv's
 # git reads one signal fewer, so everything derived from the commit's methods
@@ -1559,6 +1604,31 @@ FEEDBACK_COMPARISONS = [
                ["--robot-confirm-correlation", "161bdd0:no-such-bead"],
                ["--robot-explain-correlation", "nocolon"],
                ["--robot-confirm-correlation", "161bdd0:"]]},
+    # The same verdicts over a multi-repository workspace (vbx-0o1z): each is
+    # written to the store of the member that holds the bead, keyed on the
+    # member's own id, and read back by the explanation and by the stats,
+    # which add every member's up. A confirmed commit the report has not
+    # linked is resolved in that member's repository — HEAD is web's own
+    # there. A bead no member's prefix begins fails before any report. The
+    # stats' averages are drawn from orig_conf, and dropped with it.
+    {"name": "correlation feedback (workspace)", "only": {"history (workspace)"},
+     "whole_workspace": True,
+     "steps": [["--robot-correlation-stats"],
+               ["--robot-explain-correlation", "161bdd0:api-hist-1"],
+               ["--robot-reject-correlation", "161bdd0:api-hist-1",
+                "--correlation-by", "parity", "--correlation-reason", "wrong"],
+               ["--robot-explain-correlation", "161bdd0:api-hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:api-hist-1",
+                "--correlation-reason", "after all"],
+               ["--robot-ignore-correlation", "ec7d6f1:web-hist-3"],
+               ["--robot-explain-correlation", "ec7d6f1:web-hist-3"],
+               ["--robot-confirm-correlation", "HEAD:web-hist-1"],
+               ["--robot-reject-correlation", "HEAD:web-hist-2"],
+               ["--robot-confirm-correlation", "deadbeef:api-hist-1"],
+               ["--robot-confirm-correlation", "161bdd0:api-no-such"],
+               ["--robot-confirm-correlation", "161bdd0:no-such-bead"],
+               ["--robot-explain-correlation", "161bdd0:no-such-bead"],
+               ["--robot-correlation-stats"]]},
     # A tombstone is not found; the bead it blocked is.
     {"name": "feedback-accept tombstone", "only": {"readiness", "readiness (beads.db)"},
      "steps": [["--feedback-accept", "rdy-10"], ["--feedback-accept", "rdy-11"]]},
@@ -1843,6 +1913,22 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--pages-include-history=false"]),
         ({"history (workspace)"}, []),
         ({"history (workspace)"}, ["--pages-include-closed=false"]),
+        # A scoped bundle (vbx-3faz): the database, README, triage and
+        # companions describe the scope's beads alone — under a --graph-root,
+        # the subgraph's — and every file carries the scoped envelope.
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--label", "no-such-label"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"demo"}, ["--recipe", "actionable", "--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"demo"}, ["--label", "engine", "--pages-include-closed=false"]),
+        ({"sprints"}, ["--label", "burndown"]),
+        ({"history"}, ["--label", "parser"]),
+        ({"history"}, ["--graph-root", "hist-1"]),
+        ({"history"}, ["--recipe", "actionable"]),
+        ({"history"}, ["--label", "parser", "--diff-since", "HEAD~5"]),
     )
 ] + [
     # bv's --agent-brief (vbx-glz9): every file of the bundle, byte for byte
@@ -1883,6 +1969,8 @@ EXPORT_COMPARISONS = [
         # capacity section and hygiene suggestions are bv's.
         ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
         ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
+        # diff.json under a scope carries the scoped envelope (vbx-3faz).
+        ({"history"}, ["--label", "parser", "--diff-since", "HEAD~5"]),
         # A multi-repository workspace (vbx-ym8e): history.json merged from
         # each member's own repository; and scoped (vbx-njl2).
         ({"history (workspace)"}, []),
@@ -2398,6 +2486,18 @@ def feedback_differences(vbx_run, bv_run, steps: list) -> list[str]:
             try:
                 left = strip_keys(json.loads(vo), dropped)
                 right = strip_keys(json.loads(bo), dropped)
+            except json.JSONDecodeError as error:
+                found.append(f"{where}: could not parse output: {error}")
+                continue
+            found.extend(f"{where} {difference}"
+                         for difference in describe_differences(left, right))
+        elif step[0] == "--robot-correlation-stats":
+            # vbx-cli prints the stats under `stats`, beside the verdicts,
+            # where bv prints them alone under its envelope.
+            try:
+                left = strip_keys(json.loads(vo).get("stats", {}), CORRELATION_STATS_DERIVED)
+                right = strip_keys(json.loads(bo), CORRELATION_FEEDBACK_VOLATILE
+                                   | CORRELATION_STATS_DERIVED | {"as_of", "as_of_commit"})
             except json.JSONDecodeError as error:
                 found.append(f"{where}: could not parse output: {error}")
                 continue

@@ -5,6 +5,54 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — The pinned bv version is checked under Go 1.26 again (vbx-nwdu)
+
+`TestBVVersionIsThePinnedModules` skipped under Go 1.26 — go.mod's toolchain and CI's — because a 1.26 test binary
+records no dependencies, so CI checked nothing about the bv version stamped on `--export-pages` asset URLs. It now
+builds `engine/testdata/bvversion`, a main importing the engine that prints `version.Version`, and reads
+`go version -m` on the result: go.mod's pin must be tagged, the build must record bv's module at it, and the engine
+must report it. Confirmed running, not skipping, under `GOTOOLCHAIN=go1.26.11`. `TestCheckBVVersion` holds the
+check to failing on a `-dev` pin, a mismatched or missing module record, and a leaked `-dev+<rev>` version.
+
+## 2026-12-22 — Correlation feedback and `--robot-commit` over a multi-repository workspace (vbx-0o1z)
+
+`--robot-confirm-correlation`, `--robot-reject-correlation`, `--robot-ignore-correlation`,
+`--robot-explain-correlation` and `--robot-correlation-stats` over a `.bv/workspace.yaml` workspace now answer as bv
+v0.30.0 does, where they were refused. `workspaceFeedbackTarget` is bv's `resolveWorkspaceFeedbackStoreAndRepoForBead`:
+the verdict goes to the store of the member holding the bead (by `SourceRepo`, else by the longest prefix for a
+deleted one), keyed on the member's local id, and an unlinked commit is confirmed from that member's repository.
+`workspaceFeedback` is `loadWorkspaceCorrelationFeedbackStats`, every member's verdicts summed and their averages
+weighted; the app's `correlation_*` methods take the same path. `--robot-commit` takes `handleRobotCommit`'s
+workspace branch (`workspaceCommitPlace`): the revision resolved in every member's repository, refused as ambiguous
+when it names a commit in two, then looked up over the members of the one that holds it, with each member's beads
+store and the deleted beads attributed by prefix. `parity-check.py` adds twelve `--robot-commit` runs and a
+fourteen-step verdict sequence over `history (workspace)`, all matching. Tests:
+`TestWorkspaceCorrelationVerdictIsTheMembers`, `TestWorkspaceCorrelationVerdictOnAnUnknownBead`,
+`TestWorkspaceRobotCommitFindsTheMembersCommit`. `--as-of` with `--robot-commit` stays refused by vbx-cli, and `--repo`
+is not ported.
+
+## 2026-12-22 — `--as-of` over a multi-repository workspace (vbx-jaek, part)
+
+The robot commands' `--as-of` over a `.bv/workspace.yaml` workspace is now bv v0.30.0's, where it was refused:
+`viewAsOf` takes bv's `loadWorkspaceHistoricalAsOf` branch (`workspace_asof.go`), resolving the revision in each
+member's own repository, reading each member's beads at its own commit and qualifying them to the workspace's ids,
+failing when a member cannot resolve it. The envelope names the first member's commit and keeps the workspace's
+source. The history and orphan walks take bv's `workspaceSourceRevision`, so each member walks from its own commit
+rather than the first member's, which names nothing in the other repositories. The app's scrubber and diff still
+refuse a workspace (ADR-028). `parity-check.py` runs every `--as-of` run over `history (workspace)`: 90 comparisons,
+all matching. Tests: `workspace_asof_test.go`. `--repo` is not ported yet.
+
+## 2026-12-22 — `--export-pages` scoped to `--label`, `--recipe` and `--graph-root` (vbx-3faz)
+
+`vbx-cli --export-pages DIR` now passes the scope to `export_site`, and the engine builds bv v0.30.0's export context
+from it: the scope's beads kept to its candidates (and to the open ones under `--pages-include-closed=false`), the
+database statistics analysed under the candidates and a recipe's unblock targets, the triage ranking the scope's
+graph with only the exported beads as picks, the companions reading the scope's graph statistics, velocity and
+envelope, the history passed the candidates, and the drift and diff computed for the scope. `data/diff.json` now
+carries the scoped envelope in the agent brief too, as bv's `buildExportDiffPayload` does. `parity-check.py` compares
+the bundle under thirteen scoped runs across the demo, sprints and history fixtures, and the agent brief under
+`--label parser --diff-since HEAD~5`, all matching. Test: `TestExportSiteCarriesOnlyTheScope`.
+
 ## 2026-12-22 — The history-correlation commands read a multi-repository workspace (vbx-njl2)
 
 `--robot-history`, `--robot-causality`, `--robot-related`, `--robot-impact-network`, `--robot-orphans`,

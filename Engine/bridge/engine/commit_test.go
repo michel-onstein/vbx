@@ -142,7 +142,7 @@ func TestRobotCommitOutsideTheWalkedWindowIsStillCorrelated(t *testing.T) {
 // commit that closed a since-deleted bead is linked to it, not an orphan.
 func TestCommitCorrelationKeepsDeletedBeadsByID(t *testing.T) {
 	live := []model.Issue{{ID: "a", Title: "Live", Status: model.StatusOpen}}
-	got := withTombstoneIDs(live, []string{"gone", "a", "gone"})
+	got := withTombstoneIDs(live, []string{"gone", "a", "gone"}, nil)
 	if len(got) != 2 || got[1].ID != "gone" || got[1].Title != "(tombstoned)" || !got[1].Status.IsTombstone() {
 		t.Errorf("merged set %+v, want the live bead and one tombstoned id", got)
 	}

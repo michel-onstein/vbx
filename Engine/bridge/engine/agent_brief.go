@@ -107,7 +107,7 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 		if err != nil {
 			return fail("Error computing diff since %s: %v", r.DiffSince, err)
 		}
-		if diffJSON, err = s.exportDiffPayload(r.DiffSince, r.scopeRequest, v.dataHash, now); err != nil {
+		if diffJSON, err = s.exportDiffPayload(r.DiffSince, r.scopeRequest, v.scope, v.dataHash, now); err != nil {
 			return fail("Error encoding diff since %s: %v", r.DiffSince, err)
 		}
 	}

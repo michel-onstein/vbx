@@ -305,7 +305,7 @@ func beadInfos(issues []model.Issue) []correlation.BeadInfo {
 // themselves).
 func (s *Session) historyReport(issues []model.Issue, opts correlation.CorrelatorOptions, refresh, raw bool) (*correlation.HistoryReport, historyPlace, error) {
 	if s.isWorkspace() {
-		return s.workspaceRobotHistory(issues, opts, raw)
+		return s.workspaceRobotHistory(nil, issues, opts, raw)
 	}
 	r, place, err := s.cachedHistoryReport(issues, opts, refresh, raw)
 	if err != nil {
@@ -1144,8 +1144,17 @@ type feedbackRequest struct {
 	Reason string `json:"reason"`
 }
 
-// correlationFeedback returns every recorded verdict and the accuracy stats.
+// correlationFeedback returns every recorded verdict and the accuracy stats:
+// over a workspace, every member's, aggregated as bv's
+// loadWorkspaceCorrelationFeedbackStats aggregates them (vbx-0o1z).
 func (s *Session) correlationFeedback() ([]byte, error) {
+	if s.isWorkspace() {
+		all, stats, err := s.workspaceFeedback()
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"feedback": all, "stats": stats})
+	}
 	store, err := s.feedbackStore()
 	if err != nil {
 		return nil, err
@@ -1164,11 +1173,9 @@ func (s *Session) correlationFeedback() ([]byte, error) {
 // accuracy penalty, unlike a reject). The confidence recorded
 // beside the verdict is the strategy's own, read from the report without
 // feedback applied — bv's generateRawCorrelationReport — so a second verdict
-// on the same link does not record the first one's pinned 1.0.
+// on the same link does not record the first one's pinned 1.0. Over a
+// workspace the verdict is the bead's member's, keyed on its local id.
 func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) ([]byte, error) {
-	if err := s.refuseWorkspaceCorrelationFeedback(); err != nil {
-		return nil, err
-	}
 	r, err := decodeRequired[feedbackRequest](req, fmt.Errorf("feedback requires \"sha\" and \"bead_id\""))
 	if err != nil {
 		return nil, err
@@ -1180,12 +1187,13 @@ func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) (
 		r.By = "vbx"
 	}
 
-	store, err := s.feedbackStore()
+	store, storeID, _, err := s.feedbackTarget(r.BeadID)
 	if err != nil {
 		return nil, err
 	}
 	original := 0.0
-	if report, _, err := s.historyReport(s.wholeView().issues,
+	v := s.wholeView()
+	if report, _, err := s.viewHistoryReport(v, v.issues,
 		correlation.CorrelatorOptions{Limit: defaultHistoryLimit}, false, true); err == nil {
 		for _, commit := range report.Histories[r.BeadID].Commits {
 			if commit.SHA == r.SHA {
@@ -1196,14 +1204,20 @@ func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) (
 
 	switch verdict {
 	case correlation.FeedbackReject:
-		err = store.Reject(r.SHA, r.BeadID, r.By, original, r.Reason)
+		err = store.Reject(r.SHA, storeID, r.By, original, r.Reason)
 	case correlation.FeedbackIgnore:
-		err = store.Ignore(r.SHA, r.BeadID, r.By, original, r.Reason)
+		err = store.Ignore(r.SHA, storeID, r.By, original, r.Reason)
 	default:
-		err = store.Confirm(r.SHA, r.BeadID, r.By, original, r.Reason)
+		err = store.Confirm(r.SHA, storeID, r.By, original, r.Reason)
 	}
 	if err != nil {
 		return nil, err
+	}
+	stats := store.GetStats()
+	if s.isWorkspace() {
+		if _, agg, aggErr := s.workspaceFeedback(); aggErr == nil {
+			stats = agg
+		}
 	}
 	return json.Marshal(map[string]any{
 		"sha":           r.SHA,
@@ -1212,7 +1226,7 @@ func (s *Session) recordFeedback(req []byte, verdict correlation.FeedbackType) (
 		"by":            r.By,
 		"reason":        r.Reason,
 		"original_conf": original,
-		"stats":         store.GetStats(),
+		"stats":         stats,
 	})
 }
 

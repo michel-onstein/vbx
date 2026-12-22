@@ -1843,10 +1843,17 @@ source. Before, the previous repository's commits stayed in the menu.
 
 **Consequences.**
 
-- `vbx-cli --workspace … --diff-since`/`--as-of`/`--robot-revisions` exits
+- `vbx-cli --workspace … --diff-since`/`--robot-revisions` exits
   with the refusal, where bv prints the root repository's view. This is a
   deliberate divergence. No parity fixture compares it, because the workspace
   fixtures run only the claim-gate comparisons.
+- **`--as-of` is no longer refused (vbx-jaek, 2026-12-22).** bv v0.30.0's
+  `--as-of` over a workspace is option 1 for the robot commands: the
+  revision resolved in each member's own repository, each member's beads read
+  at its own commit, each walked from there. The robot commands follow it
+  (`workspace_asof.go`) and the `history (workspace)` parity fixture holds
+  them to it. The app's scrubber, `snapshot_at` and `diff` still refuse: they
+  want one bead set at one commit.
 - A monorepo workspace, with every member in one repository, could have
   real time travel. Its revisions are that repository's, and a snapshot
   would read each member's beads file at the commit. It is refused too for

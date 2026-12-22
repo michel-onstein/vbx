@@ -110,7 +110,13 @@ func (s *Session) provenance(dataHash string, scope provenanceScope) map[string]
 	source, kind, issues, sources := s.source, s.kind, s.issues, s.sourceLoads
 	s.mu.RUnlock()
 	if scope.asOf != nil {
-		return asOfProvenance(dataHash, scope)
+		envelope := asOfProvenance(dataHash, scope)
+		if scope.asOf.workspace() {
+			// bv's workspace --as-of keeps the workspace's own source: the
+			// configuration file, read member by member.
+			envelope["source_path"], envelope["source_kind"] = source, sourceKindForEnvelope(kind)
+		}
+		return envelope
 	}
 
 	envelope := map[string]any{
