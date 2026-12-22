@@ -1418,14 +1418,6 @@ func parseArguments() throws -> Options {
     if options.given.contains("diff-since"), options.emitScript {
         throw UsageError(message: "--diff-since is not supported with --emit-script")
     }
-    // bv scopes every file of the agent brief; vbx's data companions are
-    // not scoped yet, so a scoped bundle is refused rather than written with
-    // some files describing the whole workspace.
-    if options.agentBriefPath != nil {
-        for flag in ["label", "recipe", "graph-root"] where options.given.contains(flag) {
-            throw UsageError(message: "--\(flag) is not supported with --agent-brief")
-        }
-    }
     // Checked only beside a query, as bv checks it: without --search the flag
     // means nothing, and bv ignores it rather than failing.
     if let raw = options.searchMinScoreText, options.query?.isEmpty == false {

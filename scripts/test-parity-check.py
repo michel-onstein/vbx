@@ -1361,9 +1361,15 @@ def test_agent_brief(parity) -> None:
           {"demo", "readiness", "sprints", "feedback", "history"} <= covered, str(covered))
     check("--diff-since beside --agent-brief is compared",
           any("--diff-since" in entry["args"] for entry in compared), str(compared))
-    check("every scope flag beside --agent-brief is refused, not silently unscoped",
-          {entry["args"][0] for entry in briefs if "vbx_refuses" in entry}
-          == {"--label", "--recipe", "--graph-root"}, str(briefs))
+    # vbx-i8ak: the scope flags are compared, not refused — each alone, and
+    # a --graph-root beside a label, whose envelope names both.
+    check("no flag beside --agent-brief is refused",
+          not any("vbx_refuses" in entry for entry in briefs), str(briefs))
+    for flag in ("--label", "--recipe", "--graph-root"):
+        check(f"{flag} beside --agent-brief is compared",
+              any(flag in entry["args"] for entry in compared), str(compared))
+    check("--graph-root beside --label is compared in the bundle",
+          any({"--graph-root", "--label"} <= set(entry["args"]) for entry in compared), str(compared))
     # vbx-t3b2: insights.json is bv's --robot-insights payload, byte for byte.
     check("every bundle file vbx writes is compared, insights.json included",
           set(parity.BRIEF_FILES) == {"triage.json", "insights.json", "brief.md", "helpers.md",

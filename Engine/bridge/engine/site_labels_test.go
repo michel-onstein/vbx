@@ -130,7 +130,7 @@ func TestExportSiteWritesNoLabelsWithoutLabels(t *testing.T) {
 	for i := range bare {
 		bare[i].Labels = nil
 	}
-	data, err := s.exportLabelsPayload(bare, bare, stats, "", robotNow())
+	data, err := s.exportLabelsPayload(exportScope{}, bare, bare, stats, "", robotNow())
 	if err != nil || data != nil {
 		t.Errorf("labels for unlabelled beads: %q, %v", data, err)
 	}

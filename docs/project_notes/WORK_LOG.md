@@ -5,6 +5,27 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `vbx-cli --agent-brief` takes `--label`, `--recipe` and `--graph-root` (vbx-i8ak)
+
+`vbx-cli` stops refusing the three scope flags beside `--agent-brief`. bv's bundle reads one dispatch context whose
+scope carries the `--graph-root` too, so `agent_brief` now builds that context (`ctxScope`, with the triage's root)
+for everything but the triage: insights, the plan, the history (scoped beads, correlated against the whole analysis
+set), the full-graph statistics and the four data companions. The companions take an `exportScope` — bv's
+`CandidateIDs`, `RecipeUnblockIDs`, `VelocityIssues` and the envelope's scope — which the site export passes empty:
+suggestions keep to the candidates, label health, flow, attention and cascades are scoped, forecast and sprints
+measure capacity and ETAs over the velocity set, and every file is enveloped with the scope. Under a `--graph-root`
+the brief's drift is measured over the subgraph, as bv's agent-brief analyzer measures it. The envelope's `scope` is
+now a struct in bv's field order (label, recipe, graph_root, unsupported) rather than a sorted map, which the byte
+comparison exposed. `parity-check.py` compares the scoped bundle byte for byte over demo (label, unknown label,
+recipe, recipe with label, root, root with label), sprints (label) and history (label, recipe, root), replacing the
+three refused entries. **Left open:** `--graph-root` beside `--recipe` differs from bv, as it already does for
+`--robot-triage` (bv answers `history --graph-root hist-1 --recipe actionable` where vbx says the root is not found,
+and the demo's scope_hash differs).
+Tests: `TestAgentBriefScopesEveryFile`, `TestAgentBriefUnderAGraphRootPlansTheSubgraph`, `test_agent_brief` in
+`test-parity-check.py`.
+
+---
+
 ## 2026-12-22 — `--robot-insights` and the agent brief's `insights.json` take bv's payload shape (vbx-t3b2)
 
 `Engine/bridge/engine/insights.go` ports bv v0.30.0's `buildRobotInsightsPayload`: `analysis.Insights`' PascalCase

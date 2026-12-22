@@ -95,7 +95,7 @@ type exportLabelsDocument struct {
 // the graph statistics of graphIssues. Absent when no exported bead carries
 // a label.
 func (s *Session) exportLabelsPayload(
-	exportIssues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, now time.Time,
+	ctx exportScope, exportIssues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash string, now time.Time,
 ) ([]byte, error) {
 	if len(exportIssues) == 0 {
 		return nil, nil
@@ -116,7 +116,7 @@ func (s *Session) exportLabelsPayload(
 	if len(graphIssues) == 0 {
 		graphIssues = exportIssues
 	}
-	velocityIssues := graphIssues
+	velocityIssues := ctx.velocityIssues(graphIssues)
 	readiness := s.readinessIndex()
 	if readiness == nil {
 		readiness = model.NewReadinessIndex(graphIssues)
@@ -124,7 +124,10 @@ func (s *Session) exportLabelsPayload(
 	labelStats := stats
 	if labelStats == nil {
 		full := analysis.NewAnalyzer(graphIssues)
-		full.SetReadinessScope(readiness, nil)
+		full.SetReadinessScope(readiness, ctx.candidates)
+		if ctx.unblock != nil {
+			full.SetUnblockScope(ctx.unblock)
+		}
 		full.SetNow(now)
 		analysed := full.Analyze()
 		labelStats = &analysed
@@ -133,9 +136,9 @@ func (s *Session) exportLabelsPayload(
 	claimsProven := s.claimsProven()
 
 	cfg := analysis.DefaultLabelHealthConfig()
-	healthRes := analysis.ComputeAllLabelHealthWithScope(graphIssues, cfg, now, labelStats, readiness, nil)
-	flowRes := analysis.ComputeCrossLabelFlowWithScope(graphIssues, cfg, nil)
-	attentionRes := analysis.ComputeLabelAttentionScoresWithScope(graphIssues, cfg, now, readiness, nil)
+	healthRes := analysis.ComputeAllLabelHealthWithScope(graphIssues, cfg, now, labelStats, readiness, ctx.candidates)
+	flowRes := analysis.ComputeCrossLabelFlowWithScope(graphIssues, cfg, ctx.candidates)
+	attentionRes := analysis.ComputeLabelAttentionScoresWithScope(graphIssues, cfg, now, readiness, ctx.candidates)
 	histVelocity := analysis.ComputeAllHistoricalVelocity(velocityIssues, 4, now)
 
 	attByLabel := make(map[string]analysis.LabelAttentionScore, len(attentionRes.Labels))
@@ -273,7 +276,7 @@ func (s *Session) exportLabelsPayload(
 		return visibleIDs[rec.IssueID] && (rec.Label == "" || exportedLabels[rec.Label])
 	}
 
-	cascadeRes := analysis.ComputeBlockageCascadeAtWithScope(graphIssues, flowOut, cfg, now, readiness, nil)
+	cascadeRes := analysis.ComputeBlockageCascadeAtWithScope(graphIssues, flowOut, cfg, now, readiness, ctx.candidates)
 	var exportCascades []exportLabelCascade
 	for _, c := range cascadeRes.Cascades {
 		if !exportedLabels[c.SourceLabel] || c.TotalImpact <= 0 {
@@ -446,7 +449,7 @@ func (s *Session) exportLabelsPayload(
 	if dataHash == "" {
 		dataHash = analysis.ComputeDataHash(exportIssues)
 	}
-	return s.sortedEnvelope(exportLabelsDocument{
+	return s.sortedEnvelopeIn(exportLabelsDocument{
 		GeneratedAt:   now,
 		TotalLabels:   len(entries),
 		HealthyCount:  healthyCount,
@@ -456,7 +459,7 @@ func (s *Session) exportLabelsPayload(
 		Flow:          flowOut,
 		Cascades:      exportCascades,
 		TopUnblocks:   exportTopUnblocks,
-	}, dataHash)
+	}, dataHash, ctx.scope)
 }
 
 // sortedLabelKeys is the set's members in order, nil for an empty set — so

@@ -1784,13 +1784,21 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--diff-since", "HEAD~5"]),
         ({"history"}, ["--robot-max-results", "2"]),
         ({"history"}, ["--pages-include-history=false"]),
+        # A scoped bundle (vbx-i8ak): every file carries the scoped envelope,
+        # whose scope names the flags in bv's order, and the companions,
+        # plan, insights and history describe the scope's beads — under a
+        # --graph-root, the subgraph's.
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--label", "no-such-label"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"demo"}, ["--recipe", "actionable", "--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--label", "engine"]),
+        ({"sprints"}, ["--label", "burndown"]),
+        ({"history"}, ["--label", "parser"]),
+        ({"history"}, ["--graph-root", "hist-1"]),
+        ({"history"}, ["--recipe", "actionable"]),
     )
-] + [
-    # vbx's data companions are not scoped yet, so a scoped bundle is
-    # refused rather than written half-scoped.
-    {"name": f"agent-brief --{flag} (refused)", "flag": "--agent-brief", "args": [f"--{flag}", value],
-     "vbx_refuses": f"--{flag} is not supported with --agent-brief", "only": {"demo"}}
-    for flag, value in (("label", "engine"), ("recipe", "actionable"), ("graph-root", "vbx-3"))
 ]
 
 # The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6,
