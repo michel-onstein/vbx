@@ -454,7 +454,7 @@ func (s *Session) priorityBriefExecutiveData(
 	}
 	config.LabelCascades = scopedLabelCascades(graphIssues, analyzer.Readiness(), g.candidates, visible, now.UTC(), limit)
 	config.CrossRepoFlow = analysis.ComputeCrossRepoFlow(scoped, visible)
-	config.ActiveSprint = s.reportActiveSprint(g, scoped, now.UTC())
+	config.ActiveSprint = s.reportActiveSprint(g, scoped, r.repo(), now.UTC())
 	if drifted != nil {
 		config.BaselineDrift = reportBaselineDrift(drifted, visible, false)
 	}

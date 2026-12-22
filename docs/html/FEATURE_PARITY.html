@@ -392,9 +392,10 @@ filters. Correlation feedback is bv's per-member
 store (vbx-0o1z): a verdict is written to the store of the member holding the
 bead, keyed on the member's own id, an unlinked commit is resolved in that
 member's repository, and <code>--robot-correlation-stats</code> adds every member's up.
-<code>--robot-commit</code> resolves the revision in every member's repository, refuses
-one that names a commit in two, and looks the commit up over the members of
-the repository that holds it. The harness runs both over <code>history
+<code>--robot-commit</code> resolves the revision in every member's repository — only
+those <code>--repo</code> matches, under one (vbx-i066) — refuses one that names a
+commit in two, and looks the commit up over the members of the repository
+that holds it. The harness runs both over <code>history
 (workspace)</code>, the verdicts as a sequence on a scratch copy whose members'
 stores are compared afterwards.</p>
 <p>bv's <code>--id-pattern</code> is compared on the same workspace (vbx-znj). Its
@@ -1408,7 +1409,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 <tr>
 <td><code>--robot-burndown</code>, <code>--robot-sprint-list</code>, <code>--robot-sprint-show</code></td>
 <td>✓</td>
-<td>Sprint dashboard. In a multi-repository workspace the sprints are every member's, bead ids qualified and a shared sprint id written <code>&lt;member&gt;:&lt;id&gt;</code>, as bv's <code>loadSprintsForContext</code> loads them (vbx-4o5u)</td>
+<td>Sprint dashboard. In a multi-repository workspace the sprints are every member's, bead ids qualified and a shared sprint id written <code>&lt;member&gt;:&lt;id&gt;</code>, as bv's <code>loadSprintsForContext</code> loads them (vbx-4o5u); under <code>--repo</code>, only the matching members' (vbx-i066)</td>
 <td>6</td>
 </tr>
 <tr>
@@ -1455,7 +1456,7 @@ the parity suite. The table marks where the GUI additionally surfaces the same d
 </tr>
 <tr>
 <td><code>--repo &lt;prefix&gt;</code> as a global scope (bv's <code>filterByRepo</code>)</td>
-<td>✓ <code>vbx-cli</code> on every command that takes <code>--label</code>, and the exports: the beads whose id or <code>source_repo</code> starts with the prefix, before the label, root and recipe narrow them, with the repo's own <code>data_hash</code>, <code>scope.repo</code> and <code>scope_hash</code>; over a workspace the history commands walk only the members it matches (vbx-3q2e). Matched in <code>parity-check.py</code> over the demo and <code>history (workspace)</code>; <code>--bead-history</code> over the workspace is compared on its compact twin, whose records bv's <code>git log -G</code> finds. <code>--save-baseline</code> and the correlation verdicts refuse it, as they refuse <code>--label</code>. <strong>Not built:</strong> over a workspace bv loads only the matching members' sprints, so a sprint name two members share loses its <code>[member]</code> mark; vbx still loads every member's, which shows in the sprint commands and an export's sprint table under <code>--repo</code>, and no export is compared under it</td>
+<td>✓ <code>vbx-cli</code> on every command that takes <code>--label</code>, and the exports: the beads whose id or <code>source_repo</code> starts with the prefix, before the label, root and recipe narrow them, with the repo's own <code>data_hash</code>, <code>scope.repo</code> and <code>scope_hash</code>; over a workspace the history commands walk only the members it matches (vbx-3q2e). Matched in <code>parity-check.py</code> over the demo and <code>history (workspace)</code>; <code>--bead-history</code> over the workspace is compared on its compact twin, whose records bv's <code>git log -G</code> finds. <code>--save-baseline</code> and the correlation verdicts refuse it, as they refuse <code>--label</code>. Over a workspace the sprints are only the matching members' — never the umbrella root's — so a sprint name two members share loses its <code>[member]</code> mark, in the sprint commands, the forecast and every export's sprints; and <code>--robot-commit</code> resolves the revision only in the matching members, so <code>HEAD</code> is no longer ambiguous (vbx-i066). The sprint commands, <code>--robot-commit</code>, <code>--export</code>, <code>--export-md</code>, <code>--priority-brief</code>, <code>--export-pages</code> and <code>--agent-brief</code> are compared under <code>--repo</code> over <code>history (workspace)</code>. <strong>Not built:</strong> <code>--diff-since</code> over a workspace, under <code>--repo</code> or not — vbx refuses it (ADR-028), where bv v0.30.0 resolves the revision in each member</td>
 <td>—</td>
 <td>—</td>
 </tr>

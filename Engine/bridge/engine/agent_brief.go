@@ -199,7 +199,7 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	// The time-travel history, for history.json and the brief's hotspots.
 	var history *TimeTravelHistory
 	if r.IncludeHistory == nil || *r.IncludeHistory {
-		history, _ = s.timeTravelHistory(scoped, all, v.scopeCandidates())
+		history, _ = s.timeTravelHistory(scoped, all, v.scopeCandidates(), v.scope.repo)
 	}
 
 	// brief.md

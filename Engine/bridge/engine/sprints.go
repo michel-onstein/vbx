@@ -30,8 +30,10 @@ func (s *Session) workspaceRoot() string {
 // beads, or — in a multi-repository workspace — every loaded member's, their
 // bead ids qualified to the workspace's (workspaceSprints). Every sprint
 // reader goes through it, as every one of bv's goes through
-// loadSprintsForContext.
-func (s *Session) loadSprints() ([]model.Sprint, error) {
+// loadSprintsForContext. repo is the request's --repo: over a workspace it
+// skips the members it does not match, and the umbrella root's own sprints
+// (vbx-i066); a single repository ignores it, as bv does.
+func (s *Session) loadSprints(repo string) ([]model.Sprint, error) {
 	root := s.workspaceRoot()
 	if root == "" {
 		return nil, errNoProjectDir
@@ -44,7 +46,7 @@ func (s *Session) loadSprints() ([]model.Sprint, error) {
 		err     error
 	)
 	if kind == "workspace" {
-		sprints, err = s.workspaceSprints(members, issues, root)
+		sprints, err = s.workspaceSprints(members, issues, root, repo)
 	} else {
 		sprints, err = loader.LoadSprints(root)
 	}
@@ -245,7 +247,7 @@ func (s *Session) sprintList(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sprints, err := s.loadSprints()
+	sprints, err := s.loadSprints(v.scope.repo)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +295,7 @@ func (s *Session) sprintShow(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sprints, err := s.loadSprints()
+	sprints, err := s.loadSprints(r.repo())
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +366,7 @@ func (s *Session) burndown(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sprints, err := s.loadSprints()
+	sprints, err := s.loadSprints(r.repo())
 	if err != nil {
 		return nil, err
 	}

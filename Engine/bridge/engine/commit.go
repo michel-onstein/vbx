@@ -278,8 +278,10 @@ func (s *Session) repositoryCommitPlace(ref string, v robotView, refresh bool) (
 // exactly one — HEAD, in two repositories, is ambiguous. The commit is then
 // looked up over the members that repository holds alone, each walked from
 // its own commit under --as-of, with every member's beads store tracked there
-// and the deleted beads attributed to a member by their prefix. --repo is not
-// ported: vbx-cli has no --repo.
+// and the deleted beads attributed to a member by their prefix. A --repo
+// resolves the revision only in the members it matches, which is how it
+// settles an ambiguous HEAD; the lookup still spans every member of the
+// matched repository, and the scope narrows only what is reported.
 func (s *Session) workspaceCommitPlace(ref string, v robotView) (*commitPlace, error) {
 	members, full, dataHash := s.workspaceHistoryBase(v.asOf)
 	sources, _ := workspaceHistorySources(members)
@@ -295,6 +297,9 @@ func (s *Session) workspaceCommitPlace(ref string, v robotView) (*commitPlace, e
 	seenRoots := map[string]bool{}
 	seenSHAs := map[plumbing.Hash]bool{}
 	for _, ws := range sources {
+		if !ws.member.matchesRepoFilter(v.scope.repo) {
+			continue
+		}
 		root := filepath.Clean(ws.repoRoot)
 		if seenRoots[root] {
 			continue

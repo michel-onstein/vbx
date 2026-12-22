@@ -78,7 +78,7 @@ func TestWorkspaceTimeTravelHistoryMergesEveryMember(t *testing.T) {
 	setClock(t, readinessClock)
 	s := openWorkspaceHistory(t)
 	issues := s.issuesForBrief()
-	history, err := s.timeTravelHistory(issues, issues, nil)
+	history, err := s.timeTravelHistory(issues, issues, nil, "")
 	if err != nil {
 		t.Fatalf("a workspace has no history: %v", err)
 	}
@@ -380,5 +380,26 @@ func TestWorkspaceRobotCommitFindsTheMembersCommit(t *testing.T) {
 	_, err = s.Call("commit", []byte(`{"ref":"no-such"}`))
 	if err == nil || err.Error() != "Commit not found: no-such" {
 		t.Errorf("no-such: %v, want the commit not found", err)
+	}
+}
+
+// vbx-i066: under --repo, --robot-commit resolves the revision only in the
+// members the filter matches, as bv does — so HEAD, ambiguous across the
+// workspace, names the one member's head, and a commit of a member the filter
+// excludes is not found.
+func TestWorkspaceRobotCommitHonoursRepo(t *testing.T) {
+	setClock(t, readinessClock)
+	s := openWorkspaceHistory(t)
+	root := workspaceRoot(s)
+	web := commitsByMessage(t, filepath.Join(root, "web"))
+	head := web["Close t-1"]
+
+	got := call[commitPayload](t, s, "commit", map[string]any{"ref": "HEAD", "repo": "web"})
+	if got.CommitSHA != head {
+		t.Errorf("HEAD under --repo web resolved to %s, want web's head %s", got.CommitSHA, head)
+	}
+	_, err := s.Call("commit", []byte(`{"ref":"`+head[:10]+`","repo":"api"}`))
+	if want := "Commit not found: " + head[:10]; err == nil || err.Error() != want {
+		t.Errorf("web's commit under --repo api: %v, want %q", err, want)
 	}
 }

@@ -850,6 +850,21 @@ COMPARISONS = [
     {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"history (workspace)"},
      "name": "robot-burndown web:ws-sprint-1 (workspace)",
      "vbx_args": ["--id", "web:ws-sprint-1"], "bv_args": ["web:ws-sprint-1"]},
+    # Under --repo only the matched members' sprints are read, and not the
+    # umbrella root's (vbx-i066): ws-sprint-1, which both members hold, loses
+    # its "[member]" mark and is named bare.
+    *({"vbx": "robot-sprint-list", "bv": "robot-sprint-list", "only": {"history (workspace)"},
+       "name": f"robot-sprint-list --repo {repo} (workspace)", "vbx_args": ["--repo", repo],
+       "bv_args": ["--repo", repo], "bv_path": "sprints", "vbx_path": "sprints",
+       "bv_omitzero": SPRINT_OMITZERO}
+      for repo in ("api", "WEB-", "nope")),
+    {"vbx": "robot-sprint-show", "bv": "robot-sprint-show", "only": {"history (workspace)"},
+     "name": "robot-sprint-show ws-sprint-1 --repo web (workspace)",
+     "vbx_args": ["--id", "ws-sprint-1", "--repo", "web"], "bv_args": ["ws-sprint-1", "--repo", "web"],
+     "bv_path": "sprint", "vbx_path": "sprint", "bv_omitzero": SPRINT_OMITZERO},
+    {"vbx": "robot-burndown", "bv": "robot-burndown", "only": {"history (workspace)"},
+     "name": "robot-burndown ws-sprint-1 --repo api (workspace)",
+     "vbx_args": ["--id", "ws-sprint-1", "--repo", "api"], "bv_args": ["ws-sprint-1", "--repo", "api"]},
     # bv v0.30.0's payload whole (vbx-t3b2): Insights' PascalCase fields
     # inlined, analysis_config, the what-ifs, and readiness on high_risk.
     {"vbx": "robot-insights", "bv": "robot-insights"},
@@ -1518,6 +1533,14 @@ COMPARISONS = [
         ("161bdd0", ["--label", "parser"], {}),
         ("ec7d6f1", ["--recipe", "actionable"], {}),
         ("no-such-commit", [], {"rejects": True}),
+        # Under --repo the revision is resolved only in the members the
+        # filter matches (vbx-i066): HEAD is no longer ambiguous, and a
+        # commit of a member it excludes is not found.
+        ("HEAD", ["--repo", "web"], {}),
+        ("HEAD", ["--repo", "api"], {}),
+        ("161bdd0", ["--repo", "api"], {}),
+        ("161bdd0", ["--repo", "web"], {"rejects": True}),
+        ("HEAD", ["--repo", "nope"], {"rejects": True}),
     )
 ] + [
     # And under every scope: the report is built from the scope's beads.
@@ -2052,6 +2075,22 @@ EXPORT_COMPARISONS = [
         # each member's own repository; and scoped (vbx-njl2).
         ({"history (workspace)"}, []),
         *(({"history (workspace)"}, scope) for scope in WORKSPACE_HISTORY_SCOPES),
+    )
+] + [
+    # The exports under --repo over the multi-repository workspace (vbx-i066):
+    # the beads, the active sprint and the sprints and history companions are
+    # the matched members' alone, and a sprint name the members share keeps
+    # no "[member]" mark. No --diff-since here: vbx refuses time travel in a
+    # workspace (ADR-028), where bv v0.30.0 resolves the revision per member.
+    {"name": f"{flag.removeprefix('--')} {' '.join(args)} (workspace)", "args": args,
+     "flag": flag, "only": {"history (workspace)"}, **how}
+    for flag, args, how in (
+        ("--export-md", ["--repo", "api"], {}),
+        ("--export-md", ["--repo", "WEB-"], {}),
+        ("--export", ["--repo", "api", "--export-format", "json"], {}),
+        ("--priority-brief", ["--repo", "api"], {}),
+        ("--export-pages", ["--repo", "api"], {"pages": True}),
+        ("--agent-brief", ["--repo", "web"], {"brief": True}),
     )
 ]
 

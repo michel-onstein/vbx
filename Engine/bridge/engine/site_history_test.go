@@ -147,7 +147,7 @@ func TestTimeTravelTimelineIsTopological(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	history, err := s.timeTravelHistory(s.issuesForBrief(), s.issuesForBrief(), nil)
+	history, err := s.timeTravelHistory(s.issuesForBrief(), s.issuesForBrief(), nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
