@@ -38,10 +38,6 @@ type graphScope struct {
 	// the history they made, so it keeps its domain filters and drops its
 	// status ones; a label keeps its core.
 	velocity []model.Issue
-	// rootSource is bv's GraphRootSourceIssues: the topology a --graph-root is
-	// validated and extracted against. Under a recipe that is the topology it
-	// selected from, even when every pick is blocked.
-	rootSource []model.Issue
 	// recipe is the recipe the scope applied, nil without one.
 	recipe bool
 }
@@ -54,7 +50,7 @@ func (s *Session) graphScopeOf(
 	sc scopeRequest,
 ) (graphScope, error) {
 	if sc.Label == "" && sc.Recipe == "" && !sc.rooted() {
-		return graphScope{issues: source, rootSource: source}, nil
+		return graphScope{issues: source}, nil
 	}
 
 	// Label first, then the --graph-root: the subgraph and its core, with no
@@ -65,7 +61,7 @@ func (s *Session) graphScopeOf(
 	}
 	if sc.Recipe == "" {
 		return graphScope{
-			issues: pre, candidates: labelCandidates, rootSource: pre,
+			issues: pre, candidates: labelCandidates,
 			velocity: onlyCandidates(pre, labelCandidates),
 		}, nil
 	}
@@ -144,13 +140,9 @@ func (s *Session) graphScopeOf(
 		velocity = []model.Issue{}
 	}
 
-	rootSource := graph
-	if len(pre) > 0 {
-		rootSource = pre
-	}
 	return graphScope{
 		issues: graph, candidates: candidates, unblock: unblock,
-		velocity: velocity, rootSource: rootSource, recipe: true,
+		velocity: velocity, recipe: true,
 	}, nil
 }
 
@@ -176,21 +168,6 @@ func (g graphScope) velocityOrIssues() []model.Issue {
 func (s *Session) graphScopeFor(sc scopeRequest) (graphScope, error) {
 	issues, _, stats := s.snapshot()
 	return s.graphScopeOf(issues, s.readinessIndex(), stats, sc)
-}
-
-// rootInScope is bv's isGraphRootInActiveScope: under a recipe the root may be
-// anything the recipe credits unblocks to, otherwise one of the candidates.
-func (g graphScope) rootInScope(root string) bool {
-	if root == "" {
-		return true
-	}
-	if g.recipe && g.unblock != nil {
-		return g.unblock[root]
-	}
-	if g.candidates != nil {
-		return g.candidates[root]
-	}
-	return true
 }
 
 // statusListAllowsNonClosed is bv's recipeStatusListAllowsNonClosed: an empty

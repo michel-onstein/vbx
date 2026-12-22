@@ -64,7 +64,7 @@ func (s *Session) priorityBrief(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	v = plan.view
+	v, g = plan.view, plan.scope
 
 	now := robotNow()
 	var payload priorityBriefPayload
@@ -103,7 +103,7 @@ func (s *Session) priorityBrief(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshaling triage data: %w", err)
 	}
-	config := s.briefConfig(r, v, g, plan, drifted, now)
+	config := s.briefConfig(r, v, g, drifted, now)
 	if r.DiffSince != "" {
 		scoped, err := s.scopedDiff(r.DiffSince, r.scopeRequest)
 		if err != nil {
@@ -153,6 +153,9 @@ func (s *Session) briefTriageResult(
 	opts := plan.options(s, r.triageRequest)
 	opts.UseFastConfig = false
 	opts.SeedDataHash = ""
+	// bv's briefs rank the dispatch context's graph, already rooted, and
+	// name no root to the analysis.
+	opts.RootIssueID = ""
 	opts.ActionableOnly = !r.IncludeInactive
 	opts.ForceFullAnalysis = r.ForceFullAnalysis
 	opts.GroupByTrack = groups
@@ -179,19 +182,6 @@ func (s *Session) briefTriageResult(
 	if groups {
 		weights = s.feedbackWeights()
 	}
-	if groups && plan.root != "" {
-		// --agent-brief measures its drift over its dispatch context, which
-		// under a --graph-root is the subgraph itself, not the whole graph
-		// with the candidates narrowed to it (vbx-i8ak).
-		sc := r.scopeRequest
-		sc.GraphRoot = plan.root
-		run, err := s.computeDriftNarrowed(sc, false, nil, weights)
-		if err != nil || run == nil || run.result == nil {
-			return triage, nil
-		}
-		mergeDriftAlerts(&triage, run.result.Alerts)
-		return triage, run
-	}
 	drifted := s.attachDriftAlerts(&triage, r.triageRequest, plan, weights)
 	return triage, drifted
 }
@@ -199,7 +189,7 @@ func (s *Session) briefTriageResult(
 // briefConfig is the priority brief's configuration: the limits
 // --robot-max-results sets and bv's executive data over the scope.
 func (s *Session) briefConfig(
-	r priorityBriefRequest, v robotView, g graphScope, plan triageRun, drifted *driftRun, now time.Time,
+	r priorityBriefRequest, v robotView, g graphScope, drifted *driftRun, now time.Time,
 ) export.PriorityBriefConfig {
 	config := export.DefaultPriorityBriefConfig()
 	config.DataHash = v.dataHash
@@ -212,14 +202,7 @@ func (s *Session) briefConfig(
 			config.MaxBlockers = r.MaxResults
 		}
 	}
-	// Under a --graph-root bv's context holds the subgraph (unless a recipe
-	// kept its topology), and measures velocity over the root's descendants.
-	exec := g
-	if plan.root != "" {
-		exec.issues = plan.historyIssues
-		exec.velocity = plan.velocity
-	}
-	s.priorityBriefExecutiveData(&config, exec, drifted, r, now)
+	s.priorityBriefExecutiveData(&config, g, drifted, r, now)
 	return config
 }
 

@@ -844,6 +844,18 @@ COMPARISONS = [
         (["--recipe", "closed-p3.yml", "--graph-root", "vbx-3"], {"rejects": True}),
     )
 ] + [
+    # --graph-root beside --recipe in triage and next (vbx-amqi): bv v0.30.0
+    # extracts the root's descendants before it applies the recipe, so a
+    # root the recipe does not pick (hist-1) still answers, and the recipe
+    # selects within the subgraph.
+    {"vbx": command, "bv": command, "name": f"{command} {' '.join(args)}",
+     "vbx_args": args, "bv_args": args, "only": only, **paths}
+    for command, paths in (("robot-triage", TRIAGE_PATHS), ("robot-next", {}))
+    for only, args in (
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
+    )
+] + [
     # Recipe-scoped runs (vbx-7d5). bv's --recipe is a global scope like
     # --label: the command answers over what the recipe selects, of the
     # label's beads when both are given, and the envelope names the recipe as
@@ -1685,6 +1697,8 @@ EXPORT_COMPARISONS = [
         ({"demo"}, ["--recipe", "actionable"]),
         ({"demo"}, ["--graph-root", "vbx-3"]),
         ({"demo"}, ["--graph-root", "no-such-bead"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
         ({"readiness"}, ["--robot-not-ready-labels", "blocked"]),
         ({"sprints"}, []),
         ({"feedback"}, []),
@@ -1798,6 +1812,10 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--label", "parser"]),
         ({"history"}, ["--graph-root", "hist-1"]),
         ({"history"}, ["--recipe", "actionable"]),
+        # --graph-root beside --recipe (vbx-amqi): the brief's triage, its
+        # capacity section and hygiene suggestions are bv's.
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
     )
 ]
 

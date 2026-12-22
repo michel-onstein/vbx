@@ -321,7 +321,7 @@ func (s *Session) next(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	v = plan.view
+	v, g = plan.view, plan.scope
 	issues := plan.graph
 
 	now := robotNow()

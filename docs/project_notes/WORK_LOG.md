@@ -5,6 +5,16 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--graph-root` beside `--recipe` matches bv in triage, next and the briefs (vbx-amqi)
+
+`triagePlan` now roots the plan the way bv v0.30.0's dispatch context does — the root's descendants first, the recipe
+within them — instead of cutting a subgraph out of the recipe's scope, so a root the recipe does not pick answers
+rather than being refused, and the envelope, capacity and hygiene sections are the subgraph's. Drift under a root is
+measured over the rooted scope for triage as it already was for the agent brief. `parity-check.py` compares
+`--robot-triage`, `--robot-next`, `--priority-brief` and `--agent-brief` with `--graph-root` and `--recipe` over the
+demo and history fixtures; all 17 workspaces match. See BUGS.md, 2026-12-22.
+Tests: `TestGraphRootUnderARecipeIsExtractedBeforeTheRecipeInTriage`.
+
 ## 2026-12-22 — `vbx-cli --agent-brief` takes `--label`, `--recipe` and `--graph-root` (vbx-i8ak)
 
 `vbx-cli` stops refusing the three scope flags beside `--agent-brief`. bv's bundle reads one dispatch context whose
