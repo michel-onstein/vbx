@@ -1758,13 +1758,12 @@ EXPORT_COMPARISONS = [
     # bv's --agent-brief (vbx-glz9): every file of the bundle, byte for byte
     # once the envelope keys vbx does not carry and the metric timings are
     # removed, and present on both sides or on neither; the progress lines
-    # too. history.json waits on vbx-88l0's time-travel history, so every
-    # run passes --pages-include-history=false; insights.json is vbx's own
+    # too. history.json and brief.md's hotspots come from the time-travel
+    # history (vbx-t1x1), on by default; insights.json is vbx's own
     # --robot-insights payload and compares its full_stats only, as
     # robot-insights does.
     {"name": f"agent-brief {' '.join(args)}".strip() + f" ({'+'.join(sorted(only))})",
-     "args": ["--pages-include-history=false", *args], "flag": "--agent-brief", "brief": True,
-     "only": only}
+     "args": args, "flag": "--agent-brief", "brief": True, "only": only}
     for only, args in (
         (EXPORT_ONLY, []),
         ({"demo"}, ["--robot-max-results", "2"]),
@@ -1775,6 +1774,8 @@ EXPORT_COMPARISONS = [
         ({"feedback-few"}, []),
         ({"history"}, []),
         ({"history"}, ["--diff-since", "HEAD~5"]),
+        ({"history"}, ["--robot-max-results", "2"]),
+        ({"history"}, ["--pages-include-history=false"]),
     )
 ] + [
     # vbx's data companions are not scoped yet, so a scoped bundle is
@@ -1785,9 +1786,9 @@ EXPORT_COMPARISONS = [
 ]
 
 # The data/*.json companions --export-pages writes that vbx ports (vbx-xkm6,
-# vbx-88l0). bv also writes history.json, which vbx does not yet build.
-PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "labels.json", "forecast.json", "diff.json",
-                    "drift.json")
+# vbx-88l0, and the time-travel history of vbx-t1x1).
+PAGES_COMPANIONS = ("sprints.json", "suggestions.json", "labels.json", "forecast.json",
+                    "history.json", "diff.json", "drift.json")
 
 SOURCE_AUTHORITY_LINE = re.compile(r"^# Source authority: .*\n", re.MULTILINE)
 GRAPH_VOLATILE = [
@@ -3175,8 +3176,8 @@ def compare_pages(entry: dict, vbx: str, bv: str, workspace: Path) -> list[str]:
 # The files of bv's --agent-brief bundle vbx compares byte for byte;
 # insights.json is compared on full_stats alone.
 BRIEF_FILES = ("triage.json", "brief.md", "helpers.md", "plan.json", "drift.json",
-               "suggestions.json", "labels.json", "forecast.json", "sprints.json", "diff.json",
-               "meta.json")
+               "suggestions.json", "labels.json", "forecast.json", "sprints.json", "history.json",
+               "diff.json", "meta.json")
 BRIEF_TIMING = re.compile(r'("(?:duration_ms|compute_time_ms)": )[0-9.e+-]+')
 # A metric's "ms" is omitted when it measured zero, so it goes, comma and all.
 BRIEF_MS = re.compile(r',\s*"ms": ?[0-9.e+-]+')

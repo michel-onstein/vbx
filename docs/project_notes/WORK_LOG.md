@@ -5,6 +5,27 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--export-pages` and `--agent-brief` write bv's time-travel history (vbx-t1x1)
+
+`Engine/bridge/engine/site_history.go` ports bv v0.30.0's `generateHistoryForExportContext` for a single repository:
+the commits that changed a bead's record, each bead's correlated commits (compacted against a commit catalog), related
+work, cycle time with time blocked, and milestones, the file hotspots, the impact clusters and the suspicious orphan
+commits with their confirm commands — over the session's cached correlation report, with git read through objgit.
+bv orders the timeline with `git log --format=%H --topo-order`, so objgit learned `--topo-order`: git's
+`sort_in_topological_order` in graph order over the date-ordered walk, refused beside any option that limits or
+simplifies the walk, and compared with real git over three branches, an octopus and a commit-graph
+(`TestTopoOrderMatchesGit`) and over this repository's own history. bv writes the file with goccy/go-json, which
+ignores `omitzero`, so a sprint's unset dates are written as Go's zero time, as bv writes them. `--export-pages` writes
+`data/history.json` and records `has_history`; `--agent-brief` writes `history.json`, announces its commit count, and
+puts the hotspots and orphan count in `brief.md`; `--pages-include-history=false` leaves it out of both.
+`parity-check.py` now compares the file in both bundles on every fixture, history included, by default.
+**Left open, not done:** a multi-repository workspace writes no history (bv builds one from each member's report;
+vbx's history commands do not read a workspace).
+Tests: `site_history_test.go`, `TestTopoOrderMatchesGit`, `test_agent_brief` and `test_pages_companions` in
+`test-parity-check.py`.
+
+---
+
 ## 2026-12-22 — `vbx-cli --agent-brief` writes bv's agent brief bundle (vbx-glz9)
 
 The engine's `agent_brief` (`Engine/bridge/engine/agent_brief.go`) ports bv v0.30.0's `--agent-brief` block of

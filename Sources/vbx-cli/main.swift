@@ -747,8 +747,8 @@ func priorityBriefRequest(_ options: Options, path: String) -> [String: Any] {
 /// Runs `--agent-brief`: writes bv's agent brief bundle into the directory
 /// and prints bv's progress — pre-export hooks, "Generating", a line per
 /// file, post-export hooks, "Done!". The request is `--priority-brief`'s, the
-/// same flags bv reads for both. `--pages-include-history` is accepted, as
-/// `--export-pages` accepts it, but history.json is not built yet (vbx-88l0).
+/// same flags bv reads for both, and `--pages-include-history`, which
+/// `--export-pages` reads too: history.json, written unless it is false.
 func runAgentBrief(_ options: Options, path: String, engine: BeadsEngine) async -> Int32 {
     struct Reply: Decodable {
         let written: [String]?
@@ -767,6 +767,7 @@ func runAgentBrief(_ options: Options, path: String, engine: BeadsEngine) async 
     var request = priorityBriefRequest(options, path: "")
     request["path"] = nil
     request["output_dir"] = path
+    request.merge(options.fields(["pages-include-history"])) { _, new in new }
     do {
         let data = try await engine.rawJSON("agent_brief", request: request)
         let reply = try JSONDecoder().decode(Reply.self, from: data)
@@ -1013,6 +1014,7 @@ func exportPagesRequest(_ options: Options, path: String) -> [String: Any] {
     if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
     if let since = options.string("diff-since"), !since.isEmpty { request["diff_since"] = since }
     if case .bool(let include)? = options.values["pages-include-closed"] { request["include_closed"] = include }
+    if case .bool(let include)? = options.values["pages-include-history"] { request["include_history"] = include }
     request["include_robot_outputs"] = true
     request["interactive_graph"] = true
     return request

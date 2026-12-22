@@ -45,6 +45,8 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 			endOfOptions = true
 		case arg == "--no-merges":
 			req.walk.noMerges = true
+		case arg == "--topo-order":
+			req.walk.topoOrder = true
 		case arg == "--first-parent":
 			req.walk.firstParent = true
 		case arg == "--diff-merges=first-parent":
@@ -100,6 +102,13 @@ func (r *repo) parseLog(args []string) (*logRequest, error) {
 	}
 	if req.diffFormat == "raw" && !noAbbrev {
 		return nil, unsupported("log --raw without --no-abbrev")
+	}
+
+	if req.walk.topoOrder && (req.walk.noWalk || req.walk.firstParent || req.walk.noMerges ||
+		req.walk.since != nil || req.walk.until != nil || req.diffFormat != "" || req.follow || len(pathArgs) > 0) {
+		// bv orders its timeline with the plain form alone; the sort over a
+		// limited or simplified walk is not emulated.
+		return nil, unsupported("log --topo-order with another walk or diff option")
 	}
 
 	ps, err := r.parsePathspec(pathArgs)

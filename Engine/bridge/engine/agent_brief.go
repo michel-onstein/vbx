@@ -20,11 +20,9 @@ import (
 // priority brief, jq helpers, the execution plan, the drift, and the data
 // companions --export-pages writes (site_companions.go) — with a meta.json
 // listing what was written. Each file is bv's bytes: the robot envelope
-// around its payload, indented where bv indents it.
-//
-// Not yet ported: history.json (--pages-include-history), which waits on
-// the time-travel history of vbx-88l0. The bundle is written without it, and
-// so without the hotspots and orphan count brief.md takes from it.
+// around its payload, indented where bv indents it. history.json is the
+// time-travel history (site_history.go), whose file hotspots and orphan
+// count brief.md reports.
 
 // agentBriefRequest is --agent-brief with the flags it reads: everything the
 // priority brief reads, and the directory to write.
@@ -32,6 +30,8 @@ type agentBriefRequest struct {
 	priorityBriefRequest
 	// OutputDir is the directory the bundle is written into. Required.
 	OutputDir string `json:"output_dir"`
+	// IncludeHistory is bv's --pages-include-history, true when absent.
+	IncludeHistory *bool `json:"include_history"`
 }
 
 // agentBriefPayload is what the CLI prints: bv's progress lines and the
@@ -186,9 +186,33 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 		}
 	}
 
+	// The time-travel history, for history.json and the brief's hotspots.
+	var history *TimeTravelHistory
+	if r.IncludeHistory == nil || *r.IncludeHistory {
+		history, _ = s.timeTravelHistory(scoped, g.issues)
+	}
+
 	// brief.md
 	config := s.briefConfig(r.priorityBriefRequest, v, g, plan, drifted, now)
 	config.ExecutionTracks = tracks
+	if history != nil {
+		config.OrphanCommitCount = len(history.Orphans)
+		limit := 5
+		if r.MaxResults > 0 {
+			limit = r.MaxResults
+		}
+		for _, fh := range history.FileHotspots {
+			if fh.TotalBeads < 2 {
+				continue
+			}
+			config.FileHotspots = append(config.FileHotspots, export.PriorityBriefHotspotSummary{
+				Path: fh.Path, TotalBeads: fh.TotalBeads, OpenBeads: fh.OpenBeads,
+			})
+			if len(config.FileHotspots) >= limit {
+				break
+			}
+		}
+	}
 	if scopedDiff != nil {
 		config.Diff = scopedDiff.diff
 		config.DiffSince = r.DiffSince
@@ -242,7 +266,13 @@ func (s *Session) agentBrief(req []byte) ([]byte, error) {
 	companion("forecast.json", forecast, "")
 	sprints, _ := s.exportSprintsPayload(scoped, g.issues, stats, v.dataHash, now)
 	companion("sprints.json", sprints, fmt.Sprintf("(%d sprints)", jsonArrayLen(sprints, "sprints")))
-	pruneBundleFile(r.OutputDir, "history.json")
+	var historyJSON []byte
+	historyCount := 0
+	if history != nil {
+		historyJSON, _ = json.Marshal(history)
+		historyCount = len(history.Commits)
+	}
+	companion("history.json", historyJSON, fmt.Sprintf("(%d commits)", historyCount))
 	if len(diffJSON) > 0 {
 		if err := write("diff.json", diffJSON); err != nil {
 			return fail("Error writing diff.json: %v", err)

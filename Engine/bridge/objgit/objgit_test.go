@@ -1135,3 +1135,65 @@ func TestResolveCommitShapesRefuseWhatTheyDoNotEmulate(t *testing.T) {
 	refused(t, r.dir, "show", "--no-renames", "-m", "--first-parent", "--name-status", "--format=%H", "HEAD")
 	refused(t, r.dir, "show", "--no-renames", "-m", "--first-parent", "--numstat", "--format=%H", "HEAD", "--", "a.txt")
 }
+
+// vbx-t1x1: bv orders the commits of its time-travel history (history.json)
+// by `git log --format=%H --topo-order <rev>`. The history interleaves three
+// branches whose dates disagree with their topology — a side commit dated
+// before its own base, two merges in one parent order and the reverse, and
+// an octopus — so date order and graph order part, and both a commit-graph
+// and its absence are compared, since git sorts through a different walk
+// when one exists.
+func TestTopoOrderMatchesGit(t *testing.T) {
+	r := newRepo(t)
+	r.write("a.txt", "a\n")
+	r.commit("ada", "Root\n", "")
+	r.git("checkout", "-q", "-b", "one")
+	r.write("one.txt", "1\n")
+	r.commit("alan", "One, dated before the root\n", "2026-06-01T10:00:00Z")
+	r.write("one.txt", "2\n")
+	r.commit("alan", "One again\n", "")
+	r.git("checkout", "-q", "main")
+	r.git("checkout", "-q", "-b", "two")
+	r.write("two.txt", "1\n")
+	r.commit("ada", "Two\n", "")
+	r.git("checkout", "-q", "main")
+	r.write("main.txt", "1\n")
+	r.commit("ada", "Main\n", "")
+	r.merge("--no-ff", "-m", "Merge one", "one")
+	r.git("checkout", "-q", "two")
+	r.write("two.txt", "2\n")
+	r.commit("alan", "Two again\n", "")
+	r.merge("--no-ff", "-m", "Merge main into two", "main")
+	r.git("checkout", "-q", "main")
+	r.git("checkout", "-q", "-b", "three")
+	r.write("three.txt", "1\n")
+	r.commit("ada", "Three\n", "2026-07-02T10:00:00Z")
+	r.git("checkout", "-q", "main")
+	r.write("main.txt", "2\n")
+	r.commit("ada", "Main again\n", "")
+	r.day++
+	r.merge("--no-ff", "-m", "Octopus", "two", "three")
+	r.write("main.txt", "3\n")
+	r.commit("alan", "After the octopus\n", "")
+
+	for _, rev := range []string{"HEAD", "HEAD^", "two", "one", "HEAD^3"} {
+		compare(t, r.dir, "", "log", "--format=%H", "--topo-order", rev)
+		compare(t, r.dir, "", "log", "--format=%H", "--topo-order", "-n3", rev)
+	}
+	// The order must differ from the date-ordered walk, or the test proves
+	// nothing about the sort.
+	if r.git("log", "--format=%H", "--topo-order") == r.git("log", "--format=%H") {
+		t.Fatal("the history's topological order is its date order; the scenario exercises nothing")
+	}
+	r.git("commit-graph", "write", "--reachable")
+	compare(t, r.dir, "", "log", "--format=%H", "--topo-order", "HEAD")
+
+	for _, args := range [][]string{
+		{"log", "--format=%H", "--topo-order", "--first-parent"},
+		{"log", "--format=%H", "--topo-order", "--no-merges"},
+		{"log", "--format=%H", "--topo-order", "--name-only"},
+		{"log", "--format=%H", "--topo-order", "--no-walk", "HEAD"},
+	} {
+		refused(t, r.dir, args...)
+	}
+}

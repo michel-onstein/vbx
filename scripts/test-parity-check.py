@@ -1351,8 +1351,18 @@ def test_agent_brief(parity) -> None:
     check("every bundle file vbx writes is compared",
           set(parity.BRIEF_FILES) == {"triage.json", "brief.md", "helpers.md", "plan.json",
                                       "drift.json", "suggestions.json", "labels.json",
-                                      "forecast.json", "sprints.json", "diff.json", "meta.json"},
+                                      "forecast.json", "sprints.json", "history.json",
+                                      "diff.json", "meta.json"},
           str(parity.BRIEF_FILES))
+    # vbx-t1x1: history.json and brief.md's hotspots are on by default, so the
+    # bundle is compared with the history over the history fixture, and once
+    # with it switched off.
+    check("the default bundle, history included, is compared over the history fixture",
+          any("history" in entry["only"] and not any(a.startswith("--pages-include-history")
+                                                      for a in entry["args"])
+              for entry in compared), str(compared))
+    check("--pages-include-history=false beside --agent-brief is compared",
+          any("--pages-include-history=false" in entry["args"] for entry in compared), str(compared))
     indented = ('{\n  "generated_at": "t",\n  "source_authority": {\n    "a": [\n      1\n    ]\n  },\n'
                 '  "authority_hash": "x",\n  "files": [\n    "a"\n  ],\n  "version": "v0.30.0"\n}')
     stripped = indented
@@ -1383,7 +1393,8 @@ def test_pages_companions(parity) -> None:
                       for entry in parity.EXPORT_COMPARISONS), str(pages))
     check("every companion vbx builds is compared",
           set(parity.PAGES_COMPANIONS) == {"sprints.json", "suggestions.json", "labels.json",
-                                           "forecast.json", "diff.json", "drift.json"},
+                                           "forecast.json", "history.json", "diff.json",
+                                           "drift.json"},
           str(parity.PAGES_COMPANIONS))
     # vbx-88l0: the site flags are compared, not refused.
     for flag in ("--pages-include-closed=false", "--pages-include-history=false"):

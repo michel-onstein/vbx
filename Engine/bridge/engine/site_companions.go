@@ -21,8 +21,7 @@ import (
 // scope. A companion with nothing to say is not written — and one left by an
 // earlier export is removed — so the viewer's has_* flags, recorded in the
 // database and data/meta.json, never point at a file that is not there.
-//
-// Not yet ported (vbx-88l0): data/history.json.
+// data/history.json is the time-travel history of site_history.go.
 
 // siteCompanion is one data/*.json file: its name under data/ and its bytes,
 // nil when bv would not write it.
@@ -33,12 +32,12 @@ type siteCompanion struct {
 
 // siteCompanions is what one export writes under data/.
 type siteCompanions struct {
-	sprints, suggestions, labels, forecast, drift, diff siteCompanion
+	sprints, suggestions, labels, forecast, history, drift, diff siteCompanion
 }
 
 // all lists the companions in the order bv writes them.
 func (c siteCompanions) all() []siteCompanion {
-	return []siteCompanion{c.sprints, c.suggestions, c.labels, c.forecast, c.diff, c.drift}
+	return []siteCompanion{c.sprints, c.suggestions, c.labels, c.forecast, c.history, c.diff, c.drift}
 }
 
 // write puts each present companion under dir/data and removes each absent
@@ -67,17 +66,20 @@ func (c siteCompanions) write(dir string) error {
 // issues are the beads the site carries — the open ones under
 // --pages-include-closed=false — and graphIssues the whole analysis set;
 // stats are graphIssues' statistics, bv's fullStats. diffSince is bv's
-// --diff-since; empty writes no diff. A diff that cannot be computed is an
-// error, as it is bv's; every other companion that fails is simply absent,
-// which is bv's warning-and-carry-on.
+// --diff-since; empty writes no diff. includeHistory is bv's
+// --pages-include-history. A diff that cannot be computed is an error, as it
+// is bv's; every other companion that fails is simply absent, which is bv's
+// warning-and-carry-on.
 func (s *Session) buildSiteCompanions(
-	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash, diffSince string, now time.Time,
+	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash, diffSince string,
+	includeHistory bool, now time.Time,
 ) (siteCompanions, error) {
 	c := siteCompanions{
 		sprints:     siteCompanion{name: "sprints.json"},
 		suggestions: siteCompanion{name: "suggestions.json"},
 		labels:      siteCompanion{name: "labels.json"},
 		forecast:    siteCompanion{name: "forecast.json"},
+		history:     siteCompanion{name: "history.json"},
 		drift:       siteCompanion{name: "drift.json"},
 		diff:        siteCompanion{name: "diff.json"},
 	}
@@ -85,6 +87,11 @@ func (s *Session) buildSiteCompanions(
 	c.suggestions.data, _ = s.exportSuggestionsPayload(issues, graphIssues, dataHash, now)
 	c.labels.data, _ = s.exportLabelsPayload(issues, graphIssues, stats, dataHash, now)
 	c.forecast.data, _ = s.exportForecastPayload(issues, graphIssues, stats, dataHash, false, now)
+	if includeHistory {
+		if history, err := s.timeTravelHistory(issues, graphIssues); err == nil {
+			c.history.data, _ = json.Marshal(history)
+		}
+	}
 	if diffSince != "" {
 		data, err := s.exportDiffPayload(diffSince, scopeRequest{}, dataHash, now)
 		if err != nil {
