@@ -5,6 +5,12 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — The engine's unpinned clock is UTC, as bv's is (vbx-izvu)
+
+`robotNow()` returns `time.Now().UTC()` when `SOURCE_DATE_EPOCH` is unset, matching bv v0.30.0, so a `generated_at`
+written outside a pinned run ends in `Z` as bv's does. See BUGS.md, 2026-12-22 (vbx-izvu).
+Test: `TestRobotNowIsUTCWithoutSourceDateEpoch`.
+
 ## 2026-12-22 — A multi-repository workspace's bundles carry bv's `history.json` (vbx-ym8e)
 
 `--export-pages` and `--agent-brief` over a `.bv/workspace.yaml` workspace now write the time-travel history, as
