@@ -1012,6 +1012,10 @@ func runExportPages(
 /// The engine's `export_site` request for `--export-pages` and its modifiers.
 func exportPagesRequest(_ options: Options, path: String) -> [String: Any] {
     var request: [String: Any] = ["output_dir": path]
+    // The scope narrows the bundle to its beads, as bv's does (vbx-3faz).
+    if let value = options.recipe { request["recipe"] = value }
+    if let value = options.label, !value.isEmpty { request["label"] = value }
+    if let value = options.graphRoot, !value.isEmpty { request["graph_root"] = value }
     if let title = options.string("pages-title"), !title.isEmpty { request["title"] = title }
     if let subtitle = options.string("pages-subtitle"), !subtitle.isEmpty { request["subtitle"] = subtitle }
     if let since = options.string("diff-since"), !since.isEmpty { request["diff_since"] = since }

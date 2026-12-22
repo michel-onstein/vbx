@@ -17,17 +17,17 @@ import (
 // The data/*.json companions bv's --export-pages writes beside the database.
 //
 // Each is a port of one of bv v0.30.0's buildExport*Payload builders
-// (cmd/bv/main.go), over the whole workspace: the site export takes no
-// scope. A companion with nothing to say is not written — and one left by an
+// (cmd/bv/main.go), over the export's scope — the whole workspace, or its
+// --label, --recipe and --graph-root. A companion with nothing to say is not written — and one left by an
 // earlier export is removed — so the viewer's has_* flags, recorded in the
 // database and data/meta.json, never point at a file that is not there.
 // data/history.json is the time-travel history of site_history.go.
 
 // exportScope is the part of bv's RobotContext a companion builder reads
 // beyond the beads it is handed: the scope's candidates, a recipe's unblock
-// targets, the set velocity is measured over, and the envelope's scope. The
-// site export takes no scope, so its exportScope is the zero value; the
-// agent brief's is its --label, --recipe and --graph-root (vbx-i8ak).
+// targets, the set velocity is measured over, and the envelope's scope: the
+// --label, --recipe and --graph-root of the agent brief (vbx-i8ak) and of the
+// site export (vbx-3faz).
 type exportScope struct {
 	// candidates is bv's CandidateIDs: nil when the scope selects every bead.
 	candidates map[string]bool
@@ -93,17 +93,20 @@ func (c siteCompanions) write(dir string) error {
 	return nil
 }
 
-// buildSiteCompanions builds every companion bv writes for the workspace.
-// issues are the beads the site carries — the open ones under
-// --pages-include-closed=false — and graphIssues the whole analysis set;
-// stats are graphIssues' statistics, bv's fullStats. diffSince is bv's
-// --diff-since; empty writes no diff. includeHistory is bv's
-// --pages-include-history. A diff that cannot be computed is an error, as it
-// is bv's; every other companion that fails is simply absent, which is bv's
-// warning-and-carry-on.
+// buildSiteCompanions builds every companion bv writes for the export.
+// issues are the beads the site carries — the scope's candidates, and only
+// the open ones under --pages-include-closed=false — and graphIssues the
+// scope's graph (bv's GraphIssues); allIssues are the session's whole
+// analysis set, which the time-travel history correlates against. stats are
+// graphIssues' statistics, bv's fullStats. sc and ctx are the scope bv's
+// export context carries: its --label, --recipe and --graph-root (vbx-3faz).
+// diffSince is bv's --diff-since; empty writes no diff. includeHistory is
+// bv's --pages-include-history. A diff that cannot be computed is an error,
+// as it is bv's; every other companion that fails is simply absent, which is
+// bv's warning-and-carry-on.
 func (s *Session) buildSiteCompanions(
-	issues, graphIssues []model.Issue, stats *analysis.GraphStats, dataHash, diffSince string,
-	includeHistory bool, now time.Time,
+	sc scopeRequest, ctx exportScope, issues, graphIssues, allIssues []model.Issue, stats *analysis.GraphStats,
+	dataHash, diffSince string, includeHistory bool, now time.Time,
 ) (siteCompanions, error) {
 	c := siteCompanions{
 		sprints:     siteCompanion{name: "sprints.json"},
@@ -114,24 +117,23 @@ func (s *Session) buildSiteCompanions(
 		drift:       siteCompanion{name: "drift.json"},
 		diff:        siteCompanion{name: "diff.json"},
 	}
-	var site exportScope
-	c.sprints.data, _ = s.exportSprintsPayload(site, issues, graphIssues, stats, dataHash, now)
-	c.suggestions.data, _ = s.exportSuggestionsPayload(site, issues, graphIssues, dataHash, now)
-	c.labels.data, _ = s.exportLabelsPayload(site, issues, graphIssues, stats, dataHash, now)
-	c.forecast.data, _ = s.exportForecastPayload(site, issues, graphIssues, stats, dataHash, false, now)
+	c.sprints.data, _ = s.exportSprintsPayload(ctx, issues, graphIssues, stats, dataHash, now)
+	c.suggestions.data, _ = s.exportSuggestionsPayload(ctx, issues, graphIssues, dataHash, now)
+	c.labels.data, _ = s.exportLabelsPayload(ctx, issues, graphIssues, stats, dataHash, now)
+	c.forecast.data, _ = s.exportForecastPayload(ctx, issues, graphIssues, stats, dataHash, false, now)
 	if includeHistory {
-		if history, err := s.timeTravelHistory(issues, graphIssues, nil); err == nil {
+		if history, err := s.timeTravelHistory(issues, allIssues, ctx.candidates); err == nil {
 			c.history.data, _ = json.Marshal(history)
 		}
 	}
 	if diffSince != "" {
-		data, err := s.exportDiffPayload(diffSince, scopeRequest{}, dataHash, now)
+		data, err := s.exportDiffPayload(diffSince, sc, ctx.scope, dataHash, now)
 		if err != nil {
 			return c, err
 		}
 		c.diff.data = data
 	}
-	c.drift.data, _ = s.exportDriftPayload(dataHash)
+	c.drift.data, _ = s.exportDriftPayload(sc, dataHash, ctx.scope)
 	return c, nil
 }
 
@@ -305,8 +307,8 @@ func (s *Session) exportForecastPayload(
 // exportDriftPayload is bv's buildExportDriftPayload: the drift against the
 // saved baseline with the baseline's identity and a one-line summary, absent
 // without a saved baseline.
-func (s *Session) exportDriftPayload(dataHash string) ([]byte, error) {
-	run, err := s.computeDrift(scopeRequest{}, false)
+func (s *Session) exportDriftPayload(sc scopeRequest, dataHash string, scope provenanceScope) ([]byte, error) {
+	run, err := s.computeDrift(sc, false)
 	if err != nil || run == nil || run.result == nil || !run.hasBaseline || run.saved == nil {
 		return nil, err
 	}
@@ -349,12 +351,14 @@ func (s *Session) exportDriftPayload(dataHash string) ([]byte, error) {
 		BaselineCreatedAt:   createdAt,
 		BaselineDescription: run.saved.Description,
 		Summary:             summary,
-	}, dataHash, provenanceScope{}, envelopeFull)
+	}, dataHash, scope, envelopeFull)
 }
 
 // exportDiffPayload is bv's buildExportDiffPayload: --robot-diff's scoped
 // diff against the revision, stamped with the export's clock.
-func (s *Session) exportDiffPayload(diffSince string, scope scopeRequest, dataHash string, now time.Time) ([]byte, error) {
+func (s *Session) exportDiffPayload(
+	diffSince string, scope scopeRequest, envelopeScope provenanceScope, dataHash string, now time.Time,
+) ([]byte, error) {
 	scoped, err := s.scopedDiff(diffSince, scope)
 	if err != nil {
 		return nil, err
@@ -380,7 +384,7 @@ func (s *Session) exportDiffPayload(diffSince string, scope scopeRequest, dataHa
 		FromDataHash:     scoped.fromHash,
 		ToDataHash:       dataHash,
 		Diff:             &diff,
-	}, dataHash, provenanceScope{}, envelopeFull)
+	}, dataHash, envelopeScope, envelopeFull)
 }
 
 // exportSprintBead is bv's type of the same name: a sprint's bead with its

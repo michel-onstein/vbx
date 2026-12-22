@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-22 — `--export-pages` scoped to `--label`, `--recipe` and `--graph-root` (vbx-3faz)
+
+`vbx-cli --export-pages DIR` now passes the scope to `export_site`, and the engine builds bv v0.30.0's export context
+from it: the scope's beads kept to its candidates (and to the open ones under `--pages-include-closed=false`), the
+database statistics analysed under the candidates and a recipe's unblock targets, the triage ranking the scope's
+graph with only the exported beads as picks, the companions reading the scope's graph statistics, velocity and
+envelope, the history passed the candidates, and the drift and diff computed for the scope. `data/diff.json` now
+carries the scoped envelope in the agent brief too, as bv's `buildExportDiffPayload` does. `parity-check.py` compares
+the bundle under thirteen scoped runs across the demo, sprints and history fixtures, and the agent brief under
+`--label parser --diff-since HEAD~5`, all matching. Test: `TestExportSiteCarriesOnlyTheScope`.
+
 ## 2026-12-22 — The history-correlation commands read a multi-repository workspace (vbx-njl2)
 
 `--robot-history`, `--robot-causality`, `--robot-related`, `--robot-impact-network`, `--robot-orphans`,

@@ -472,3 +472,54 @@ func TestExportSiteTriageHistoryWithoutTheGraph(t *testing.T) {
 		t.Errorf("export_meta does not carry the envelope of a complete load: %v", meta)
 	}
 }
+
+// bv's --label, --recipe and --graph-root narrow the --export-pages bundle to
+// the scope's beads; the export once took no scope and wrote the whole
+// workspace whatever was asked (vbx-3faz).
+func TestExportSiteCarriesOnlyTheScope(t *testing.T) {
+	s := openFixture(t)
+	for _, tc := range []struct {
+		name  string
+		scope map[string]any
+		want  []string
+	}{
+		{"unscoped", map[string]any{}, []string{"a", "b", "c", "d", "e"}},
+		{"label", map[string]any{"label": "core"}, []string{"a", "b"}},
+		{"unknown label", map[string]any{"label": "no-such-label"}, nil},
+		{"graph root", map[string]any{"graph_root": "b"}, []string{"a", "b"}},
+		{"recipe", map[string]any{"recipe": "actionable"}, []string{"c", "d"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "site")
+			request := map[string]any{"output_dir": out}
+			for key, value := range tc.scope {
+				request[key] = value
+			}
+			result := call[siteShape](t, s, "export_site", request)
+			if result.IssueCount != len(tc.want) {
+				t.Errorf("reported %d beads, want %d", result.IssueCount, len(tc.want))
+			}
+			db, err := sql.Open("sqlite", filepath.Join(out, "beads.sqlite3"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			rows, err := db.Query("SELECT id FROM issues ORDER BY id")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var got []string
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, id)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("the database holds %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

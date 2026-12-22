@@ -1843,6 +1843,22 @@ EXPORT_COMPARISONS = [
         ({"history"}, ["--pages-include-history=false"]),
         ({"history (workspace)"}, []),
         ({"history (workspace)"}, ["--pages-include-closed=false"]),
+        # A scoped bundle (vbx-3faz): the database, README, triage and
+        # companions describe the scope's beads alone — under a --graph-root,
+        # the subgraph's — and every file carries the scoped envelope.
+        ({"demo"}, ["--label", "engine"]),
+        ({"demo"}, ["--label", "no-such-label"]),
+        ({"demo"}, ["--recipe", "actionable"]),
+        ({"demo"}, ["--recipe", "actionable", "--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--label", "engine"]),
+        ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
+        ({"demo"}, ["--label", "engine", "--pages-include-closed=false"]),
+        ({"sprints"}, ["--label", "burndown"]),
+        ({"history"}, ["--label", "parser"]),
+        ({"history"}, ["--graph-root", "hist-1"]),
+        ({"history"}, ["--recipe", "actionable"]),
+        ({"history"}, ["--label", "parser", "--diff-since", "HEAD~5"]),
     )
 ] + [
     # bv's --agent-brief (vbx-glz9): every file of the bundle, byte for byte
@@ -1883,6 +1899,8 @@ EXPORT_COMPARISONS = [
         # capacity section and hygiene suggestions are bv's.
         ({"demo"}, ["--graph-root", "vbx-3", "--recipe", "actionable"]),
         ({"history"}, ["--graph-root", "hist-1", "--recipe", "actionable"]),
+        # diff.json under a scope carries the scoped envelope (vbx-3faz).
+        ({"history"}, ["--label", "parser", "--diff-since", "HEAD~5"]),
         # A multi-repository workspace (vbx-ym8e): history.json merged from
         # each member's own repository; and scoped (vbx-njl2).
         ({"history (workspace)"}, []),
