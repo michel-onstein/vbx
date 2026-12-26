@@ -1418,10 +1418,13 @@ public final class ProjectStore: ObservableObject {
     ///
     /// **A multi-repository workspace has no time travel** (ADR-028,
     /// vbx-bcq). A member is normally its own repository, so a revision names
-    /// a commit in at most one of them; the engine refuses every revision but
-    /// `HEAD` there. Before, the scrubber offered the root repository's commits
-    /// to `.bv/workspace.yaml` and a comparison read that file as the beads,
-    /// so every bead showed as new.
+    /// a commit in at most one of them; the engine refuses the scrubber's
+    /// `revisions` and every snapshot but `HEAD` there. Before, the scrubber
+    /// offered the root repository's commits to `.bv/workspace.yaml` and a
+    /// comparison read that file as the beads, so every bead showed as new.
+    /// The engine's `diff` now answers a workspace per member, as bv's
+    /// `--diff-since` does (vbx-q8hg), but with no revisions to pick from the
+    /// app never asks it.
     public var timeTravelUnavailableReason: String? {
         if info?.kind == .workspace {
             return "Time travel compares one repository's history, and this workspace spans several"

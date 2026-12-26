@@ -550,10 +550,12 @@ stateDiagram-v2
 Discovery order is `issues.jsonl` → `beads.jsonl` → `beads.base.jsonl` → `beads.db`, with
 backups, merge artefacts, and deletion manifests skipped. Time travel loads a snapshot from
 the git object store and diffs it against the current state, producing per-issue badges:
-`NEW`, `CLOSED`, `MODIFIED`, `REOPENED`. A multi-repository workspace offers no time travel:
-each member is its own repository, so a revision names a commit in at most one of them. The
-engine refuses every revision but `HEAD` there, and the scrubber says why
-([ADR-028](project_notes/DECISIONS.md)).
+`NEW`, `CLOSED`, `MODIFIED`, `REOPENED`. A multi-repository workspace offers no scrubber:
+each member is its own repository, so a commit names a point in at most one of them. The
+engine refuses `revisions` and every `snapshot_at` but `HEAD` there, and the scrubber says why
+([ADR-028](project_notes/DECISIONS.md)). A revision *expression* does have a workspace
+meaning, which `vbx-cli` uses as bv v0.30.0 does: `--as-of` and `--diff-since` resolve it in
+each member's own repository and read each member's beads at its own commit.
 
 ### 8.1 Source selection
 

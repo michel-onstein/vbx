@@ -23,9 +23,11 @@ import (
 // (workspaceSourceRevision), not from the first member's, which names nothing
 // in the other repositories.
 //
-// The session's own refusal of time travel in a workspace (timetravel.go)
-// still holds for the app's scrubber and diff: those ask for one bead set at
-// one commit, which a workspace does not have.
+// --diff-since reads the same per-member bead set as its historical side
+// (scopedDiff, vbx-q8hg), as bv's loadWorkspaceHistoricalDiffSource does. The
+// session's refusal of time travel in a workspace (timetravel.go) still holds
+// for the app's scrubber and snapshot_at: those ask for one list of commits
+// and one bead set at one commit, which a workspace does not have.
 
 // workspaceAsOf is bv's loadWorkspaceHistoricalFromAuthority over the
 // session's members. Under a --repo filter every member still loads, but only
@@ -43,7 +45,10 @@ func (s *Session) workspaceAsOf(ref, repo string) (*asOfInfo, error) {
 		}
 	}
 
-	info := &asOfInfo{ref: ref, issues: []model.Issue{}, members: make([]sourceLoad, 0, len(members))}
+	info := &asOfInfo{
+		ref: ref, issues: []model.Issue{}, authority: []model.Issue{},
+		members: make([]sourceLoad, 0, len(members)),
+	}
 	owner := map[string]string{}
 	loaded, matched := 0, 0
 	for _, m := range members {
@@ -102,6 +107,7 @@ func (s *Session) workspaceAsOf(ref, repo string) (*asOfInfo, error) {
 				return nil, fmt.Errorf("workspace namespacing produced duplicate issue ID %q (%s and %s)", issue.ID, prev, name)
 			}
 			owner[issue.ID] = name
+			info.authority = append(info.authority, issue)
 			if !issue.Status.IsTombstone() {
 				info.issues = append(info.issues, issue)
 			}

@@ -1392,6 +1392,31 @@ COMPARISONS = [
     for revision in ("HEAD~5", "HEAD~12")
     for args in HISTORY_SCOPES
 ] + [
+    # A date, which bv's history loader reads where no revision resolves, for
+    # --diff-since as for --as-of (vbx-q8hg).
+    {"vbx": "robot-diff", "bv": "robot-diff", "name": "robot-diff --diff-since 2026-08-05",
+     "vbx_args": ["--diff-since", "2026-08-05"], "bv_args": ["--diff-since", "2026-08-05"],
+     "keys": DIFF_KEYS, "only": {"history"}}
+] + [
+    # --robot-diff over a multi-repository workspace (vbx-q8hg): bv v0.30.0
+    # resolves the revision in each member's own repository, reads each
+    # member's beads at its own commit and compares them with the current
+    # ones; the resolved revision is the first matching member's. Under each
+    # scope, and under --repo — HEAD~12 names nothing in web, which fails the
+    # comparison unless --repo passes web over.
+    {"vbx": "robot-diff", "bv": "robot-diff",
+     "name": f"robot-diff --diff-since {revision} {' '.join(args)} (workspace)".replace("  ", " "),
+     "vbx_args": ["--diff-since", revision, *args], "bv_args": ["--diff-since", revision, *args],
+     "keys": DIFF_KEYS, "only": {"history (workspace)"}}
+    for revision, args in (
+        *(("HEAD~5", scope) for scope in ([], *WORKSPACE_HISTORY_SCOPES)),
+        ("main~3", []),
+        ("2026-08-05", []),
+        *(("HEAD~5", scope) for scope in WORKSPACE_REPO_SCOPES if "nope" not in scope),
+        ("HEAD~12", ["--repo", "api"]),
+        ("HEAD~5", ["--repo", "web", "--graph-root", "web-hist-1"]),
+    )
+] + [
     # bv's --check-drift --robot-drift against the baseline bv saved into the
     # history fixture, and the one vbx-cli saved into its twin (vbx-6s8): the
     # scope's issues analysed afresh with the source's readiness and the
@@ -2080,8 +2105,9 @@ EXPORT_COMPARISONS = [
     # The exports under --repo over the multi-repository workspace (vbx-i066):
     # the beads, the active sprint and the sprints and history companions are
     # the matched members' alone, and a sprint name the members share keeps
-    # no "[member]" mark. No --diff-since here: vbx refuses time travel in a
-    # workspace (ADR-028), where bv v0.30.0 resolves the revision per member.
+    # no "[member]" mark. With --diff-since too, whose "Changes since"
+    # summary compares each member at its own commit for the revision
+    # (vbx-q8hg).
     {"name": f"{flag.removeprefix('--')} {' '.join(args)} (workspace)", "args": args,
      "flag": flag, "only": {"history (workspace)"}, **how}
     for flag, args, how in (
@@ -2091,6 +2117,10 @@ EXPORT_COMPARISONS = [
         ("--priority-brief", ["--repo", "api"], {}),
         ("--export-pages", ["--repo", "api"], {"pages": True}),
         ("--agent-brief", ["--repo", "web"], {"brief": True}),
+        ("--export-md", ["--diff-since", "HEAD~5"], {}),
+        ("--export-md", ["--diff-since", "HEAD~5", "--repo", "api"], {}),
+        ("--export", ["--diff-since", "HEAD~5", "--export-format", "json"], {}),
+        ("--priority-brief", ["--diff-since", "HEAD~5", "--repo", "WEB-"], {}),
     )
 ]
 

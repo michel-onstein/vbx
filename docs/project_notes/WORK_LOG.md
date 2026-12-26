@@ -5,6 +5,24 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-26 — `--diff-since` over a multi-repository workspace, amending ADR-028 (vbx-q8hg)
+
+`scopedDiff` now reads its historical side through `historicalSide`: over a workspace that is bv v0.30.0's
+`loadWorkspaceHistoricalDiffSource` — `workspaceAsOf`, shared with `--as-of`, resolving the revision in each member's
+own repository and reading each member's beads at its own commit, with `--repo` choosing the members that name the
+revision (and may fail it). `workspaceAsOf` keeps the qualified tombstone stubs as `asOfInfo.authority`, so the
+historical readiness sees a deleted blocker as resolved. The engine's `diff` no longer refuses a workspace;
+`revisions` and `snapshot_at` still do, and the app still guards before offering a comparison. Two parity fixes rode
+along, both bv's rule in a single repository too: the from side's `from_data_hash` is the `--repo`-filtered beads'
+under `--repo` (bv's `scopeLoadedIssues` rehashes), and `--diff-since` reads a date where no revision resolves.
+ADR-028 is amended. Tests: `workspace_diff_test.go` (failing before: the refusal), the monorepo refusal test now
+asserting `diff` reads the members. `parity-check.py` compares `--robot-diff` over `history (workspace)` under every
+scope, a branch-relative revision, a date and `--repo` (including `HEAD~12 --repo api`, which web cannot resolve),
+`--export-md`, `--export` and `--priority-brief` with `--diff-since` there, and a dated `--robot-diff` over `history`:
+all match.
+
+---
+
 ## 2026-12-22 — Sprints and `--robot-commit` honour `--repo` over a workspace (vbx-i066)
 
 Over a multi-repository workspace `loadSprints` now takes the request's `--repo`, and `workspaceSprints` reads only
