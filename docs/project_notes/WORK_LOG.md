@@ -5,6 +5,21 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-26 — Inspector copy-ID button always shown, link cursors, inspector opens at the top (vbx-mzng, vbx-1jeo, vbx-v5n5)
+
+Three items from intake on 0.45.0. **vbx-mzng:** `CopyableIDLabel`'s copy button is drawn at all times in the
+secondary colour, brightening under the pointer, with the pointing-hand cursor; after a copy its symbol swaps from
+`doc.on.doc` to a checkmark for a second. Tested in `CopyableIDLabelTests` (the icon's ink without hover, the symbol
+swap). **vbx-1jeo:** `BeadLink` applies a new `.linkCursor()` — a background `LinkCursorView` that adds a
+pointing-hand cursor rect over its bounds and never hit-tests — so the 26 or so surfaces naming a bead show the hand,
+as Markdown links already did; the export wizard's two URL `Link`s use it too. A cursor rect rather than `onHover`
+push/pop leaves the balance to AppKit, and `.pointerStyle(.link)` needs macOS 15. Tested in `BeadLinkPointerTests`.
+**vbx-v5n5:** `InspectorView` pins its content `.topLeading` and keys its `ScrollView` on the bead id, so a newly
+selected bead opens at its header instead of keeping the previous bead's scroll offset. `InspectorTopAlignmentTests`
+asserts the header's ink sits in the top band; the offset carry-over itself cannot be reproduced in a snapshot.
+
+---
+
 ## 2026-12-26 — Linux CI and the release bump run on `linux-pool`
 
 The `Release` workflow's `bump` job (`nathan-pool`) and `verify.yml`'s Linux job (`ellert-pool`) now both ask for
