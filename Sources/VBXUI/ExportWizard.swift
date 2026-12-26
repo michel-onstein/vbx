@@ -180,6 +180,7 @@ public struct ExportWizard: View {
                     if store.sitePreview.isRunning {
                         Link(store.sitePreview.url, destination: URL(string: store.sitePreview.url)!)
                             .font(.caption)
+                            .linkCursor()
                         Button("Stop Preview") { Task { await store.stopSitePreview() } }
                     }
                     Spacer()
@@ -238,7 +239,7 @@ public struct ExportWizard: View {
                     if let url = URL(string: store.siteDeployment.pagesURL),
                         !store.siteDeployment.pagesURL.isEmpty
                     {
-                        Link(store.siteDeployment.pagesURL, destination: url).font(.caption)
+                        Link(store.siteDeployment.pagesURL, destination: url).font(.caption).linkCursor()
                     }
                     if !store.siteDeployment.verifyHint.isEmpty {
                         Text(store.siteDeployment.verifyHint)
