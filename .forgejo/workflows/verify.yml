@@ -31,7 +31,9 @@ concurrency:
 
 jobs:
   linux:
-    runs-on: ellert-pool
+    # nathan or ellert, whichever is free (linux-pool); the image pin and the setup
+    # actions are multi-arch.
+    runs-on: linux-pool
     # In a container of its own, not on the runner's pod: ellert's AppArmor refuses a
     # process there the signal that ends a hook's process group, and bv's hook runner
     # then reports every hook as failed.

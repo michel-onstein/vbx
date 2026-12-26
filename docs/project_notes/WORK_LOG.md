@@ -5,6 +5,17 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-26 — Linux CI and the release bump run on `linux-pool`
+
+The `Release` workflow's `bump` job (`nathan-pool`) and `verify.yml`'s Linux job (`ellert-pool`) now both ask for
+`linux-pool`, the label nathan's and ellert's Forgejo runners share, so either host takes them: nathan was down, and
+the bump for #11 queued on it with no runner to take it. Both container images are pinned to multi-arch index digests,
+and the Linux job's Go and uv come from setup actions that pick the architecture, so nothing else changed. fellmer was
+set up to sign and notarize a Developer ID `.dmg` the same day, through a gitignored `scripts/signing.env` naming the
+Q-Jam identity and the `Modeline` notary profile.
+
+---
+
 ## 2026-12-26 — `--diff-since` over a multi-repository workspace, amending ADR-028 (vbx-q8hg)
 
 `scopedDiff` now reads its historical side through `historicalSide`: over a workspace that is bv v0.30.0's
