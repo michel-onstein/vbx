@@ -417,6 +417,11 @@ func TestGitDirOfFollowsAWorktreePointer(t *testing.T) {
 // commits that changed the yaml, and a diff against one called every bead new.
 // The layout here is that worst case — a monorepo whose root commits the yaml
 // beside both members — where every call used to *succeed*.
+//
+// `diff` is no longer refused (vbx-q8hg): like bv v0.30.0's --diff-since it
+// resolves the revision in each member's repository and reads each member's
+// beads there, so here — nothing changed since HEAD — it reports nothing new,
+// where reading the yaml as the bead set called every bead new.
 func TestWorkspaceTimeTravelIsRefusedRatherThanReadFromTheRoot(t *testing.T) {
 	root := t.TempDir()
 	repo := initMember(t, root)
@@ -442,7 +447,6 @@ func TestWorkspaceTimeTravelIsRefusedRatherThanReadFromTheRoot(t *testing.T) {
 
 	refused := []struct{ method, request string }{
 		{"revisions", `{}`},
-		{"diff", `{"revision":"HEAD"}`},
 		{"snapshot_at", `{"revision":"HEAD~0"}`},
 	}
 	for _, c := range refused {
@@ -450,6 +454,19 @@ func TestWorkspaceTimeTravelIsRefusedRatherThanReadFromTheRoot(t *testing.T) {
 		if !errors.Is(err, errWorkspaceTimeTravel) {
 			t.Errorf("%s %s = %s, %v; want the workspace refusal", c.method, c.request, out, err)
 		}
+	}
+
+	diff := call[struct {
+		Diff struct {
+			NewIssues []json.RawMessage `json:"new_issues"`
+			Summary   struct {
+				TotalChanges int `json:"total_changes"`
+			} `json:"summary"`
+		} `json:"diff"`
+	}](t, s, "diff", map[string]string{"revision": "HEAD"})
+	if len(diff.Diff.NewIssues) != 0 || diff.Diff.Summary.TotalChanges != 0 {
+		t.Errorf("diff against HEAD reported %d new beads, %d changes; want none — the members' beads, not the yaml's",
+			len(diff.Diff.NewIssues), diff.Diff.Summary.TotalChanges)
 	}
 
 	// HEAD keeps its per-member meaning: the uncommitted marks read it.

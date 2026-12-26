@@ -1796,7 +1796,7 @@ each session registers is what stays per session, not what a report links.
 
 ## ADR-028 — A multi-repository workspace has no time travel, and says so
 
-**Date:** 2026-10-03 · **Status:** Accepted, implemented · **Bead:** vbx-bcq
+**Date:** 2026-10-03 · **Status:** Accepted, implemented; amended 2026-12-26 (vbx-q8hg) · **Bead:** vbx-bcq
 
 **Context.** Time travel has three engine calls: `revisions` (the scrubber),
 `snapshot_at` and `diff`. All three opened one object store, the repository
@@ -1843,10 +1843,8 @@ source. Before, the previous repository's commits stayed in the menu.
 
 **Consequences.**
 
-- `vbx-cli --workspace … --diff-since`/`--robot-revisions` exits
-  with the refusal, where bv prints the root repository's view. This is a
-  deliberate divergence. No parity fixture compares it, because the workspace
-  fixtures run only the claim-gate comparisons.
+- `vbx-cli --workspace … --robot-revisions` exits with the refusal. Its
+  `--diff-since` did too until vbx-q8hg (below).
 - **`--as-of` is no longer refused (vbx-jaek, 2026-12-22).** bv v0.30.0's
   `--as-of` over a workspace is option 1 for the robot commands: the
   revision resolved in each member's own repository, each member's beads read
@@ -1854,6 +1852,20 @@ source. Before, the previous repository's commits stayed in the menu.
   (`workspace_asof.go`) and the `history (workspace)` parity fixture holds
   them to it. The app's scrubber, `snapshot_at` and `diff` still refuse: they
   want one bead set at one commit.
+- **`diff` is no longer refused either (vbx-q8hg, 2026-12-26).** The
+  context above is out of date on bv: v0.30.0's `--diff-since` over a
+  workspace is `loadWorkspaceHistoricalDiffSource` — option 1 again, the
+  revision resolved in each member's own repository and each member's beads
+  read at its own commit, `--repo` choosing the members that name the
+  revision and may fail it. The engine's `diff` (and every `--diff-since`
+  beside an export) reads its historical side that way (`historicalSide`,
+  sharing `workspaceAsOf`, which now keeps the tombstone stubs readiness
+  needs), and the `history (workspace)` parity fixture holds `--robot-diff`
+  to bv with and without `--repo`. `revisions` and `snapshot_at` still
+  refuse: the scrubber wants one list of commits, which a workspace does
+  not have, so the app still guards on `timeTravelUnavailableReason` and
+  never offers a comparison there. A diff the app asked for would now be
+  answered rather than refused.
 - A monorepo workspace, with every member in one repository, could have
   real time travel. Its revisions are that repository's, and a snapshot
   would read each member's beads file at the commit. It is refused too for
@@ -1861,7 +1873,9 @@ source. Before, the previous repository's commits stayed in the menu.
   member resolving to one repository, as the `HEAD` snapshot already detects.
 - Locked in by `TestWorkspaceTimeTravelIsRefusedRatherThanReadFromTheRoot`
   (a monorepo whose root commits the yaml, the layout where every call used
-  to succeed), `TestSingleRepositoryTimeTravelIsNotRefused`, and the store
+  to succeed; since vbx-q8hg it asserts `diff` reads the members, not the
+  yaml), `TestWorkspaceDiffSinceComparesEachMemberAtItsOwnCommit`,
+  `TestSingleRepositoryTimeTravelIsNotRefused`, and the store
   test "A multi-repository workspace offers no time travel, and says why".
 
 ---

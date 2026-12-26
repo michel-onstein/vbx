@@ -36,20 +36,21 @@ func (s *Session) decodeRevision(req []byte) (revisionRequest, error) {
 	return decode[revisionRequest](req)
 }
 
-// errWorkspaceTimeTravel is why a multi-repository workspace offers no time
-// travel (ADR-028, vbx-bcq).
+// errWorkspaceTimeTravel is why a multi-repository workspace offers no
+// scrubber (ADR-028, vbx-bcq).
 //
 // The session's source is the workspace yaml, so the one object store
 // `extractor` can open is the repository holding that file — not a member's.
-// Its revisions are commits that changed the yaml, and a diff against one
-// reads the yaml as the bead set: every bead "new". A member is normally a
-// repository of its own, so a revision names a commit in at most one of them,
-// and there is no single "the workspace at HEAD~3" to show. bv has none
-// either: its --diff-since reads the working directory's repository whatever
-// --workspace says. Its --as-of resolves the revision in each member and
-// reads each at its own commit; the robot commands do the same
-// (workspace_asof.go, vbx-jaek), but the app's scrubber and diff want one
-// bead set at one commit, which a workspace does not have.
+// Its revisions are commits that changed the yaml. A member is normally a
+// repository of its own, so a commit names a point in at most one of them,
+// and there is no single list of "the workspace's revisions", nor one bead
+// set at one commit. `revisions` and `snapshot_at` refuse.
+//
+// A revision *expression* does have a workspace meaning, and bv v0.30.0
+// answers --as-of and --diff-since with it: resolved in each member's own
+// repository, each member read at its own commit (workspace_asof.go,
+// vbx-jaek). So `diff` answers a workspace that way (historicalSide,
+// vbx-q8hg), and is not refused.
 //
 // HEAD alone has a workspace meaning — each member at its own HEAD — and
 // `snapshot_at` answers it per member (workspace_head.go, vbx-d1c).
@@ -175,9 +176,6 @@ func (s *Session) diffSince(req []byte) ([]byte, error) {
 	if r.Revision == "" {
 		return nil, fmt.Errorf("diff requires a \"revision\"")
 	}
-	if err := s.refuseWorkspaceTimeTravel(); err != nil {
-		return nil, err
-	}
 	v, err := s.view(r.scopeRequest)
 	if err != nil {
 		return nil, err
@@ -216,40 +214,21 @@ type scopedDiffResult struct {
 // --export-md render as their "Changes since" summary. Unannotated: the
 // tracker actions are --robot-diff's alone.
 func (s *Session) scopedDiff(revision string, scope scopeRequest) (*scopedDiffResult, error) {
-	if err := s.refuseWorkspaceTimeTravel(); err != nil {
-		return nil, err
-	}
-	extractor, err := s.extractor()
+	past, err := s.historicalSide(revision, scope)
 	if err != nil {
 		return nil, err
 	}
-	// bv names the revision it failed to load, as computeScopedDiffForCLI's
-	// "loading issues at" does; the cause after it is vbx's object store.
-	hash, err := extractor.resolve(revision)
-	if err != nil {
-		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
-	}
-	records, _, err := extractor.issuesAt(hash)
-	if err != nil {
-		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
-	}
-	historical := withoutTombstones(records)
+	historical := past.issues
 
 	// Both sides are scoped alike: the revision's beads go through the same
 	// selection as the current ones, with readiness built from that revision
 	// as bv builds it from its history load — its beads and a stub for each
 	// tombstone, so a deleted blocker counts as resolved. The snapshot is
 	// then taken over the scope's whole graph, and reports only its
-	// candidates (graphscope.go).
-	authority := make([]model.Issue, 0, len(records))
-	authority = append(authority, historical...)
-	for _, record := range records {
-		if record.Status.IsTombstone() {
-			authority = append(authority, model.Issue{ID: record.ID, Status: model.StatusTombstone})
-		}
-	}
-	fromReadiness := model.NewReadinessIndex(authority)
-	fromHash := analysis.ComputeDataHash(historical)
+	// candidates (graphscope.go). Under --repo the from hash is the matching
+	// beads' alone, as bv's scopeLoadedIssues rehashes them.
+	fromReadiness := model.NewReadinessIndex(past.authority)
+	fromHash := scopedDataHash(historical, scopeRequest{Repo: scope.Repo}, analysis.ComputeDataHash(historical))
 	fromScope, err := s.graphScopeOf(historical, fromReadiness, nil, scope)
 	switch {
 	case err == nil && scope.rooted():
@@ -270,14 +249,11 @@ func (s *Session) scopedDiff(revision string, scope scopeRequest) (*scopedDiffRe
 
 	// bv stamps the from side with the revision's committer time (`git show
 	// -s --format=%cI`, in UTC) and the current clock only when that is zero.
-	fromTime := time.Time{}
-	if commit, cerr := extractor.repo.CommitObject(hash); cerr == nil {
-		fromTime = commit.Committer.When.UTC()
-	}
-	if fromTime.IsZero() {
+	fromTime := past.committed.UTC()
+	if past.committed.IsZero() {
 		fromTime = robotNow()
 	}
-	from := scopedSnapshot(fromScope, fromReadiness, fromTime, hash.String())
+	from := scopedSnapshot(fromScope, fromReadiness, fromTime, past.commit)
 	to := scopedSnapshot(toScope, liveReadiness, robotNow(), "HEAD")
 	diff := analysis.CompareSnapshots(from, to)
 	if fromScope.candidates != nil || toScope.candidates != nil {
@@ -300,9 +276,61 @@ func (s *Session) scopedDiff(revision string, scope scopeRequest) (*scopedDiffRe
 		diff.Summary.CyclesResolved = len(diff.ResolvedCycles)
 	}
 	return &scopedDiffResult{
-		diff: diff, revision: hash.String(), fromHash: fromHash,
+		diff: diff, revision: past.commit, fromHash: fromHash,
 		toScope: toScope, liveReadiness: liveReadiness,
 	}, nil
+}
+
+// historicalSide is the from side of a --diff-since: the visible beads at the
+// revision, the readiness authority (those beads and a stub per tombstone),
+// the commit and its committer time.
+//
+// In a multi-repository workspace it is bv v0.30.0's
+// loadWorkspaceHistoricalDiffSource: the revision resolved in each member's
+// own repository and each member's beads read at its own commit, as --as-of
+// reads them (workspaceAsOf). The commit is the first member --repo matches,
+// the time the newest of theirs; a matching member that cannot resolve the
+// revision fails the comparison (vbx-q8hg, ADR-028).
+func (s *Session) historicalSide(revision string, scope scopeRequest) (*asOfInfo, error) {
+	s.mu.RLock()
+	isWorkspace := s.kind == "workspace"
+	s.mu.RUnlock()
+	if isWorkspace {
+		info, err := s.workspaceAsOf(revision, scope.repo())
+		if err != nil {
+			return nil, fmt.Errorf("loading workspace issues at %s: %w", revision, err)
+		}
+		return info, nil
+	}
+
+	extractor, err := s.extractor()
+	if err != nil {
+		return nil, err
+	}
+	// bv names the revision it failed to load, as computeScopedDiffForCLI's
+	// "loading issues at" does; the cause after it is vbx's object store.
+	// bv's GitLoader reads a date where no revision resolves, for
+	// --diff-since as for --as-of, so the resolution is --as-of's.
+	hash, err := extractor.resolveAsOf(revision)
+	if err != nil {
+		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
+	}
+	records, _, err := extractor.issuesAt(hash)
+	if err != nil {
+		return nil, fmt.Errorf("loading issues at %s: %w", revision, err)
+	}
+	info := &asOfInfo{ref: revision, commit: hash.String(), issues: withoutTombstones(records)}
+	info.authority = make([]model.Issue, 0, len(records))
+	info.authority = append(info.authority, info.issues...)
+	for _, record := range records {
+		if record.Status.IsTombstone() {
+			info.authority = append(info.authority, model.Issue{ID: record.ID, Status: model.StatusTombstone})
+		}
+	}
+	if commit, cerr := extractor.repo.CommitObject(hash); cerr == nil {
+		info.committed = commit.Committer.When
+	}
+	return info, nil
 }
 
 // withoutTombstones is the visible part of a record set, as bv's loaders

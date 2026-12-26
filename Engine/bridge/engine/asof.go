@@ -45,6 +45,11 @@ type asOfInfo struct {
 	// AsOfCommit), for the per-member walks of workspaceSourceRevision. Nil
 	// outside a workspace.
 	members []sourceLoad
+	// authority is a workspace's beads at the revision with a stub for each
+	// tombstone — bv's authIssues, which the readiness of --diff-since's
+	// historical side is built from, so a deleted blocker counts as
+	// resolved. Nil outside a workspace.
+	authority []model.Issue
 }
 
 // workspace reports whether the view is a workspace's, answered member by
