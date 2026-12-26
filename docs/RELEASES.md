@@ -7,6 +7,16 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.45.0 — 2026-12-26
+
+### Features
+
+- Batch 473730f8-1: --diff-since over a multi-repository workspace (vbx-q8hg) (#11)
+
+### Fixes
+
+- Run Linux CI and the release bump on linux-pool, so either nathan or ellert takes them (#12)
+
 ## 0.44.10 — 2026-12-22
 
 ### Fixes
