@@ -55,7 +55,14 @@ struct InspectorView: View {
                         }
                     }
                     .padding(14)
+                    // Pin the content to the top edge: a container taller than
+                    // the content must not centre it (vbx-v5n5).
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
+                // A new bead opens at its top. Without an identity per bead the
+                // scroll view is reused and keeps the previous bead's offset,
+                // so a short bead selected after a long one opens part-way down.
+                .id(issue.id)
                 .task(id: BeadReportKey(id: issue.id, reload: store.reloadStamp)) {
                     // Forget the previous bead's answer first, or it shows
                     // against this one until the engine replies.

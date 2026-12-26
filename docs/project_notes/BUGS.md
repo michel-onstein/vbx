@@ -4,6 +4,27 @@ Found-and-fixed issues, with the regression test that locks each fix in.
 
 ---
 
+## 2026-12-26 — The inspector's content did not start at the top of the pane (vbx-v5n5)
+
+**Symptom:** reported on 0.45.0: the bead detail pane's content did not start at the top. **Cause:** the inspector's
+`ScrollView` had no identity per bead, so selecting another bead reused it with the previous bead's scroll offset,
+and a short bead chosen after a long one opened part-way down; nothing pinned the content to the top edge either.
+**Fix:** the content frame is `.topLeading` with an unbounded height, and the `ScrollView` is `.id(issue.id)`, so each
+bead gets a fresh scroll position. **Regression test:** `InspectorTopAlignmentTests`, which asserts the header's ink in
+the top band (`inkCoverage(in:)`). It guards the alignment; the offset carry-over cannot be reproduced headless, so
+that half is held by the `.id` alone.
+
+## 2026-12-26 — Bead links outside Markdown showed the arrow, not the pointing hand (vbx-1jeo)
+
+**Symptom:** reported on 0.45.0: a bead id that is a link — in the inspector's dependency rows, Alerts, History,
+Sprints, Triage, Plan, Insights and the risk panels — kept the arrow cursor, so it did not look clickable. **Cause:**
+only Markdown links got the hand (`BeadLinkCursors`); `BeadLink` is a plain `Button` and set no cursor, and neither
+did the export wizard's URL `Link`s. **Fix:** `BeadLink` applies `.linkCursor()`, a background `LinkCursorView` adding
+a pointing-hand cursor rect, so no call site can forget it; the wizard's `Link`s apply it too. **Regression test:**
+`BeadLinkPointerTests`.
+
+---
+
 ## 2026-12-22 — `--export-pages` ignored `--label`, `--recipe` and `--graph-root` (vbx-3faz)
 
 **Symptom:** `vbx-cli --export-pages DIR --label engine` on the demo fixture wrote all 18 beads where bv's bundle

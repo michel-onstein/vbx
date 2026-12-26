@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VBXAppCore
 
@@ -22,6 +23,37 @@ struct BeadLink<Content: View>: View {
         } label: {
             content()
         }
+        .linkCursor()
+    }
+}
+
+/// An `NSView` that asks AppKit for the pointing hand over its whole bounds.
+///
+/// A cursor rect, not an `onHover` push/pop: AppKit owns the balance, so a
+/// view that disappears under the pointer cannot leave the hand pushed.
+/// `.pointerStyle(.link)` would do, but needs macOS 15 and the target is 14.
+final class LinkCursorView: NSView {
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct LinkCursorArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> LinkCursorView { LinkCursorView() }
+    func updateNSView(_ nsView: LinkCursorView, context: Context) {
+        nsView.window?.invalidateCursorRects(for: nsView)
+    }
+}
+
+extension View {
+    /// Shows the pointing hand over this view: it is a link.
+    ///
+    /// ``BeadLink`` applies it, and so does any other link-like control
+    /// (a URL `Link`), so a call site cannot forget it.
+    func linkCursor() -> some View {
+        background(LinkCursorArea())
     }
 }
 
