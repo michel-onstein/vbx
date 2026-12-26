@@ -7,6 +7,12 @@ edit.** The engineering-facing views live elsewhere:
 [BUGS.md](project_notes/BUGS.md) records a bug and the regression test locking
 it in, and [WORK_LOG.md](project_notes/WORK_LOG.md) records dated work.
 
+## 0.45.1 — 2026-12-26
+
+### Fixes
+
+- Batch 473730f8-1: inspector copy-ID button, bead-link cursor, inspector opens at the top (vbx-mzng, vbx-1jeo, vbx-v5n5) (#14)
+
 ## 0.45.0 — 2026-12-26
 
 ### Features
