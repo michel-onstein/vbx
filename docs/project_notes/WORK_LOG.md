@@ -5,6 +5,15 @@ store was empty until 2026-08-21, so earlier entries carry no id.
 
 ---
 
+## 2026-12-27 — The README and the design doc say how to install vbx
+
+Both still said nothing was published. 0.45.1 is on the GitHub releases page and its cask is in
+`michel-onstein/homebrew-tap`, so the README gives `brew install --cask michel-onstein/tap/vbx` and links the `.dmg`.
+Checked first: the published `.dmg` has the cask's `sha256` and a stapled notarization ticket. q-jam.net's
+Visual Beads page links here since the same day.
+
+---
+
 ## 2026-12-26 — Inspector copy-ID button always shown, link cursors, inspector opens at the top (vbx-mzng, vbx-1jeo, vbx-v5n5)
 
 Three items from intake on 0.45.0. **vbx-mzng:** `CopyableIDLabel`'s copy button is drawn at all times in the

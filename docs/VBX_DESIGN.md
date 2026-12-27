@@ -981,12 +981,12 @@ The **version** comes from the git tag (`scripts/version.sh`), because
 `version` all have to agree and a literal in one of them is what makes them
 drift.
 
-**The release pipeline is built; nothing has been released.** `scripts/release.sh`
+**The release pipeline is built and in use.** `scripts/release.sh`
 tags, builds universal, packages, notarizes, verifies the ticket is stapled,
 computes the `sha256` and renders `packaging/homebrew/vbx.rb.template` into a
-ready-to-paste cask. What does not exist yet is anything outside this
-repository: there is no tagged release, no published `.dmg`, and no
-`homebrew-tap` repository — so `brew install --cask vbx` does not work today.
+ready-to-paste cask. The `.dmg` is on the GitHub releases page and the cask in
+`michel-onstein/homebrew-tap`, so
+`brew install --cask michel-onstein/tap/vbx` installs it.
 See [ADR-012](project_notes/DECISIONS.md) for why the cask goes to a personal
 tap rather than `homebrew/homebrew-cask`.
 

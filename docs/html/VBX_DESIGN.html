@@ -1422,12 +1422,12 @@ build stays the default for development.</p>
 <code>CFBundleShortVersionString</code>, the <code>.dmg</code> filename and a Homebrew cask's
 <code>version</code> all have to agree and a literal in one of them is what makes them
 drift.</p>
-<p><strong>The release pipeline is built; nothing has been released.</strong> <code>scripts/release.sh</code>
+<p><strong>The release pipeline is built and in use.</strong> <code>scripts/release.sh</code>
 tags, builds universal, packages, notarizes, verifies the ticket is stapled,
 computes the <code>sha256</code> and renders <code>packaging/homebrew/vbx.rb.template</code> into a
-ready-to-paste cask. What does not exist yet is anything outside this
-repository: there is no tagged release, no published <code>.dmg</code>, and no
-<code>homebrew-tap</code> repository — so <code>brew install --cask vbx</code> does not work today.
+ready-to-paste cask. The <code>.dmg</code> is on the GitHub releases page and the cask in
+<code>michel-onstein/homebrew-tap</code>, so
+<code>brew install --cask michel-onstein/tap/vbx</code> installs it.
 See <a href="../project_notes/DECISIONS.md">ADR-012</a> for why the cask goes to a personal
 tap rather than <code>homebrew/homebrew-cask</code>.</p>
 <p>Not built: the <strong>Sparkle appcast</strong>. <a href="../project_notes/DECISIONS.md">ADR-032</a>

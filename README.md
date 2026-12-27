@@ -45,17 +45,16 @@ flowchart LR
 
 ## Install
 
-Not yet. `vbx` is meant to be installed with two commands:
+With [Homebrew](https://brew.sh), on macOS 14 or later:
 
 ```bash
-brew tap michel-onstein/tap
-brew install --cask vbx
+brew install --cask michel-onstein/tap/vbx
 ```
 
-Nothing is published yet — there is no tagged release and no tap — so today the
-only route is building it, below. The pipeline that will produce the release is
-`scripts/release.sh`, and the cask it renders is
-`packaging/homebrew/vbx.rb.template`.
+This installs the app, and `vbx-cli` on your PATH. The notarized `.dmg` is also
+on the [releases page](https://github.com/michel-onstein/vbx/releases/latest).
+`scripts/release.sh` produces both the release and the cask, which it renders
+from `packaging/homebrew/vbx.rb.template`.
 
 `--zap` cannot reach the Keychain, so an uninstall that should also remove the
 deploy credentials needs:
@@ -234,7 +233,7 @@ with `library 'vbxgo' not found`.
 | Signed distribution: notarized `.dmg`, sandboxed App Store `.pkg` | ✅ |
 | Universal binary (arm64 + x86_64), implied by every distribution build | ✅ |
 | Release pipeline: tag → universal → notarized `.dmg` → rendered cask | ✅ `scripts/release.sh` |
-| Homebrew cask | ❌ The cask is generated; nothing is published, so `brew install` does not work yet |
+| Homebrew cask | ✅ In [michel-onstein/homebrew-tap](https://github.com/michel-onstein/homebrew-tap) |
 | Sparkle appcast | ❌ Not yet — `.dmg` only, waiting on a signing key (ADR-032) |
 | Multi-repo workspaces | ✅ |
 
